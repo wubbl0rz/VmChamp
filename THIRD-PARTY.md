@@ -131,10 +131,11 @@ Group.
 
 ## The bundle for macOS
 
-A vmchamp built on a Mac can carry `vmassets-darwin-arm64.tar.xz` instead
-of the bundles above, with one program: `vmchamp-krun`. Its own source is
-vmchamp's (`cmd/vmchamp-krun`, GPLv3); libkrun and the Go standard library
-(BSD-3-Clause) are linked into it. No release has this bundle.
+vmchamp for macOS (`vmchamp-darwin-arm64`) carries
+`vmassets-darwin-arm64.tar.xz` instead of the bundles above, with one
+program: `vmchamp-krun`. Its own source is vmchamp's (`cmd/vmchamp-krun`,
+GPLv3); libkrun and the Go standard library (BSD-3-Clause) are linked into
+it. Releases ship the bundle as an asset too.
 `tools/vmassets-darwin/build.sh` builds it; every crate with its licence
 is in the bundle's `VERSIONS`
 (`tools/vmassets-darwin/vmassets-darwin-arm64.versions`).
@@ -149,8 +150,9 @@ Our patches (`tools/vmassets-darwin/patches/`) are under the license of
 the files they change, Apache-2.0.
 
 All of these are compatible with the GPLv3 and ask for no source with a
-binary, but for their notices: whoever publishes this bundle has to ship
-them.
+binary, but for their notices: the bundle's `THIRD-PARTY.txt` has the
+licence texts and NOTICE files of every crate, of libkrun, of Rust's and
+of Go's standard library.
 
 ## Go modules linked into vmchamp
 

@@ -107,10 +107,39 @@ codesign --verify --strict "$d/vmchamp-krun"
 		--target aarch64-apple-darwin -e normal --prefix none --no-dedupe -f '{p} {l}') |
 		sed 's| (/[^)]*)||' | LC_ALL=C sort -u
 } >"$d/VERSIONS"
-(cd "$d" && shasum -a 256 VERSIONS vmchamp-krun >SHA256SUMS)
+# The licence texts and NOTICE files of what is linked in, which
+# Apache-2.0 and MIT ask to ship with the binary: each crate's own (from
+# cargo's registry; libkrun's crates have libkrun's), Rust's and Go's.
+{
+	echo "Licences of what vmchamp-krun links in (THIRD-PARTY.md, \"The bundle for macOS\")."
+	(cd "$src" && cargo tree --locked --offline -p libkrun --no-default-features --features blk,net \
+		--target aarch64-apple-darwin -e normal --prefix none --no-dedupe -f '{p}') |
+		sed 's| (/[^)]*)||' | LC_ALL=C sort -u | while read -r crate ver _; do
+		dir=$(ls -d "$CARGO_HOME"/registry/src/*/"$crate-${ver#v}" 2>/dev/null | head -1)
+		if [ -z "$dir" ]; then
+			# One of libkrun's own crates: its licence once.
+			[ -z "${libkrun_done:-}" ] || continue
+			libkrun_done=1 dir=$src crate=libkrun ver=v$LIBKRUN_VERSION
+		fi
+		for f in $(cd "$dir" && ls | grep -iE '^(licen[cs]e|copying|notice|unlicense|copyright)' | LC_ALL=C sort); do
+			[ -f "$dir/$f" ] || continue
+			printf '\n==== %s %s: %s\n\n' "$crate" "$ver" "$f"
+			cat "$dir/$f"
+		done
+	done
+	for f in $(cd "$(rustc --print sysroot)/share/doc/rust/licenses" && ls | LC_ALL=C sort); do
+		printf '\n==== Rust standard library: %s\n\n' "$f"
+		cat "$(rustc --print sysroot)/share/doc/rust/licenses/$f"
+	done
+	printf '\n==== Go standard library: LICENSE\n\n'
+	# Homebrew's Go keeps it beside GOROOT.
+	goroot=$(go env GOROOT)
+	cat "$goroot/LICENSE" 2>/dev/null || cat "$goroot/../LICENSE"
+} >"$d/THIRD-PARTY.txt"
+(cd "$d" && shasum -a 256 THIRD-PARTY.txt VERSIONS vmchamp-krun >SHA256SUMS)
 TZ=UTC find "$d" -exec touch -h -t 197001010000 {} +
 (cd "$d" && tar --format ustar --uid 0 --gid 0 --uname '' --gname '' --no-xattrs --no-mac-metadata \
-	--options xz:compression-level=9,xz:threads=1 -cJf "$tmp/$name.tar.xz" SHA256SUMS VERSIONS vmchamp-krun)
+	--options xz:compression-level=9,xz:threads=1 -cJf "$tmp/$name.tar.xz" SHA256SUMS THIRD-PARTY.txt VERSIONS vmchamp-krun)
 mkdir "$tmp/check"
 tar -xf "$tmp/$name.tar.xz" -C "$tmp/check"
 (cd "$tmp/check" && shasum -a 256 -c SHA256SUMS >/dev/null) || die "the packed bundle is broken"

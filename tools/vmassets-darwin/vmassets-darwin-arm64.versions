@@ -2,8 +2,8 @@ libkrun 1.19.8 commit:c4d283c233bc0ae1993c289ec2a1b4da2242f1f8
 vmchamp-krun source sha256:8853a70035e2c81cd99c9c956801896efe41b3372ca81f5c796c1fe25531ccab
 rustc 1.100.1 (20ddd0171 2026-11-25)
 go version go1.27.5 darwin/arm64
-Apple clang version 17.0.0 (clang-1700.3.19.1)
-macOS SDK 26.0, for macOS 14.0 and later
+Apple clang version 21.0.0 (clang-2100.5.3.3)
+macOS SDK 27.3, for macOS 14.0 and later
 
 # crates linked into vmchamp-krun
 adler2 v2.0.1 0BSD OR MIT OR Apache-2.0

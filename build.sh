@@ -28,9 +28,10 @@
 # arch, which is built first and embedded (internal/engine/guestbin/, tag
 # guestbin; not in git). On macOS/arm64 the vm backend's bundle is
 # vmassets-darwin-arm64.tar.xz: vmchamp-krun, which runs vms with libkrun.
-# No release has it; VMASSETS_BUILD=1 builds it once
-# (tools/vmassets-darwin/build.sh says what that needs), then it comes from
-# the cache. Without it vmchamp is built anyway, with a warning.
+# It comes like Linux's bundle (cache, release asset); one no release has
+# yet only VMASSETS_BUILD=1 builds, on a Mac (tools/vmassets-darwin/build.sh
+# says what that needs). Without it vmchamp is built anyway, with a
+# warning.
 set -eu
 cd "$(dirname "$0")"
 

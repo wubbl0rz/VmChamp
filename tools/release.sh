@@ -9,8 +9,9 @@
 # one docker buildx build with the tag as its context (git archive): the
 # vmassets and viewer bundles (the recorded ones; built only when no
 # release has them),
-# the sources tarball, the binary, the .deb and .rpm, SHA256SUMS and the
-# AUR files. A preflight checks everything (version, changelog, release
+# the sources tarball, the binary, the .deb and .rpm, the macOS binary
+# (with the recorded macOS bundle, which only a Mac builds:
+# tools/vmassets-darwin), SHA256SUMS and the AUR files. A preflight checks everything (version, changelog, release
 # notes, clean
 # tree, release key, Go of go.mod, the bundle, THIRD-PARTY files in the
 # build container) before anything is tagged, prints all problems at
@@ -405,6 +406,16 @@ build) viewer_from=built vw_text="$vw_text (stages viewer … of $dockerfile)" ;
 offline) err "cannot reach GitHub's releases to fetch the viewer bundle" "check the network" ;;
 *) viewer_from=recorded ;;
 esac
+# The macOS bundle only a Mac builds: a release never builds it, it has to
+# be here (cache, an earlier release, VMASSETS_URL).
+dw=$(tools/vmassets.sh plan darwin-arm64 2>&1) || err "tools/vmassets.sh plan darwin-arm64 failed: $dw" "see above"
+dw_how=${dw%% *}
+dw_text=${dw#* }
+case $dw_how in
+build) err "the macOS bundle $(cut -c1-8 tools/vmassets-darwin/vmassets-darwin-arm64.sha256)… is not here and no release has it" \
+	"build it on a Mac (tools/vmassets-darwin/build.sh), then here: VMASSETS_URL=file://<its out folder> tools/vmassets.sh get darwin-arm64" ;;
+offline) err "cannot reach GitHub's releases to fetch the macOS bundle" "check the network" ;;
+esac
 
 # --- the repos ---
 if [ -n "$no_repo" ]; then
@@ -462,6 +473,7 @@ echo "  changelog  ${changelog#CHANGELOG.md: }"
 echo "  notes      $notesline"
 echo "  vmassets   $vm_text"
 echo "  viewer     $vw_text"
+echo "  macos      $dw_text"
 echo "  key        $keyline"
 echo "  checks     $checks"
 echo "  repos      $repoline"
@@ -518,6 +530,8 @@ if [ "$viewer_from" = recorded ]; then
 	tools/vmassets.sh --viewer get "$arch" >/dev/null
 	cp "$(tools/vmassets.sh --viewer cache)/$(cut -d' ' -f1 "tools/viewer-static/viewer-$arch.sha256").tar.xz" "$bundlectx/viewer-$arch.tar.xz"
 fi
+tools/vmassets.sh get darwin-arm64 >/dev/null
+cp "$(tools/vmassets.sh cache darwin-arm64)/$(cut -d' ' -f1 tools/vmassets-darwin/vmassets-darwin-arm64.sha256).tar.xz" "$bundlectx/vmassets-darwin-arm64.tar.xz"
 epoch=$(git log -1 --format=%ct "$tag^{commit}")
 rm -rf "$out"
 mkdir -p "$out"
@@ -539,7 +553,7 @@ echo "built in $(($(date +%s) - t0)) s"
 } >"$out/NOTES.md" || die "RELEASE-NOTES.md has no section $tag"
 deb=vmchamp_${version}_$arch.deb
 rpm=vmchamp-$version-1.x86_64.rpm
-assets="vmchamp-linux-$arch vmassets-$arch.tar.xz viewer-$arch.tar.xz SHA256SUMS SHA256SUMS.minisig2 vmchamp-$version-sources.tar.xz THIRD-PARTY-GO.txt $deb $rpm"
+assets="vmchamp-linux-$arch vmassets-$arch.tar.xz viewer-$arch.tar.xz vmchamp-darwin-arm64 vmassets-darwin-arm64.tar.xz SHA256SUMS SHA256SUMS.minisig2 vmchamp-$version-sources.tar.xz THIRD-PARTY-GO.txt $deb $rpm"
 for f in $assets aur/vmchamp-bin/PKGBUILD aur/vmchamp-bin/.SRCINFO; do
 	[ "$f" = SHA256SUMS.minisig2 ] || [ -f "$out/$f" ] || die "the build made no $out/$f"
 done

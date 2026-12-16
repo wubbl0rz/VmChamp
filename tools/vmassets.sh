@@ -21,9 +21,9 @@
 # apply to it too.
 #
 # The goarch darwin-arm64 is the bundle for macOS (vmchamp-krun with
-# libkrun, tools/vmassets-darwin, recorded and built there). No release has
-# it, so none is asked: it is cached, local, from VMASSETS_URL or built,
-# and only on a Mac.
+# libkrun, tools/vmassets-darwin, recorded and built there). Releases ship
+# it as an asset; one no release has yet is built on a Mac only, and comes
+# to a Linux host (a release) by VMASSETS_URL (also file://).
 #
 # The cache is content-addressed (<cache>/<sha256>.tar.xz, checked on every
 # use) and shared by all clones: ${XDG_CACHE_HOME:-~/.cache}/vmchamp-build/
@@ -87,7 +87,6 @@ latest_tag() {
 # before HEAD (not one at HEAD: that is the release being made), then
 # the latest release.
 candidates() {
-	[ -n "$released" ] || return 0
 	c=
 	head_tag=$(git describe --tags --exact-match HEAD 2>/dev/null) || head_tag=
 	rev=HEAD
@@ -107,19 +106,16 @@ goarch_of() {
 }
 
 # setup goarch: sets name, record, want, cache, placed, built, builder,
-# released (whether releases have such a bundle), with (what builds it) and
-# cutout (whether a release binary without the asset may hold it:
-# v0.1.0-beta's, for vmassets only).
+# with (what builds it) and cutout (whether a release binary without the
+# asset may hold it: v0.1.0-beta's, for vmassets only).
 setup() {
 	goarch=$(goarch_of "${1:-}")
 	name=$kind-$goarch.tar.xz
-	released=1
 	with="docker buildx"
 	if [ "$kind-$goarch" = vmassets-darwin-arm64 ]; then
 		dir=tools/vmassets-darwin
 		update="VMASSETS_BUILD=1 VMASSETS_UPDATE=1 ./build.sh"
 		cutout=
-		released=
 		with="on a Mac, $dir/build.sh"
 	elif [ "$kind" = viewer ]; then
 		dir=tools/viewer-static
@@ -219,10 +215,6 @@ plan() {
 		echo "url $s… · from ${VMASSETS_URL%/}/$name (checked after the download)"
 		return 0
 	fi
-	if [ -z "$released" ]; then
-		echo "build $s… · releases have no such bundle; built here ($with)"
-		return 0
-	fi
 	tmp=$(mktemp "${TMPDIR:-/tmp}/vmassets-sums.XXXXXX")
 	bin=
 	notes=
@@ -254,7 +246,7 @@ plan() {
 		echo "offline $s… · GitHub's releases not reachable: cannot tell whether a release has it"
 		return 0
 	fi
-	echo "build $s… · new: no release has it${notes:+ (${notes#; })}; built here (docker buildx)"
+	echo "build $s… · new: no release has it${notes:+ (${notes#; })}; built here ($with)"
 }
 
 # build_it: tools/qemu-static/build.sh (or viewer-static's), which checks
@@ -326,7 +318,6 @@ get() {
 				fi
 			done
 			if ! in_cache; then
-				[ -n "$may_build" ] || [ -n "$released" ] || die "no $kind bundle for $goarch here ($(short "$want")…)" "$hint"
 				[ -n "$may_build" ] || die "no release has the $kind bundle $record records ($(short "$want")…)" \
 					"it is new (VMASSETS_UPDATE=1), or the download failed; $hint"
 				echo "no release has the bundle $(short "$want")…: building it"
