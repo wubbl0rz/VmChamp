@@ -37,6 +37,8 @@ section after the version it tags).
   arch behind per-OS code; engines found on a Mac (Colima, OrbStack,
   Docker Desktop), notices through osascript; Linux unchanged.
 
+- Unit tests keep out of the user's cache and runtime dirs (macOS too).
+
 ## v0.1.0-beta.3 — 2026-12-16
 
 ### New
