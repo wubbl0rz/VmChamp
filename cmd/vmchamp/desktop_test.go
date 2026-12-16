@@ -134,6 +134,8 @@ func TestDesktopSocketIn(t *testing.T) {
 	}
 	if s, err := desktopSocketIn("/"+strings.Repeat("d", maxSocketPath), "app", 7); err == nil {
 		t.Errorf("a dir too long taken: %s", s)
+	} else if strings.Contains(err.Error(), "'s ") {
+		t.Errorf("a possessive (output style 16, review R6): %v", err)
 	}
 	// The longest one is one the system takes.
 	tmp, err := os.MkdirTemp("/tmp", "vmc-")

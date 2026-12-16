@@ -186,7 +186,7 @@ func shareByNumber(sh VMShare) (string, error) {
 	}
 	p := fmt.Sprintf("/.vol/%d/%d", st.Dev, st.Ino)
 	if err := unix.Stat(p, &vol); err != nil || vol.Ino != st.Ino || vol.Dev != st.Dev {
-		return "", fmt.Errorf("%s: its file system (a network share, or not one of macOS's own) finds no file by its number, which a vm's shares need", sh.Dir)
+		return "", fmt.Errorf("%s: its file system (a network share, or not one of macOS's own) finds no file by its number, which the shares of a vm need", sh.Dir)
 	}
 	return p, nil
 }

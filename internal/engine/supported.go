@@ -82,7 +82,7 @@ func sharesFiles(ctx context.Context, cli *docker.Client, k engineKind, dirs []s
 	}
 	notSeen := func(dir string, why error) error {
 		if k.elsewhere == "" && OnMac() {
-			return fmt.Errorf("the engine's VM does not see %s as it is on this Mac (%v): container machines bind-mount the project and the vmchamp data; share that folder with the engine (Colima: mounts in ~/.colima/default/colima.yaml, then colima restart; OrbStack and Docker Desktop: their file sharing settings)", dir, why)
+			return fmt.Errorf("the VM of the engine does not see %s as it is on this Mac (%v): container machines bind-mount the project and the vmchamp data; share that folder with the engine (Colima: mounts in ~/.colima/default/colima.yaml, then colima restart; OrbStack and Docker Desktop: their file sharing settings)", dir, why)
 		}
 		return fmt.Errorf("the engine runs outside this host or container (it is %q, this is %q) and does not see %s as it is here (%v): container machines bind-mount the project and the vmchamp data from the engine's host; mount those into this container at the same paths as on the engine's host, or use an engine of this container", k.elsewhere, thisHostName(), dir, why)
 	}

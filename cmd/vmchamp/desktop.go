@@ -228,7 +228,7 @@ func desktopSocketIn(dir, name string, pid int) (string, error) {
 	end := "-" + strconv.Itoa(pid) + ".sock"
 	room := maxSocketPath - len(dir) - len("/") - len(end)
 	if room < 1 {
-		return "", fmt.Errorf("the desktop's socket dir %s: too long for unix sockets; set XDG_RUNTIME_DIR to a shorter one", dir)
+		return "", fmt.Errorf("the desktop socket dir %s is too long for unix sockets; set XDG_RUNTIME_DIR to a shorter one", dir)
 	}
 	if len(name) > room {
 		name = name[:room]
