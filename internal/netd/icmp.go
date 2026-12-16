@@ -20,17 +20,55 @@ const (
 	codeFiltered = 13 // communication administratively prohibited
 )
 
-// pingConn is an unprivileged ICMP socket: it sends echo requests (the
-// kernel sets the id) and reads echo replies, ICMP header first.
+// pingConn is an unprivileged ICMP socket for the pings with one id to
+// one address: it sends echo requests (Linux's kernel sets its own id)
+// and reads what came back, ICMP header first.
 type pingConn interface {
 	Send(msg []byte, dst netip.Addr) error
 	Recv(buf []byte, deadline time.Time) (int, error)
 	Close() error
 }
 
-type sockPing struct{ c net.PacketConn }
+type sockPing struct {
+	c     net.PacketConn
+	shape pingShape
+	from  netip.Addr
+	id    uint16
+}
 
-func openPing() (pingConn, error) {
+// pingShape is how the OS's ICMP datagram sockets hand what they read.
+type pingShape struct {
+	ipHeader bool // the IP header comes first (macOS; Linux strips it)
+	ownID    bool // the kernel's own id, replies to it only (Linux); macOS keeps ours and hands every socket all ICMP
+}
+
+// reply is the ICMP message in b, a read of a socket of shape sh that
+// pinged from with id; nil for what is not for it.
+func (sh pingShape) reply(b []byte, from netip.Addr, id uint16) []byte {
+	if sh.ipHeader {
+		// Only the header length is used: BSDs hand ip_len changed.
+		if len(b) < header.IPv4MinimumSize || b[0]>>4 != 4 {
+			return nil
+		}
+		hl := int(b[0]&0x0f) * 4
+		if hl < header.IPv4MinimumSize || len(b) < hl {
+			return nil
+		}
+		if netipAddr(header.IPv4(b).SourceAddress()) != from {
+			return nil
+		}
+		b = b[hl:]
+	}
+	if len(b) < header.ICMPv4MinimumSize {
+		return nil
+	}
+	if !sh.ownID && header.ICMPv4(b).Ident() != id {
+		return nil
+	}
+	return b
+}
+
+func openPing(from netip.Addr, id uint16) (pingConn, error) {
 	fd, err := pingSocket()
 	if err != nil {
 		return nil, os.NewSyscallError("socket", err)
@@ -41,7 +79,7 @@ func openPing() (pingConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return sockPing{c}, nil
+	return sockPing{c: c, shape: sockShape, from: from, id: id}, nil
 }
 
 func (s sockPing) Send(msg []byte, dst netip.Addr) error {
@@ -51,8 +89,15 @@ func (s sockPing) Send(msg []byte, dst netip.Addr) error {
 
 func (s sockPing) Recv(buf []byte, deadline time.Time) (int, error) {
 	s.c.SetReadDeadline(deadline)
-	n, _, err := s.c.ReadFrom(buf)
-	return n, err
+	for {
+		n, _, err := s.c.ReadFrom(buf)
+		if err != nil {
+			return n, err
+		}
+		if m := s.shape.reply(buf[:n], s.from, s.id); m != nil {
+			return copy(buf, m), nil
+		}
+	}
 }
 
 func (s sockPing) Close() error { return s.c.Close() }
@@ -131,6 +176,8 @@ func (p *pinger) handle(pkt *stack.PacketBuffer) bool {
 	s.mu.Unlock()
 	msg := append([]byte(nil), icmp...)
 	header.ICMPv4(msg).SetChecksum(0)
+	// Linux's kernel sums it again (its own id), macOS's sends it as is.
+	header.ICMPv4(msg).SetChecksum(^checksum.Checksum(msg, 0))
 	s.conn.Send(msg, s.to)
 	return true
 }
@@ -144,7 +191,7 @@ func (p *pinger) session(k pingKey, to netip.Addr) (*pingSession, error) {
 	if p.closed || len(p.sessions) >= maxPings {
 		return nil, errors.New("too many pings")
 	}
-	c, err := p.n.cfg.ping()
+	c, err := p.n.cfg.ping(to, k.id)
 	if err != nil {
 		return nil, err
 	}

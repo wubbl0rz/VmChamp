@@ -8,9 +8,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// macOS's shape; other BSDs have no ICMP datagram sockets.
+var sockShape = pingShape{ipHeader: true}
+
 // pingSocket opens an unprivileged ICMP socket, non-blocking and
 // close-on-exec (no SOCK_NONBLOCK|SOCK_CLOEXEC here: set after).
-// Untested: macOS's dgram ICMP sockets hand the IP header too.
 func pingSocket() (int, error) {
 	syscall.ForkLock.RLock()
 	defer syscall.ForkLock.RUnlock()
