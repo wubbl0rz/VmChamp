@@ -1,8 +1,8 @@
 # Install
 
 vmchamp is one static binary for Linux on x86-64. Install it as the
-binary, or as a package from the apt or dnf repo or the AUR. On a Mac you
-build it yourself: see [macOS](#macos).
+binary, or as a package from the apt or dnf repo or the AUR. For a Mac
+with Apple Silicon: see [macOS](#macos).
 
 ## The binary
 
@@ -64,63 +64,44 @@ The package checks the release's sums.
 
 ## macOS
 
-For Macs with Apple Silicon (M1 and later) and macOS 14 or newer. Machines
-are VMs on Apple's Hypervisor.framework, through
-[libkrun](https://github.com/libkrun/libkrun), which is built in: no
-Docker, no Homebrew (only the viewer for `start --desktop` comes from
-there). Tested so far on an M4 with macOS 15.6. How it works and what a Mac
+For Macs with Apple Silicon (M1 and later) and macOS 15 or newer. Machines
+are VMs, built in (no Docker needed), or containers on Colima, OrbStack or
+Docker Desktop. Tested on an M4 with macOS 27. How both work and what a Mac
 lacks: [macOS](macos.md).
 
-### Build it
-
-There is no macOS download, package or Homebrew formula yet. Building needs:
-
-- Xcode or its command line tools (`xcode-select --install`; only the full
-  Xcode is tested);
-- [Go](https://go.dev/dl/); it fetches the version in `go.mod` itself if yours
-  is older;
-- for the first build [Rust](https://rustup.rs), in exactly the version that
-  `RUST_VERSION` in `tools/vmassets-darwin/build.sh` names.
-
 ```bash
-git clone https://github.com/wubbl0rz/VmChamp.git && cd VmChamp
-VMASSETS_BUILD=1 ./build.sh     # the first time: builds libkrun too
+cd "$(mktemp -d)"
+curl -fL --remote-name-all https://github.com/wubbl0rz/VmChamp/releases/latest/download/{vmchamp-darwin-arm64,SHA256SUMS,SHA256SUMS.minisig2}
 mkdir -p ~/.local/bin
-install -m755 build/vmchamp ~/.local/bin/vmchamp
+install -m755 vmchamp-darwin-arm64 ~/.local/bin/vmchamp
 vmchamp self status
 ```
 
-- **Later builds:** plain `./build.sh`, without Rust. It takes the built
-  libkrun from `~/.cache/vmchamp-build`, until a change to it needs a new one.
-- **Another Xcode or Go than recorded:** the first build stops and shows the
-  difference, as the result must be the recorded one, byte for byte. If only
-  the versions of your tools differ, run it with `VMASSETS_UPDATE=1` too. That
-  records yours in two files in `tools/vmassets-darwin`.
-- **`built without the vm backend's helper`:** this vmchamp has no VMs, only
-  containers. Build once with `VMASSETS_BUILD=1`.
+Optional: verify it with minisign 2 (`brew install minisign`):
+
+```bash
+KEY="U0xfGBbPLWwyTZZ/LSDnvTdr/rksLI3FM5+oNnsp67AfGdtZ8vcFVp7n"
+minisign -Vm SHA256SUMS -x SHA256SUMS.minisig2 -P "$KEY" && shasum -a 256 -c --ignore-missing SHA256SUMS
+```
+
 - **`vmchamp` not found:** macOS does not have `~/.local/bin` in the `PATH`.
   Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc`.
-- **Update:** `git pull` and build again. `vmchamp self upgrade` finds no
-  build for macOS and says so.
+- **Update:** `vmchamp self upgrade`, which verifies the signature first.
+- **Completion:** `vmchamp completion --install`. zsh works as it is; bash
+  needs bash 4 or newer, and macOS's own is 3.2 (`brew install bash
+  bash-completion@2`).
 - **A desktop in the machine** (optional): `vmchamp start --desktop` opens it
-  in TigerVNC's viewer, which vmchamp does not bring on a Mac. Install it with
-  [Homebrew](https://brew.sh); there is nothing to set up, and it adds a
-  command, `vncviewer`, not an app in Applications. More:
+  in TigerVNC's viewer, which vmchamp does not bring on a Mac:
+  `brew install tiger-vnc` (a command, `vncviewer`, not an app). More:
   [the desktop](start.md#the-desktop).
-
-  ```bash
-  brew install tiger-vnc
-  ```
-
-- **Completion:** works in zsh. macOS's own bash is too old (3.2), it needs
-  bash 4 or newer.
 
 ### Gatekeeper
 
-vmchamp is not signed with an Apple Developer ID and not notarized. macOS
-checks that only for files marked as downloaded (quarantined):
+vmchamp is signed ad hoc, not with an Apple Developer ID, and not
+notarized. macOS checks that only for files marked as downloaded
+(quarantined):
 
-- what you built yourself or fetched with `curl` has no mark and just runs;
+- what `curl` fetched, or you built yourself, has no mark and just runs;
 - a browser marks its downloads, and so does AirDrop. macOS then refuses to
   open vmchamp. If you trust where the file is from, take the mark off:
 
@@ -130,21 +111,27 @@ xattr -d com.apple.quarantine ~/.local/bin/vmchamp
 
 Do that for this one file only. Do not turn Gatekeeper off.
 
-### What is different on a Mac
+### Build it
 
-| what | on a Mac |
-|---|---|
-| USB devices ([devices](setup.md#devices)) | not possible |
-| x86-64 machines | not possible: machines are arm64 |
-| `arch`, `cachyos`, and `alma8` as a VM | not possible ([limits](distros.md#limits)) |
-| `nested` | needs an M3 or later and macOS 15 |
-| `/work`, the home and mounts | names ignore case, and more: [a vm on macOS](mounts.md#a-vm-on-macos) |
-| a machine's disk file | shrinks when the machine stops, not while it runs |
-| `vmchamp mounts open` | Linux only |
-| `start --desktop` | no viewer built in: `brew install tiger-vnc`, or use `--no-viewer` ([the viewer](start.md#the-desktop)) |
-| `vmchamp-notify --popup` | a notice in the Notification Center instead |
-| theme `auto` | cannot ask the terminal, mostly dark: `vmchamp self config theme=light` |
-| container machines | need Colima or OrbStack ([container](setup.md#backend-container)) |
+Building needs Xcode or its command line tools (`xcode-select --install`)
+and [Go](https://go.dev/dl/); it fetches the version in `go.mod` itself if
+yours is older.
+
+```bash
+git clone https://github.com/wubbl0rz/VmChamp.git && cd VmChamp
+./build.sh
+install -m755 build/vmchamp ~/.local/bin/vmchamp
+```
+
+- **The vm helper** (`vmchamp-krun`, with libkrun) comes from the latest
+  release, checked against the sum in git. A changed helper no release has
+  yet is built with `VMASSETS_BUILD=1 ./build.sh`, which needs
+  [Rust](https://rustup.rs) in exactly the version `RUST_VERSION` in
+  `tools/vmassets-darwin/build.sh` names. The result must be the recorded
+  one, byte for byte; with other Xcode or Go versions than recorded it
+  stops and shows the difference, and `VMASSETS_UPDATE=1` records yours.
+- **`built without the vm backend's helper`:** this vmchamp has no VMs, only
+  containers.
 
 ## The repos' key
 

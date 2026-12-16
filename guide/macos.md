@@ -1,15 +1,27 @@
 # vmchamp on macOS
 
-How machines run as VMs on a Mac, why on libkrun, and what a Mac does not
-have. To install it: [install](install.md#macos).
+On a Mac with Apple Silicon and macOS 15 or newer, a machine is a VM of its
+own (backend `vm`, the default) or a container in the Linux VM of Colima,
+OrbStack or Docker Desktop (backend `container`). To install it:
+[install](install.md#macos).
 
-## How a vm runs
+| | vm | container |
+|---|---|---|
+| runs on | Hypervisor.framework, through libkrun, built in | Colima, OrbStack or Docker Desktop, installed by you |
+| kernel | each machine its distro's own | one for all: the engine VM's |
+| needs Docker | no: bases build in vmchamp's builder vm | yes |
+| read-only mounts | enforced by the Mac, also against root in the machine | bind mounts of the engine VM |
+| memory | given back while it runs (balloon) | the engine VM's setting |
+
+## vm machines
+
+### How a vm runs
 
 Machines are VMs on Apple's Hypervisor.framework, through
 [libkrun](https://github.com/libkrun/libkrun) 1.19.8. vmchamp itself stays
 a static Go program without cgo; each vm runs in a helper of its own,
-`vmchamp-krun`, with libkrun linked in. `./build.sh` embeds the helper, as it
-embeds QEMU on Linux.
+`vmchamp-krun`, with libkrun linked in. vmchamp carries the helper, as it
+carries QEMU on Linux, and unpacks it into its cache.
 
 - **The helper** reads the vm's spec on stdin and answers on a control socket
   in the runtime dir: status, power button, quit, stats. It takes the place
@@ -39,7 +51,7 @@ embeds QEMU on Linux.
 - **Runtime dir:** `~/Library/Caches/vmchamp-run`. macOS deletes what was not
   used for three days from `/tmp` and `$TMPDIR`, pidfiles of running vms too.
 
-## Security
+### Security
 
 The vm's devices are emulated inside `vmchamp-krun`, so that process is what
 a guest could attack. On Linux, Landlock and seccomp confine QEMU and its
@@ -55,7 +67,7 @@ helpers; on a Mac:
   name (a guest could have put one in the project).
 - **netd and consoled** have no sandbox on macOS.
 
-## Why libkrun
+### Why libkrun
 
 The main criterion was parity with the Linux backend. The libkrun column was
 tested; the others come from their docs and source.
@@ -79,9 +91,9 @@ tested; the others come from their docs and source.
   mounted folder.
 
 What libkrun costs: a helper built and signed on a Mac, outside the Docker
-build ([install](install.md#macos)); the sandbox above; and five patches.
+build ([build it](install.md#build-it)); the sandbox above; and five patches.
 
-## Patches to libkrun
+### Patches to libkrun
 
 In `tools/vmassets-darwin/patches`, each for a fault a machine showed. All
 of them would suit libkrun itself.
@@ -94,6 +106,27 @@ of them would suit libkrun itself.
 | `shares-stale` | a file replaced on the Mac (git, editors) is "No such file" in the guest for 5 s |
 | `shares-mode` | files made in the guest are `0600` on the Mac: not executable, git shows them as changed |
 
+## Container machines
+
+vmchamp finds the engine without `DOCKER_HOST`, in this order: Colima's
+default profile (`~/.colima/default/docker.sock`), OrbStack
+(`~/.orbstack/run/docker.sock`), Docker Desktop (`~/.docker/run/docker.sock`),
+then `/var/run/docker.sock`. `DOCKER_HOST` or `VMCHAMP_ENGINE` picks
+another. An engine that is installed but not running gets its start command
+(`colima start`, `orbctl start` or `open -a Docker`).
+
+- **Colima** (free): `brew install colima docker`, then `colima start`.
+- **OrbStack:** at its first start it asks for your password, to install a
+  helper of its own (with admin rights, for `/var/run/docker.sock` and its
+  network). vmchamp does not need that helper: it takes OrbStack's own
+  socket in your home, so you can cancel the prompt.
+- **Docker Desktop:** found by its socket; vmchamp does not install or set
+  it up. Its licence asks larger companies for a paid plan.
+
+All container machines share the engine VM and its kernel, as on Linux they
+share the host's; files in `/work` belong to you on the Mac, whatever user
+writes them.
+
 ## Not on a Mac
 
 Not possible:
@@ -102,10 +135,11 @@ Not possible:
 |---|---|
 | USB passthrough (`devices`) | macOS drivers claim the devices; libkrun has no passthrough |
 | x86-64 machines | Hypervisor.framework runs the host's architecture only |
-| AlmaLinux 8 as a vm | its arm64 kernel uses 64K pages, which Apple's CPUs lack |
+| amd64 programs in a machine with Rosetta | Rosetta for Linux works only in Virtualization.framework VMs; libkrun is not one |
+| `arch`, `cachyos`, and AlmaLinux 8 as a vm | no arm64 build, or 64K pages, which Apple's CPUs lack ([limits](distros.md#limits)) |
 | nested virtualisation on M1 and M2, or before macOS 15 | Apple's limit |
 | shares on file systems without file numbers (exFAT, most network shares) | the shares need `/.vol`; start refuses them |
-| names in `/work`, the home and mounts that differ only in case | the Mac's file system ignores case by default |
+| names in `/work`, the home and mounts that differ only in case | the Mac's file system ignores case by default ([a vm on macOS](mounts.md#a-vm-on-macos)) |
 
 Possible, but missing so far:
 
@@ -114,12 +148,8 @@ Possible, but missing so far:
 | a machine's disk file shrinks while it runs | it shrinks at `stop` and before a start |
 | `vmchamp-notify --popup` | a notice in the Notification Center |
 | `vmchamp mounts open` (sshfs) | refused; it would need macFUSE |
-| theme `auto` | set `theme` or `VMCHAMP_THEME` |
-| a viewer for `start --desktop` built in | `brew install tiger-vnc` |
-| macOS releases, `self upgrade` | build it yourself; signing and notarizing need an Apple Developer ID |
+| theme `auto` | `vmchamp self config theme=light`, or `VMCHAMP_THEME` |
+| a viewer for `start --desktop` built in | `brew install tiger-vnc`, or `--no-viewer` |
+| `vmchamp fork` to another host | not tested yet |
+| bash completion with macOS's bash 3.2 | zsh, or a newer bash ([install](install.md#macos)) |
 | the e2e suite (`e2e/`) | it reads QEMU's pidfiles and `/proc` |
-
-Container machines work on a Mac with Colima or OrbStack (Docker Desktop is
-found too, not tested), but they all share that one Linux VM and its kernel. The vm backend
-gives each machine its own and needs no Docker: its bases build in vmchamp's
-builder vm.

@@ -8,9 +8,10 @@ section after the version it tags).
 
 ### New
 
-- **macOS on Apple Silicon** (preview, a build of your own: no macOS
-  release yet). vm machines run on libkrun (built in, each VM in a macOS
-  sandbox); container machines on Colima or OrbStack. guide/macos.md.
+- **macOS on Apple Silicon** (preview, macOS 15+): `vmchamp-darwin-arm64`
+  in each release. vm machines run on libkrun, built in (thanks to thurti
+  for PR 29); container machines on Colima, OrbStack or Docker Desktop.
+  More: guide/macos.md.
 
 - `start --desktop` on a Mac opens Homebrew's TigerVNC
   (`brew install tiger-vnc`), from a small app that fits Retina displays.
@@ -19,6 +20,9 @@ section after the version it tags).
   on macOS (for development).
 
 ### Changed
+
+- `self repair` on a Mac removes the machines' vmchamp of earlier
+  versions, which each upgrade left in the cache.
 
 - On an arm64 host, `distro=arch` and `distro=cachyos` say that they
   have no arm64 image, instead of an unknown name.
