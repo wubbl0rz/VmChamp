@@ -29,6 +29,7 @@ Also:
 - [network](network.md): the network modes, how to switch them, how they work
 - [install](install.md): the binary, the apt and dnf repos, the AUR, macOS
 - [distros](distros.md): the Linuxes a machine can run, what each has, their limits
+- [macos](macos.md): how vms run on a Mac (libkrun), its security, what a Mac lacks
 
 `vmchamp help --guide` shows all these pages at once in a pager: a contents
 list, then every page.
