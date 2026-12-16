@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -262,12 +263,17 @@ func TestEngineVM(t *testing.T) {
 		t.Errorf("no project: %s", got)
 	}
 	s = Engine(&Env{Ctx: context.Background(), Backend: engine.BackendContainer})
-	// Rootful (the fake): root in the machine is root on /work.
-	if got := labels(s); got != "container engine, rootful engine" {
+	// Rootful (the fake): root in the machine is root on /work, but on a
+	// Mac, whose engines' VM gives root's files to the host user.
+	rootful := ", rootful engine"
+	if runtime.GOOS == "darwin" {
+		rootful = ""
+	}
+	if got := labels(s); got != "container engine"+rootful {
 		t.Errorf("docker: %s", got)
 	}
 	s = Engine(&Env{Ctx: context.Background(), Backend: engine.BackendContainer, Verbose: true})
-	if got := labels(s); got != "container engine, rootful engine, qemu builder, builder data disk, vm base disks" {
+	if got := labels(s); got != "container engine"+rootful+", qemu builder, builder data disk, vm base disks" {
 		t.Errorf("docker verbose: %s", got)
 	}
 }
