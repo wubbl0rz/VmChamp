@@ -37,19 +37,23 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
-	// Never touch the user's real runtime dir (engine.userBase).
-	if os.Getenv(engine.TestUserRunEnv) == "" {
-		dir, err := os.MkdirTemp("", "vmchamp-user-run-")
-		if err != nil {
-			panic(err)
-		}
-		os.Setenv(engine.TestUserRunEnv, dir)
-		code := newUserConfigGuard().run(m)
-		os.RemoveAll(dir)
-		os.RemoveAll(cloneTemplate.dir)
-		os.Exit(code)
+	// The guard notes the dirs the run started with; then never touch the
+	// user's real runtime dir (engine.userBase) nor cache dir: vmchamp run
+	// by runMain makes the cache dir (on a Mac a build log of project app
+	// landed in ~/Library/Caches/vmchamp, 2026-12-16).
+	guard := newUserConfigGuard()
+	tmp, err := os.MkdirTemp("", "vmchamp-cmd-test-")
+	if err != nil {
+		panic(err)
 	}
-	code := newUserConfigGuard().run(m)
+	if os.Getenv(engine.TestUserRunEnv) == "" {
+		os.Setenv(engine.TestUserRunEnv, tmp+"/run")
+	}
+	if os.Getenv("VMCHAMP_DIR") == "" {
+		os.Setenv("XDG_CACHE_HOME", tmp+"/cache")
+	}
+	code := guard.run(m)
+	os.RemoveAll(tmp)
 	os.RemoveAll(cloneTemplate.dir)
 	os.Exit(code)
 }
