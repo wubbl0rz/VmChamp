@@ -71,6 +71,11 @@ type repairEnv struct {
 	usbRules   func() (unused []usb.Spec, rest string, err error)
 	writeRules func(ctx context.Context, content string) error
 	usbDevices func() []usb.Device // for the devices' names
+	// oldGuest are the unpacked guest binaries of earlier vmchamp builds
+	// (engine.OldGuestBinaries; a Mac's), rmGuest removes them; nil in a
+	// test without them.
+	oldGuest func() (dirs []string, size int64, err error)
+	rmGuest  func(dirs []string) error
 }
 
 // oldBaseSet are the older base images (and their layers) OldBases found
@@ -159,6 +164,8 @@ func hostRepairEnv(home string) repairEnv {
 			return writeSystemFile(ctx, usb.RuleFile, content)
 		},
 		usbDevices: pluggedUSB,
+		oldGuest:   engine.OldGuestBinaries,
+		rmGuest:    engine.RemoveGuestBinaries,
 	}
 }
 
@@ -248,7 +255,8 @@ func hostOldBases(ctx context.Context) ([]oldBaseSet, error) {
 // question (no by default: the logins go with it). At once: the vm tools are extracted anew and checked (only checked
 // while a vm machine runs from them), and the ssh Include is fixed. After
 // asking: the builder vm, build containers a killed build left, this
-// setup's older base images no machine uses (hostOldBases), ssh
+// setup's older base images no machine uses (hostOldBases), the
+// unpacked guest binaries of earlier vmchamp builds (a Mac's), ssh
 // entries of gone machines, the ssh entries and Include lines of other
 // setups that are gone (check.RepairKinds) and USB access rules no
 // project uses (with sudo) are removed.
@@ -360,6 +368,23 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 	}
 	if env.oldBases != nil {
 		parts = append(parts, oldBaseParts(ctx, env, fail)...)
+	}
+	if env.oldGuest == nil {
+		// A test without them.
+	} else if dirs, size, err := env.oldGuest(); err != nil {
+		fail("guest binaries", err)
+	} else if n := len(dirs); n > 0 {
+		// Only a vmchamp that carries a linux build has them (a Mac's): no
+		// line on Linux.
+		what := fmt.Sprintf("%d old %s (%s)", n, plural2(n, "guest binary", "guest binaries"), ui.Bytes(size))
+		parts = append(parts, repairPart{
+			label:  "guest binaries",
+			detail: fmt.Sprintf("%d (%s) of earlier vmchamp builds", n, ui.Bytes(size)),
+			remove: what,
+			do: func(context.Context) (string, error) {
+				return "removed " + what, env.rmGuest(dirs)
+			},
+		})
 	}
 	if ls := env.leftover(ctx); len(ls) == 0 {
 		parts = append(parts, repairPart{label: "leftovers", detail: ui.Dim("no ssh entries of gone machines")})

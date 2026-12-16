@@ -57,8 +57,7 @@ func errNoGuestBinary(arch string) error {
 // unpackGuestBinary unpacks xzb into root/<sha256[:16] of xzb>/vmchamp
 // unless there, checked as a static linux/arch ELF binary.
 func unpackGuestBinary(root, arch string, xzb []byte) (string, error) {
-	sum := sha256.Sum256(xzb)
-	dir := filepath.Join(root, hex.EncodeToString(sum[:])[:16])
+	dir := filepath.Join(root, guestDirName(xzb))
 	bin := filepath.Join(dir, "vmchamp")
 	if checkGuestELF(bin, arch) == nil {
 		return bin, nil
@@ -94,6 +93,55 @@ func unpackGuestBinary(root, arch string, xzb []byte) (string, error) {
 		return "", err
 	}
 	return bin, nil
+}
+
+// guestDirName names the dir an embedded build xzb is unpacked into.
+func guestDirName(xzb []byte) string {
+	sum := sha256.Sum256(xzb)
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// OldGuestBinaries are the unpacked linux builds of other vmchamp builds
+// (each upgrade on a Mac leaves the one before): the dirs in the cache's
+// guest folder that none of this vmchamp's own builds names, and what
+// they take. Nothing runs from them (the guest gets a copy), and a
+// vmchamp whose dir is gone unpacks it again.
+func OldGuestBinaries() (dirs []string, size int64, err error) {
+	cache, err := CacheRoot()
+	if err != nil {
+		return nil, 0, err
+	}
+	root := filepath.Join(cache, "guest")
+	own := map[string]bool{}
+	for _, b := range guestBinaries {
+		own[guestDirName(b)] = true
+	}
+	entries, err := os.ReadDir(root)
+	if os.IsNotExist(err) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, e := range entries {
+		if !e.IsDir() || own[e.Name()] {
+			continue
+		}
+		d := filepath.Join(root, e.Name())
+		dirs = append(dirs, d)
+		size += treeUsage(d)
+	}
+	return dirs, size, nil
+}
+
+// RemoveGuestBinaries removes dirs of OldGuestBinaries.
+func RemoveGuestBinaries(dirs []string) error {
+	for _, d := range dirs {
+		if err := os.RemoveAll(d); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // checkGuestELF checks p is a static linux ELF binary for arch.

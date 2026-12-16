@@ -275,8 +275,9 @@ Set up the parts of vmchamp itself again.
   containers left by killed builds, older base images of this setup that
   no machine or container is on (with their features layers; the bases
   `start` and `self rebuild` use stay, and another setup's are never
-  touched), ssh entries of removed machines, and
-  what a removed setup left in `~/.ssh`: another setup whose
+  touched), on a Mac the linux builds earlier vmchamp versions unpacked
+  for their machines (`guest/` in the cache; each upgrade leaves one),
+  ssh entries of removed machines, and what a removed setup left in `~/.ssh`: another setup whose
   `VMCHAMP_DIR` (or `XDG_CONFIG_HOME`) was deleted keeps its
   `~/.ssh/vmchamp/setup-<hash>/` and its `Include` line in
   `~/.ssh/config`; both go, and no other line of the file. A setup with

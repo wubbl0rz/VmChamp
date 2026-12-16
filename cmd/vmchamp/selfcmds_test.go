@@ -488,6 +488,37 @@ func TestSettingsName(t *testing.T) {
 	}
 }
 
+// self repair lists the guest binaries earlier vmchamp builds unpacked (a
+// Mac's) and removes them with the other removals; none: no line.
+func TestRunRepairOldGuest(t *testing.T) {
+	ctx := context.Background()
+	f := &fakeRepair{}
+	env := f.env()
+	env.oldGuest = func() ([]string, int64, error) { return []string{"/c/guest/a", "/c/guest/b"}, 60 << 20, nil }
+	env.rmGuest = func(dirs []string) error { f.removed = append(f.removed, dirs...); return nil }
+	var o strings.Builder
+	if err := runRepair(ctx, env, "/home/u", false, true, bufio.NewReader(strings.NewReader("y\n")), &o); err != nil {
+		t.Fatal(err)
+	}
+	out := strings.Join(strings.Fields(ui.Plain(o.String())), " ")
+	for _, w := range []string{"guest binaries 2 (60.0 MiB) of earlier vmchamp builds", "2 old guest binaries (60.0 MiB)", "removed 2 old guest binaries (60.0 MiB)"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("no %q in:\n%s", w, out)
+		}
+	}
+	if !slices.Contains(f.removed, "/c/guest/a") || !slices.Contains(f.removed, "/c/guest/b") {
+		t.Errorf("removed %q", f.removed)
+	}
+	env.oldGuest = func() ([]string, int64, error) { return nil, 0, nil }
+	o.Reset()
+	if err := runRepair(ctx, env, "/home/u", false, true, bufio.NewReader(strings.NewReader("n\n")), &o); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(ui.Plain(o.String()), "guest binaries") {
+		t.Errorf("a line without any:\n%s", o.String())
+	}
+}
+
 // self repair lists this setup's older base images no machine uses and
 // removes them, layers first, with the other removals after the one
 // question; none: a line that says so.
