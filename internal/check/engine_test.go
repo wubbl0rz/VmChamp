@@ -314,6 +314,9 @@ func TestEngineUnreachable(t *testing.T) {
 }
 
 func TestUnusableItems(t *testing.T) {
+	if engine.OnMac() {
+		t.Skip("Linux hints and the qemu builder; engine.TestMac* cover the Mac")
+	}
 	deny := errors.New(`Get "http://unix.sock/_ping": dial unix /var/run/docker.sock: connect: permission denied`)
 	refused := docker.ErrConnectionRefused
 	def := engine.Endpoint{Host: "unix:///var/run/docker.sock", Source: "default socket"}

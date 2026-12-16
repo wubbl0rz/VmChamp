@@ -172,6 +172,7 @@ func TestKnownEndpoints(t *testing.T) {
 // Docker's group for Docker, never for Podman: rootful Podman's socket
 // is root's, the hint is rootless Podman.
 func TestPermissionHints(t *testing.T) {
+	linuxTexts(t)
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
 	t.Setenv("HOME", "/home/u")
 	for _, c := range []struct {
@@ -202,6 +203,7 @@ func TestPermissionHints(t *testing.T) {
 // F3, end to end: the container backend's error for rootful Podman's
 // socket (not the user's) says rootless Podman, not group docker.
 func TestDeniedPodmanSocket(t *testing.T) {
+	linuxTexts(t)
 	if os.Geteuid() == 0 {
 		t.Skip("root connects to any socket")
 	}
@@ -239,6 +241,7 @@ func TestDeniedPodmanSocket(t *testing.T) {
 // The recorded engine that does not answer: the error names it and how
 // to start it; no other engine stands in.
 func TestRecordedEngineDown(t *testing.T) {
+	linuxTexts(t)
 	freshClients(t)
 	dir := sockDir(t)
 	if err := os.MkdirAll(filepath.Join(dir, "podman"), 0o755); err != nil {
