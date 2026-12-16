@@ -37,9 +37,12 @@ vmchamp auth                                   # who is logged in, which machine
 ```
 
 - The login lives in a small login machine, `vmchamp-auth`, that only
-  vmchamp starts, stops and changes. Your machines
-  get a short-lived token, never the one that renews it; vmchamp renews
-  it for them.
+  vmchamp starts, stops and changes. The official, unmodified CLIs
+  (Claude Code, Codex) log in and renew the token there: vmchamp never
+  talks to Anthropic or OpenAI itself.
+- Your machines get only the short-lived token, never the one that
+  renews it. vmchamp keeps no copy of either: it passes the token on in
+  memory and never sits between the CLI and Anthropic or OpenAI.
 - In network mode `filtered`, `auth add` names the rule a machine needs.
 - Experimental: it may break with an update of the tool. I'm no lawyer:
   vmchamp hands your own login to your own machines, and only the
