@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -116,9 +115,6 @@ bind \co _dump`,
 			}
 			if sh.name == "bash" {
 				needBash4(t)
-			}
-			if sh.name == "zsh" && runtime.GOOS == "darwin" {
-				t.Skip("zsh under zpty is unreliable on macOS (not chased yet)")
 			}
 			var b strings.Builder
 			if err := compShells[sh.script](&b, compCommands()); err != nil {

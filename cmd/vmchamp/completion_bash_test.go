@@ -155,6 +155,27 @@ func TestBashCompletionSyntax(t *testing.T) {
 	}
 }
 
+// macOS's bash 3.2 cannot run the script: sourcing it there registers
+// nothing and says nothing (bash keeps its own completion).
+func TestBashCompletionOld(t *testing.T) {
+	out, err := exec.Command("/bin/bash", "-c", "echo $BASH_VERSINFO").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "3" {
+		t.Skip("no bash 3 at /bin/bash (a Mac has one)")
+	}
+	var b strings.Builder
+	if err := bashCompletion(&b, bashFixture); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "vmchamp.bash")
+	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err = exec.Command("/bin/bash", "--norc", "--noprofile", "-c", `source "$1"; echo "rc=$?"; complete -p vmchamp`, "_", path).CombinedOutput()
+	if err == nil || !strings.HasPrefix(string(out), "rc=0\n") || strings.Contains(string(out), "-F _vmchamp") {
+		t.Errorf("bash 3: %v\n%s", err, out)
+	}
+}
+
 // Bash candidates per fixture: options once each and none after --help;
 // directories only for path-like words or when no machine name fits; an
 // option's value is not a positional; fixed values are described.

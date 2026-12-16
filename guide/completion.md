@@ -28,7 +28,7 @@ nothing more. A new shell loads it.
 
 | shell | where |
 |---|---|
-| bash | `~/.local/share/bash-completion/completions/vmchamp` (needs bash-completion) |
+| bash | `~/.local/share/bash-completion/completions/vmchamp` (needs bash-completion and bash 4 or newer; macOS has bash 3.2: `brew install bash bash-completion@2`) |
 | fish | `~/.config/fish/completions/vmchamp.fish` |
 | zsh | `_vmchamp` in a directory of your `fpath` if you run compinit, else `~/.local/share/vmchamp/completion.zsh` and one line at the end of `~/.zshrc` that sources it |
 

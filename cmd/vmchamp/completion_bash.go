@@ -17,6 +17,10 @@ func bashCompletion(w io.Writer, cmds []compCommand) error {
 	}
 	b.WriteString(`# bash completion for vmchamp, from: vmchamp completion bash
 
+# It needs bash 4 or newer; macOS's bash 3.2 keeps its own completion
+# (brew install bash for a newer one).
+((BASH_VERSINFO[0] >= 4)) || return 0 2>/dev/null
+
 # __vmchamp_add LINES: the lines of LINES (a word, a tab, its
 # description) whose word starts with $cur into cands, each word once.
 __vmchamp_add() {

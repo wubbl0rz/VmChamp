@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -89,10 +88,10 @@ if (( $+functions[compdef] )); then print -r -- ready >$HITS.ready; else print -
 const zshDrive = `zmodload zsh/zpty || exit 3
 zpty z env MODE=$MODE DIR=$DIR HITS=$HITS $ZSH -f -i
 zpty -w z "source $DIR/init.zsh"
-for i in {1..100}; do [[ -e $HITS.ready || -e $HITS.nocompinit ]] && break; while zpty -rt z junk; do :; done; sleep 0.05; done
+for i in {1..400}; do [[ -e $HITS.ready || -e $HITS.nocompinit ]] && break; while zpty -rt z junk; do :; done; sleep 0.05; done
 zpty -n -w z "$LINE"$'\t'
 zpty -n -w z "print -r -- done >$HITS.done"$'\n'
-for i in {1..100}; do [[ -e $HITS.done ]] && break; while zpty -rt z junk; do :; done; sleep 0.05; done
+for i in {1..400}; do [[ -e $HITS.done ]] && break; while zpty -rt z junk; do :; done; sleep 0.05; done
 zpty -d z
 `
 
@@ -104,11 +103,6 @@ func zshComplete(t *testing.T, cmds []compCommand, mode, dir string, lines ...st
 	zsh, err := exec.LookPath("zsh")
 	if err != nil {
 		t.Skip("no zsh")
-	}
-	if runtime.GOOS == "darwin" {
-		// Seen 2026-12-16: misses the 12 s ready limit under load, and gets
-		// no answer from vmchamp internal complete at all.
-		t.Skip("zsh under zpty is unreliable on macOS (not chased yet)")
 	}
 	var b strings.Builder
 	if err := zshCompletion(&b, cmds); err != nil {
