@@ -1,9 +1,9 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package fork
 
 // FreeBytes is the room on dir's filesystem; 0: unknown (only Linux
-// asks for now).
+// and macOS ask for now).
 func FreeBytes(dir string) int64 { return 0 }
 
 // SameFS: not known here, so not.

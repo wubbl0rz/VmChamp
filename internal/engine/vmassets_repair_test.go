@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -12,6 +13,9 @@ import (
 // holds is only checked; a bundle that does not match its own sums is
 // an error and leaves the copy as it was.
 func TestRepairVMAssets(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("vm assets: the in-use scan reads /proc (vm backend, Linux only so far)")
+	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("VMCHAMP_DIR", "")
 	old := vmAssets

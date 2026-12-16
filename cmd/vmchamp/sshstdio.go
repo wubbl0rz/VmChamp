@@ -117,9 +117,9 @@ func dirsEnv() []string {
 	}
 	home, _ := os.UserHomeDir()
 	var env []string
-	for _, d := range [][2]string{{"XDG_CONFIG_HOME", ".config"}, {"XDG_CACHE_HOME", ".cache"}, {"XDG_DATA_HOME", ".local/share"}} {
+	for _, d := range [][2]string{{"XDG_CONFIG_HOME", filepath.Join(home, ".config")}, {"XDG_CACHE_HOME", project.CacheHome(home)}, {"XDG_DATA_HOME", filepath.Join(home, ".local/share")}} {
 		v := os.Getenv(d[0])
-		if !filepath.IsAbs(v) || home != "" && filepath.Clean(v) == filepath.Join(home, d[1]) {
+		if !filepath.IsAbs(v) || home != "" && filepath.Clean(v) == d[1] {
 			continue // unset, relative (not used) or the default
 		}
 		env = append(env, d[0]+"="+v)

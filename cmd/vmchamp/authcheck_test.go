@@ -320,9 +320,8 @@ func TestClaudeEndedTakenOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "taken out of the machine", func() bool { _, err := os.Stat(machinePath); return os.IsNotExist(err) })
-	if !strings.Contains(log.String(), "auth claude: taken out of the machine") {
-		t.Errorf("log:\n%s", log)
-	}
+	// Logged right after the removal: not always yet (seen on a Mac).
+	eventually(t, "logged", func() bool { return strings.Contains(log.String(), "auth claude: taken out of the machine") })
 
 	// A bridge that starts now, its machine with the dead token from before.
 	late, latePath := fakeClaudeMachine(t)

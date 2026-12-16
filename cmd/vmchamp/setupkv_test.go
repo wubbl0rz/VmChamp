@@ -222,6 +222,7 @@ func TestSetupCompletionCurrent(t *testing.T) {
 // The shell scripts take KEY=VALUE candidates whole; bash, which splits
 // words at =, gets the part after the last = (or comma).
 func TestKVCompletionShells(t *testing.T) {
+	needBash4(t)
 	dir := t.TempDir()
 	old := compExe
 	t.Cleanup(func() { compExe = old })

@@ -228,6 +228,9 @@ func TestVsockdTool(t *testing.T) {
 }
 
 func TestExtractVMAssets(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("vm assets: the in-use scan reads /proc (vm backend, Linux only so far)")
+	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir()) // the lock's queue (LockFile)
 	base := filepath.Join(t.TempDir(), "vmassets")
 	b := fakeBundle(t, goodFiles("1.0"), nil)

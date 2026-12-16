@@ -65,7 +65,7 @@ func TestForgedSource(t *testing.T) {
 		return dialNet(ctx, network, ap)
 	}
 	fp := &fakePing{sent: make(chan netip.Addr, 8), replies: make(chan []byte, 8)}
-	_, c, l := vm(t, Config{Policy: egress.All(), HostAlias: true, Dial: dial, ping: func() (pingConn, error) { return fp, nil }})
+	_, c, l := vm(t, Config{Policy: egress.All(), HostAlias: true, Dial: dial, ping: func(netip.Addr, uint16) (pingConn, error) { return fp, nil }})
 	ch := frames(c)
 	forged := []netip.Addr{
 		testNet.host(99), testNet.Gateway(), testNet.Broadcast(), testNet.HostAlias(),

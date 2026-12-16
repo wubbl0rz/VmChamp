@@ -18,21 +18,21 @@ func TestCacheID(t *testing.T) {
 	if id := CacheID(); id != "" {
 		t.Fatalf("default cache dir: ID %q", id)
 	}
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("XDG_CACHE_HOME", CacheHome(home))
 	if id := CacheID(); id != "" {
-		t.Errorf("XDG_CACHE_HOME=~/.cache: ID %q", id)
+		t.Errorf("XDG_CACHE_HOME=%s: ID %q", CacheHome(home), id)
 	}
 	// A link to the default cache dir is the default one.
-	if err := os.MkdirAll(filepath.Join(home, ".cache", "vmchamp"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(CacheHome(home), "vmchamp"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	link := filepath.Join(home, "link")
-	if err := os.Symlink(filepath.Join(home, ".cache"), link); err != nil {
+	if err := os.Symlink(CacheHome(home), link); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CACHE_HOME", link)
 	if id := CacheID(); id != "" {
-		t.Errorf("a link to ~/.cache: ID %q", id)
+		t.Errorf("a link to %s: ID %q", CacheHome(home), id)
 	}
 
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "c"))

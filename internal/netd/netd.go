@@ -63,8 +63,8 @@ type Config struct {
 	// rules file and the global groups; nil, or nil from it: not filtered.
 	Files func() []string
 
-	ping     func() (pingConn, error) // nil: unprivileged ICMP sockets
-	upstream resolver                 // nil: the host's resolver
+	ping     func(to netip.Addr, id uint16) (pingConn, error) // nil: unprivileged ICMP sockets
+	upstream resolver                                         // nil: the host's resolver
 
 	// Filtered's DNS: does a name upstream did not find exist (nil: ask
 	// the host's DNS servers; never if upstream is set), and its lookup

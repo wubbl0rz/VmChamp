@@ -127,7 +127,7 @@ func readBanner(t *testing.T, c io.ReadWriteCloser) string {
 // asking the engine; else the engine's look, with one inspect, that keeps
 // the EngineID for the next time.
 func TestContainerSSHFast(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", shortRun(t, t.TempDir()))
 	ep := Endpoint{Host: "unix:///e.sock"}
 	pinEndpoint(t, ep)
 	calls := fakeEngine(t, map[string]string{"vmchamp-a": ctrJSON("vmchamp-a", "running")})

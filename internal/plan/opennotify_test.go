@@ -151,6 +151,7 @@ func (p *testPty) read(t *testing.T) string {
 // --test; nobody on the host, or no host: the machine's own ssh login
 // terminal, OSC 777 without control characters; never exit 2.
 func TestNotifyScript(t *testing.T) {
+	linuxTools(t)
 	if _, err := os.Stat("/dev/ptmx"); err != nil {
 		t.Skip("no ptys")
 	}
@@ -303,6 +304,7 @@ func testNotifyScript(t *testing.T, shell []string) {
 // --serve passes on notify requests (base64, - and digits) and drops
 // ones with other characters.
 func TestOpenScriptServeNotify(t *testing.T) {
+	linuxTools(t)
 	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
@@ -341,6 +343,7 @@ func TestOpenScriptServeNotify(t *testing.T) {
 // within the wait (1 s here), white space as one space; nothing there
 // is no notice, exit 0; -- - is the text -.
 func TestNotifyStdin(t *testing.T) {
+	linuxTools(t)
 	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {

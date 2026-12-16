@@ -457,7 +457,7 @@ func TestUnspecifiedDst(t *testing.T) {
 			mu.Unlock()
 			fp := &fakePing{sent: make(chan netip.Addr, 8), replies: make(chan []byte, 8)}
 			_, c, _ := vm(t, Config{Policy: tc.p, HostAlias: tc.name != "internet", Ports: ports, Dial: dial,
-				ping: func() (pingConn, error) { return fp, nil }})
+				ping: func(netip.Addr, uint16) (pingConn, error) { return fp, nil }})
 			ch := frames(c)
 			for _, a := range []string{"0.0.0.0", "0.1.2.3"} {
 				dst := netip.MustParseAddr(a)

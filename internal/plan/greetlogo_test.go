@@ -84,6 +84,7 @@ func TestGreetLogo(t *testing.T) {
 // The login's sh picks as greetLogo, day by day over years, in every shell
 // at hand (a login shell may be any POSIX one).
 func TestGreetLogoPick(t *testing.T) {
+	linuxTools(t)
 	var dates, want strings.Builder
 	for d := day(2025, 1, 1); d.Year() < 2030; d = d.AddDate(0, 0, 1) {
 		u := (int(d.Weekday())+6)%7 + 1

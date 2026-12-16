@@ -16,6 +16,7 @@ import (
 // back as a message and an exit code. --serve must pass the request on
 // (it once dropped it as an unknown op).
 func TestConfirmScript(t *testing.T) {
+	linuxTools(t)
 	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {

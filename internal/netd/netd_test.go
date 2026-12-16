@@ -902,7 +902,7 @@ func icmpFrom(src netip.Addr) func(header.IPv4) bool {
 func TestPing(t *testing.T) {
 	t.Parallel()
 	fp := &fakePing{sent: make(chan netip.Addr, 8), replies: make(chan []byte, 8)}
-	_, c, l := vm(t, Config{Policy: egress.Internet(), ping: func() (pingConn, error) { return fp, nil }})
+	_, c, l := vm(t, Config{Policy: egress.Internet(), ping: func(netip.Addr, uint16) (pingConn, error) { return fp, nil }})
 	ch := frames(c)
 	dst := netip.MustParseAddr("1.1.1.1")
 	writeFrame(t, c, ipFrame(GuestIP, dst, header.ICMPv4ProtocolNumber, echo(4321, 7), gwMAC()))
@@ -937,7 +937,7 @@ func TestPing(t *testing.T) {
 
 func TestPingEACCES(t *testing.T) {
 	t.Parallel()
-	_, c, l := vm(t, Config{Policy: egress.All(), ping: func() (pingConn, error) {
+	_, c, l := vm(t, Config{Policy: egress.All(), ping: func(netip.Addr, uint16) (pingConn, error) {
 		return nil, os.NewSyscallError("socket", syscall.EACCES)
 	}})
 	ch := frames(c)

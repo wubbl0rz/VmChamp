@@ -38,6 +38,9 @@ func TestQBuilderInfoIn(t *testing.T) {
 
 // rm --all: the downloads go, with what they took.
 func TestRemoveVMDownloads(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("vm assets: the in-use scan reads /proc (vm backend, Linux only so far)")
+	}
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
 	ours := filepath.Join(cache, "vmchamp")

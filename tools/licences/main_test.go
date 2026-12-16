@@ -15,6 +15,12 @@ func TestUpToDate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Homebrew's Go keeps its LICENSE outside of GOROOT.
+	if std, err := stdlib(root); err == nil {
+		if _, err := os.Stat(filepath.Join(std.Dir, "LICENSE")); err != nil {
+			t.Skipf("this Go has no LICENSE in GOROOT %s (Homebrew's): the files are made with an upstream Go", std.Dir)
+		}
+	}
 	if err := Check(root); err != nil {
 		t.Fatal(err)
 	}

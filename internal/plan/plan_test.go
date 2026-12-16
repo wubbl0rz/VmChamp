@@ -336,6 +336,7 @@ func path0(p string) string { return filepath.Dir(p) }
 
 // Setup installs key, git identity and hostname idempotently, and removes an unset git identity.
 func TestSetup(t *testing.T) {
+	linuxTools(t)
 	m := newSetupMachine(t)
 	mc := Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA it's me\n", Hostname: "my-proj", GitName: "Max O'Neil", GitEmail: "max@example.org"}
 	m.run(mc)
@@ -406,6 +407,7 @@ func TestBootStepSSHD(t *testing.T) {
 
 // The boot script sets the hostname Setup recorded, if any.
 func TestHostnameScript(t *testing.T) {
+	linuxTools(t)
 	m := newSetupMachine(t)
 	s := strings.Join(hostnameScript, "\n")
 	for _, r := range [][2]string{
@@ -436,6 +438,7 @@ func TestHostnameScript(t *testing.T) {
 
 // seedHome seeds a mounted home once and leaves the user's changes and deletions alone.
 func TestSeedHome(t *testing.T) {
+	linuxTools(t)
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
 	}
@@ -773,6 +776,7 @@ func TestSetupFiltered(t *testing.T) {
 
 // Each distro's repoPins pin its repositories to fixed hosts, idempotently.
 func TestRepoPins(t *testing.T) {
+	linuxTools(t)
 	for _, c := range []string{"sh", "sed"} {
 		if _, err := exec.LookPath(c); err != nil {
 			t.Skip("no " + c)
@@ -1016,6 +1020,7 @@ func TestUnitsExecAbsolute(t *testing.T) {
 
 // Setup writes the rootless Podman containers.conf drop-in in containers only.
 func TestSetupPodmanConf(t *testing.T) {
+	linuxTools(t)
 	m := newSetupMachine(t)
 	mc := Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA", Hostname: "h", Kind: InfoKindContainer}
 	m.run(mc)

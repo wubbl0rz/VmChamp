@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,7 +17,7 @@ import (
 )
 
 func TestVMRuntimeDir(t *testing.T) {
-	x := t.TempDir()
+	x := shortRun(t, t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", x)
 	d, err := vmRuntimeDir("web")
 	if err != nil {
@@ -43,11 +44,11 @@ func TestVMRuntimeDir(t *testing.T) {
 		t.Fatal("open base dir accepted")
 	}
 
-	tmp := t.TempDir()
+	tmp := shortRun(t, t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	t.Setenv("TMPDIR", tmp)
 	// Without $XDG_RUNTIME_DIR: logind's dir of the user, if there.
-	run := t.TempDir()
+	run := shortRun(t, t.TempDir())
 	defer func(f func() string) { userRunDir = f }(userRunDir)
 	userRunDir = func() string { return run }
 	if d, err = vmRuntimeDir("web"); err != nil || filepath.Dir(d) != filepath.Join(run, "vmchamp") {
@@ -106,7 +107,7 @@ func TestPortsDir(t *testing.T) {
 
 // vmRuntimeDirRead makes nothing, names vmRuntimeDir's dir and checks one that is there.
 func TestVMRuntimeDirRead(t *testing.T) {
-	x := t.TempDir()
+	x := shortRun(t, t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", x)
 	d, err := vmRuntimeDirRead("web")
 	if err != nil {
@@ -135,6 +136,11 @@ func TestVMRuntimeDirRead(t *testing.T) {
 // dir/pidfile.
 func fakeHelper(t *testing.T, dir, exe, pidfile string) *exec.Cmd {
 	t.Helper()
+	if runtime.GOOS == "darwin" {
+		// macOS kills a copy of a system binary (its signature names its
+		// place); a copy of this test binary runs.
+		return fakeSelf(t, dir, exe, pidfile, "60")
+	}
 	bin := filepath.Join(t.TempDir(), exe)
 	src, err := exec.LookPath("sleep")
 	if err != nil {

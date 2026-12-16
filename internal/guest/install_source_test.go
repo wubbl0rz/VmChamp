@@ -61,8 +61,10 @@ func TestDockerSources(t *testing.T) {
 		if !strings.HasPrefix(p.Sources["docker"], x.from) {
 			t.Errorf("%s: source %q, want %q...", x.t, p.Sources["docker"], x.from)
 		}
-		if x.probe != "" && (len(probed) == 0 || probed[0] != x.probe) {
-			t.Errorf("%s: probed %q, want %q", x.t, probed, x.probe)
+		// The machine's arch is the host's: aarch64 on an arm64 host.
+		probe := strings.ReplaceAll(x.probe, "x86_64", expandVars("$arch", Target{}))
+		if probe != "" && (len(probed) == 0 || probed[0] != probe) {
+			t.Errorf("%s: probed %q, want %q", x.t, probed, probe)
 		}
 		if strings.HasPrefix(x.from, "docker-ce") != (len(p.Repos) == 1) {
 			t.Errorf("%s: repos %v", x.t, p.Repos)
