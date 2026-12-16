@@ -539,8 +539,9 @@ func TestConsoleTail(t *testing.T) {
 func TestInitBinaryStatic(t *testing.T) {
 	p, err := initBinary()
 	if err != nil {
-		// go test may link the test binary dynamically (cgo).
-		if !strings.Contains(err.Error(), "CGO_ENABLED=0") {
+		// go test may link the test binary dynamically (cgo); on another
+		// OS than Linux it has no linux build inside (build.sh embeds one).
+		if !strings.Contains(err.Error(), "CGO_ENABLED=0") && !strings.Contains(err.Error(), "build.sh embeds one") {
 			t.Fatal(err)
 		}
 		t.Log(err)

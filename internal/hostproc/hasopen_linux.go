@@ -1,20 +1,18 @@
-package bridge
+package hostproc
 
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 )
 
-// hasOpen tells whether process pid has the file at path open (one of
-// its /proc/<pid>/fd is that file): the bridge keeps its lock file open
-// as long as it holds the lock.
-func hasOpen(pid int, path string) bool {
+// HasOpen tells whether process pid has the file at path open (one of
+// its /proc/<pid>/fd is that file).
+func HasOpen(pid int, path string) bool {
 	want, err := os.Stat(path)
 	if err != nil {
 		return false
 	}
-	dir := "/proc/" + strconv.Itoa(pid) + "/fd"
+	dir := procDir(pid) + "/fd"
 	fds, err := os.ReadDir(dir)
 	if err != nil {
 		return false

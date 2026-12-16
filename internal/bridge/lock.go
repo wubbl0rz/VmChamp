@@ -120,7 +120,7 @@ func Holding(path string) (h Holder, ok bool, err error) {
 	} else if err != nil {
 		return Holder{}, false, err
 	}
-	if h.PID == 0 || !hasOpen(h.PID, path) {
+	if h.PID == 0 || !hostproc.HasOpen(h.PID, path) {
 		return Holder{}, false, nil
 	}
 	return h, true, nil
@@ -245,7 +245,7 @@ func Stop(path string) error {
 		case pid == os.Getpid():
 			return errors.New("bridge: the lock is held by this process")
 		case !signaled:
-			if !hasOpen(pid, path) {
+			if !hostproc.HasOpen(pid, path) {
 				return fmt.Errorf("bridge: process %d holds no lock %s: not stopped", pid, path)
 			}
 			if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
@@ -254,7 +254,7 @@ func Stop(path string) error {
 			syscall.Kill(pid, syscall.SIGCONT)
 			signaled = true
 		case !killed && time.Now().After(deadline):
-			if !hasOpen(pid, path) {
+			if !hostproc.HasOpen(pid, path) {
 				return fmt.Errorf("bridge: process %d holds no lock %s: not stopped", pid, path)
 			}
 			if err := killGroup(pid); err != nil && !errors.Is(err, syscall.ESRCH) {

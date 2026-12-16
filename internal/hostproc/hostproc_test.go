@@ -124,3 +124,31 @@ func TestOwnChild(t *testing.T) {
 		t.Log("opened a reaped pid (reused?)")
 	}
 }
+
+// HasOpen sees a file a child holds open, and not one it does not.
+func TestHasOpen(t *testing.T) {
+	dir := t.TempDir()
+	held, other := dir+"/held", dir+"/other"
+	os.WriteFile(held, nil, 0o600)
+	os.WriteFile(other, nil, 0o600)
+	f, err := os.Open(held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := exec.Command("sleep", "30")
+	c.ExtraFiles = []*os.File{f}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	defer func() { c.Process.Kill(); c.Wait() }()
+	if !HasOpen(c.Process.Pid, held) {
+		t.Error("held file not seen")
+	}
+	if HasOpen(c.Process.Pid, other) {
+		t.Error("a file it never opened seen")
+	}
+	if HasOpen(c.Process.Pid, dir+"/missing") {
+		t.Error("a missing file seen")
+	}
+}

@@ -21,3 +21,9 @@ func (p *Proc) Signal(sig unix.Signal)    { unix.Kill(p.Pid, sig) }
 func (p *Proc) Wait(d time.Duration) bool { return false }
 
 type Proc struct{ Pid int }
+
+// HasOpen can only tell whether pid exists here: a pid reused since passes.
+func HasOpen(pid int, path string) bool {
+	err := unix.Kill(pid, 0)
+	return err == nil || err == unix.EPERM
+}
