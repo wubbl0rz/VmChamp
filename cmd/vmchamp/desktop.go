@@ -144,11 +144,13 @@ func machineSocket(out string) (string, error) {
 	return s, nil
 }
 
-// desktopUserRunDir is logind's runtime dir of the user; tests change it.
-var desktopUserRunDir = func() string { return "/run/user/" + strconv.Itoa(os.Getuid()) }
+// desktopUserRunDir is the user's runtime dir without XDG_RUNTIME_DIR
+// (engine's: logind's on Linux, short enough for sockets on macOS, where
+// the temp dir is long); tests change it.
+var desktopUserRunDir = engine.UserRunDir
 
 // desktopSocketDir is the host's dir for desktop forwards: vmchamp/desktop
-// in the runtime dir (XDG_RUNTIME_DIR, else logind's), else in the temp
+// in the runtime dir (XDG_RUNTIME_DIR, else desktopUserRunDir), else in the temp
 // dir by uid. Every dir from the base down is the user's, not a link, and
 // no one else may enter it: made 0700 if missing, refused if another's.
 func desktopSocketDir() (string, error) {

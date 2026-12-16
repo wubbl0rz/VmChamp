@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
@@ -112,6 +113,17 @@ func TestDesktopViewerArgs(t *testing.T) {
 	os.WriteFile(path, []byte("{{{ broken"), 0o600)
 	if !desktopClipOff(p) {
 		t.Error("unreadable settings: clipboard not off")
+	}
+}
+
+// Without XDG_RUNTIME_DIR the socket dir is in engine's runtime dir of
+// the user (on macOS not the long temp dir, too long for sockets).
+func TestDesktopSocketDirEngineRun(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	run := t.TempDir()
+	t.Setenv(engine.TestUserRunEnv, run)
+	if dir, err := desktopSocketDir(); err != nil || dir != filepath.Join(run, "vmchamp", "desktop") {
+		t.Errorf("got %q %v, want it in %s", dir, err, run)
 	}
 }
 

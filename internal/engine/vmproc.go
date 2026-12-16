@@ -196,6 +196,12 @@ var userRunDir = func() string {
 	return osUserRunDir()
 }
 
+// UserRunDir is the user's runtime dir apart from $XDG_RUNTIME_DIR:
+// logind's on Linux, darwinRunDir on macOS (made if missing), "" else.
+// What the host keeps for this boot goes there when $XDG_RUNTIME_DIR is
+// unset or unusable.
+func UserRunDir() string { return userRunDir() }
+
 // TestUserRunEnv (tests only) replaces logind's runtime dir so other
 // packages' tests keep out of the registry every vmchamp of the user shares.
 const TestUserRunEnv = "VMCHAMP_TEST_USER_RUN"

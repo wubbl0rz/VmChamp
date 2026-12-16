@@ -156,7 +156,7 @@ const NotifyBurst, NotifyRate = 5, 0.2
 
 // The ways a notice goes (the answer to a notify request).
 const (
-	NoticeDBus    = "dbus"    // the desktop's notification server
+	NoticeDBus    = "dbus"    // the desktop's notification server (D-Bus; macOS: its Notification Center)
 	NoticePty     = "pty"     // OSC 777 to the user's login terminal on the host, "pty /dev/pts/N"
 	NoticePopup   = "popup"   // the host's own window on an X display (notify ... popup)
 	NoticeNone    = "none"    // nobody to tell on the host
