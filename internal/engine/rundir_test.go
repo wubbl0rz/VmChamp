@@ -7,6 +7,22 @@ import (
 	"testing"
 )
 
+// shortRun is dir as a test's runtime dir, or a new one under /tmp where
+// dir leaves too little of sun_path (104 bytes on macOS, whose $TMPDIR
+// is /var/folders/...; a long $TMPDIR on Linux) for its sockets.
+func shortRun(t *testing.T, dir string) string {
+	t.Helper()
+	if len(dir)+len("/vmchamp-4294967295/0123456789ab/")+sockNameMax < sunPathMax {
+		return dir
+	}
+	d, err := os.MkdirTemp("/tmp", "vc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(d) })
+	return d
+}
+
 // A runtime dir too long for its longest socket is refused, by the limit
 // of the OS that runs the test.
 func TestRunDirTooLong(t *testing.T) {

@@ -19,6 +19,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/bridge"
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
@@ -601,8 +602,7 @@ func waitStopped(t *testing.T, pid int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-		if i := strings.LastIndexByte(string(b), ')'); i > 0 && i+2 < len(b) && b[i+2] == 'T' {
+		if hostproc.Stopped(pid) {
 			return
 		}
 		time.Sleep(5 * time.Millisecond)

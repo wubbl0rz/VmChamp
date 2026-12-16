@@ -271,6 +271,9 @@ func TestBuilderFiles(t *testing.T) {
 
 // TestMkdisk runs vmchamp-mkdisk with a stub mkfs.ext4 that records its args and tree.
 func TestMkdisk(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the builder disk needs GNU tar (--xattrs-include) and mkfs.ext4: Linux host")
+	}
 	t.Parallel()
 	if _, err := exec.LookPath("tar"); err != nil {
 		t.Skip("no tar")

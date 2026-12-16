@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -59,6 +60,9 @@ func waitUsed(t *testing.T, base, id string) {
 // A version goes only when no run holds it and no process runs from it
 // or names it; the version in use stays meanwhile.
 func TestPruneVMAssetsInUse(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("vm assets: the in-use scan reads /proc (vm backend, Linux only so far)")
+	}
 	base := filepath.Join(t.TempDir(), "vmassets")
 	a := fakeBundle(t, goodFiles("1.0"), nil)
 	b := fakeBundle(t, goodFiles("2.0"), nil)
@@ -125,6 +129,9 @@ func pruneUnder(t *testing.T, base, keep string) (int, int64) {
 
 // Unused, A goes with its lock file; B, kept, stays.
 func TestPruneVMAssetsUnused(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("vm assets: the in-use scan reads /proc (vm backend, Linux only so far)")
+	}
 	base := filepath.Join(t.TempDir(), "vmassets")
 	dirA, err := extractVMAssets(base, fakeBundle(t, goodFiles("1.0"), nil))
 	if err != nil {
@@ -164,6 +171,9 @@ func TestPruneVMAssetsUnused(t *testing.T) {
 // version, junk) goes; a lock file of a version a run is about to
 // extract stays.
 func TestPruneVMAssetsLeftovers(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("vm assets: the in-use scan reads /proc (vm backend, Linux only so far)")
+	}
 	base := filepath.Join(t.TempDir(), "vmassets")
 	os.MkdirAll(filepath.Join(base, ".tmp-123", "share"), 0o755)
 	os.WriteFile(filepath.Join(base, ".tmp-123", "share", "x"), []byte("x"), 0o644)
@@ -224,6 +234,9 @@ func TestLockVersionRemoved(t *testing.T) {
 // held, the extracted ones are whole; when all ended, a prune keeps only
 // the one it is told to.
 func TestUseVMAssetsConcurrent(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("vm assets: the in-use scan reads /proc (vm backend, Linux only so far)")
+	}
 	base := filepath.Join(t.TempDir(), "vmassets")
 	bundles := [][]byte{fakeBundle(t, goodFiles("1.0"), nil), fakeBundle(t, goodFiles("2.0"), nil)}
 	var wg sync.WaitGroup

@@ -7,6 +7,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -112,6 +113,9 @@ const podmanStorageDir = "/var/lib/vmchamp-podman"
 // docker.io for short names, subordinate ids after existing ones, the
 // user's storage dir; a second run changes nothing.
 func TestPodmanScript(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("runs the guest script with the host sed: needs GNU sed")
+	}
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
 	}

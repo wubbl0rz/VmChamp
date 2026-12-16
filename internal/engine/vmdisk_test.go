@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +98,9 @@ func holesWork(t *testing.T, dir string) bool {
 }
 
 func TestCopySparse(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("vm disks are Linux only so far; APFS keeps no holes in this copy")
+	}
 	t.Parallel()
 	dir := t.TempDir()
 	if !holesWork(t, dir) {
@@ -245,6 +249,9 @@ func TestMkdiskArgv(t *testing.T) {
 
 // mkdiskShell's tar, run here with a fake mkdisk, is what untarDisk takes.
 func TestMkdiskShell(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the builder disk needs GNU tar (--xattrs-include) and mkfs.ext4: Linux host")
+	}
 	t.Parallel()
 	if _, err := exec.LookPath("tar"); err != nil {
 		t.Skip("no tar")

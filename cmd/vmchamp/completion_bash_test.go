@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -84,6 +85,19 @@ func checkHits(t *testing.T, line, got, want, not string) {
 	}
 }
 
+// needBash4 skips where bash is older than 4 (macOS's /bin/bash 3.2): the
+// script needs local -A and mapfile, as bash-completion does.
+func needBash4(t *testing.T) {
+	t.Helper()
+	out, err := exec.Command("bash", "-c", "echo ${BASH_VERSINFO[0]}").Output()
+	if err != nil {
+		t.Skipf("no bash: %v", err)
+	}
+	if v, _ := strconv.Atoi(strings.TrimSpace(string(out))); v < 4 {
+		t.Skipf("bash %s: the completion script needs bash 4 or newer", strings.TrimSpace(string(out)))
+	}
+}
+
 func bashScript(t *testing.T, cmds []compCommand) string {
 	t.Helper()
 	if _, err := exec.LookPath("bash"); err != nil {
@@ -103,6 +117,7 @@ func bashScript(t *testing.T, cmds []compCommand) string {
 // bashComplete runs the script on each line in one bash and returns each COMPREPLY.
 func bashComplete(t *testing.T, script, dir string, env []string, lines ...string) [][]string {
 	t.Helper()
+	needBash4(t)
 	cmd := exec.Command("bash", append([]string{"--norc", "--noprofile", "-c", `source "$1" || exit 1
 shift
 for line; do

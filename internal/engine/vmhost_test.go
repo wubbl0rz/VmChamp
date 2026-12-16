@@ -3,6 +3,7 @@ package engine
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -49,6 +50,9 @@ func TestPingCovers(t *testing.T) {
 }
 
 func TestElfInterp(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads the test binary as an ELF file (vm backend, Linux only so far)")
+	}
 	f := filepath.Join(t.TempDir(), "f")
 	os.WriteFile(f, []byte("#!/bin/sh\n"), 0o755)
 	if _, err := elfInterp(f); err == nil {

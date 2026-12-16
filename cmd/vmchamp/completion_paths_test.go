@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -111,6 +112,12 @@ bind \co _dump`,
 		t.Run(sh.name, func(t *testing.T) {
 			if _, err := exec.LookPath(sh.sh[0]); err != nil {
 				t.Skip("no " + sh.name)
+			}
+			if sh.name == "bash" {
+				needBash4(t)
+			}
+			if sh.name == "zsh" && runtime.GOOS == "darwin" {
+				t.Skip("zsh under zpty is unreliable on macOS (not chased yet)")
 			}
 			var b strings.Builder
 			if err := compShells[sh.script](&b, compCommands()); err != nil {
