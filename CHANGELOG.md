@@ -130,9 +130,8 @@ section after the version it tags).
 
 ### Internal
 
-- Release tooling: the commands to paste on the maintainer's machine
-  (minisign, both gpg rounds, publish) are indented blocks, one step a
-  line, that stop at the first failure.
+- Release tooling: the commands to paste (minisign, gpg, publish) are
+  readable blocks, one step a line, that stop at the first failure.
 
 - `engine.ExecOptions` has `Stdin` for every backend (it was for the
   ssh of a vm only).
