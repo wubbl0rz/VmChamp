@@ -6,10 +6,17 @@ section after the version it tags).
 
 ## Unreleased
 
+### Changed
+
+- On an arm64 host, `distro=arch` and `distro=cachyos` say that they
+  have no arm64 image, instead of an unknown name.
+
 ### Internal
 
 - Groundwork for macOS hosts: process checks, runtime dir and the
-  machines' vmchamp per arch behind per-OS code; Linux unchanged.
+  machines' vmchamp per arch behind per-OS code; engines found on a Mac
+  (Colima, OrbStack, Docker Desktop), notices through osascript, no vm
+  backend words there; Linux unchanged.
 
 ## v0.1.0-beta.3 — 2026-12-16
 
