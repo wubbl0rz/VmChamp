@@ -25,8 +25,8 @@ section after the version it tags).
 
 ### Fixed
 
-- `start --desktop`: a viewer that ends at once is an error with what it
-  said; before, no window came up and start said nothing.
+- `start --desktop` on a Mac: a viewer that ends at once is an error with
+  what it said; before, no window came up and start said nothing.
 
 - On a Mac, a docker context whose engine is not running at all (Docker
   Desktop quit, its context still current) no longer stops vm builds.

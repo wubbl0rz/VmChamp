@@ -183,6 +183,19 @@ func TestStartViewer(t *testing.T) {
 	if _, err := startViewer(exec.Command("/nonexistent/vncviewer"), "", time.Minute); err == nil {
 		t.Error("no such viewer: no error")
 	}
+	// No grace: ready at once, the end comes on done (review R4: Linux
+	// does not wait a second for its viewer).
+	start := time.Now()
+	done, err = run("sleep 0.3; exit 4", viewerGrace("linux"))
+	if err != nil || time.Since(start) > 200*time.Millisecond {
+		t.Errorf("linux: waited %v, %v", time.Since(start), err)
+	}
+	if err := <-done; err == nil {
+		t.Error("linux: its end is lost")
+	}
+	if viewerGrace("darwin") != time.Second {
+		t.Errorf("darwin grace %v", viewerGrace("darwin"))
+	}
 }
 
 // --desktop is checked before anything starts: the feature, then (not

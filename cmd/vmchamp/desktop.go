@@ -349,10 +349,16 @@ func (f *desktopForward) hold(ctx context.Context) error {
 	}
 }
 
-// desktopViewerGrace is how long the viewer must run to count as running:
-// one that cannot (an option it does not know, a library that is gone)
-// ends at once.
-const desktopViewerGrace = time.Second
+// viewerGrace is how long the viewer must run on goos to count as running:
+// on macOS Homebrew's vncviewer ends at once on what it cannot do (an
+// option it does not know, a library that is gone). Elsewhere none: the
+// viewer is vmchamp's own or the distro's, and the desktop opens at once.
+func viewerGrace(goos string) time.Duration {
+	if goos == "darwin" {
+		return time.Second
+	}
+	return 0
+}
 
 // startViewer starts v and returns once it has run for grace, or has ended
 // well before (its window closed at once); done gets its end. One that
@@ -363,6 +369,9 @@ func startViewer(v *exec.Cmd, logPath string, grace time.Duration) (done chan er
 	}
 	done = make(chan error, 1)
 	go func() { done <- v.Wait() }()
+	if grace <= 0 {
+		return done, nil
+	}
 	select {
 	case err := <-done:
 		if err != nil {
@@ -479,7 +488,7 @@ func runDesktopView(ctx context.Context, args []string) error {
 	v := exec.Command(viewer, append(desktopViewerArgs(*noClip), hostSock)...)
 	v.Stdout, v.Stderr = os.Stderr, os.Stderr
 	logPath := strings.TrimSuffix(hostSock, ".sock") + ".log"
-	done, err := startViewer(v, logPath, desktopViewerGrace)
+	done, err := startViewer(v, logPath, viewerGrace(runtime.GOOS))
 	if err != nil {
 		report(err.Error())
 		return err
