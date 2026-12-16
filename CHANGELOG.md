@@ -6,6 +6,8 @@ section after the version it tags).
 
 ## Unreleased
 
+## v0.1.0-beta.3 — 2026-12-16
+
 ### New
 
 - `vmchamp auth codex` (experimental): log OpenAI's Codex CLI in once
