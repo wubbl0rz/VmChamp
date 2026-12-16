@@ -78,6 +78,7 @@ func TestRemoveVMDownloads(t *testing.T) {
 }
 
 func TestNoVMsReason(t *testing.T) {
+	linuxTexts(t)
 	bad := func() VMHost { return VMHost{} }
 	good := func() VMHost { return VMHost{QEMU: "q", QEMUVersion: "10.0.1", Virtiofsd: "v"} }
 	for _, tc := range []struct {
