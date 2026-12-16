@@ -22,9 +22,8 @@ homepage: https://github.com/wubbl0rz/VmChamp
 license: GPL-3.0-only
 description: |-
   Simple and fast sandboxed VMs and containers for your projects, quick tests or AI agents
-  vmchamp starts a per-project development machine, a QEMU/KVM vm or a
-  Docker/Podman container, with the project folder mounted at /work.
-  Single static binary, no dependencies: QEMU and virtiofsd come embedded.
+  One machine per project: a QEMU/KVM vm or a Docker/Podman container.
+  Single static binary, QEMU embedded.
 
 # Containers need Docker or Podman; vms need neither. Suggests, not
 # Recommends: apt and dnf install recommended packages by default, and a
