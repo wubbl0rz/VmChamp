@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -34,14 +33,12 @@ var errNoViewer = errors.New("no VNC viewer: this vmchamp has none built in and 
 // the host's is run from an app made for it (viewerApp).
 func ViewerTool() (path, source string, err error) {
 	t := viewerFrom(os.Getenv, embeddedViewer, exec.LookPath)
-	if t.err == nil && t.source == SourceHost && runtime.GOOS == "darwin" {
-		base, err := viewerBase()
-		if err == nil {
-			t.path, err = viewerApp(base, t.path)
-		}
+	if t.err == nil && t.source == SourceHost {
+		p, err := hostViewer(t.path)
 		if err != nil {
 			return "", t.source, fmt.Errorf("vnc viewer: an app for %s: %w (VMCHAMP_VNCVIEWER=FILE runs FILE as it is)", t.path, err)
 		}
+		t.path = p
 	}
 	return t.path, t.source, t.err
 }

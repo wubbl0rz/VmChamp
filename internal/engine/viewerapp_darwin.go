@@ -39,6 +39,16 @@ const viewerAppPlist = `<?xml version="1.0" encoding="UTF-8"?>
 
 const viewerAppName = "TigerVNC.app"
 
+// hostViewer is the vncviewer to run for the host's one at path: on macOS
+// a copy in an app of its own (viewerApp).
+func hostViewer(path string) (string, error) {
+	base, err := viewerBase()
+	if err != nil {
+		return "", err
+	}
+	return viewerApp(base, path)
+}
+
 // signApp signs app ad hoc: the program's own signature does not cover the
 // app's Info.plist. codesign is part of macOS. Tests replace it.
 var signApp = func(app string) error {
