@@ -116,6 +116,10 @@ func TestOwnChild(t *testing.T) {
 	if !p.Wait(5 * time.Second) {
 		t.Error("end not seen")
 	}
+	// Seen again (a pidfd stays readable; kqueue's one-shot event is gone).
+	if !p.Wait(0) {
+		t.Error("end not seen a second time")
+	}
 	c.Wait()
 	if _, ok := UID(pid); ok {
 		t.Error("reaped child still there")

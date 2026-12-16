@@ -1,6 +1,6 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package main
 
-// ownedPath checks nothing here yet (the macOS port).
+// ownedPath checks nothing on other systems.
 func ownedPath(real string) error { return nil }

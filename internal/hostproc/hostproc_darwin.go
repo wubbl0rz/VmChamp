@@ -88,8 +88,9 @@ func Stopped(pid int) bool {
 // NOTE_EXIT). macOS has no pidfd: Signal goes by pid, so check who it is
 // after Open (a pid reused after that check is the only window left).
 type Proc struct {
-	Pid int
-	kq  int
+	Pid   int
+	kq    int
+	ended bool // the one-shot NOTE_EXIT came: later Waits see it too
 }
 
 // Open opens pid: from here on Wait sees its end.
@@ -106,7 +107,7 @@ func Open(pid int) (*Proc, error) {
 		unix.Close(kq)
 		return nil, err
 	}
-	return &Proc{pid, kq}, nil
+	return &Proc{Pid: pid, kq: kq}, nil
 }
 
 func (p *Proc) Close() { unix.Close(p.kq) }
@@ -116,6 +117,9 @@ func (p *Proc) Signal(sig unix.Signal) { unix.Kill(p.Pid, sig) }
 // Wait tells whether the process ended within d. For a child, ended means
 // a zombie: the caller reaps it.
 func (p *Proc) Wait(d time.Duration) bool {
+	if p.ended {
+		return true
+	}
 	end := time.Now().Add(d)
 	for {
 		left := max(time.Until(end), 0)
@@ -125,6 +129,7 @@ func (p *Proc) Wait(d time.Duration) bool {
 		if err == unix.EINTR {
 			continue
 		}
-		return err == nil && n > 0
+		p.ended = err == nil && n > 0
+		return p.ended
 	}
 }
