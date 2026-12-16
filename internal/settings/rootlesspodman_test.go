@@ -110,6 +110,9 @@ func TestSaveMisfitRootlessPodman(t *testing.T) {
 // Docker (also when setup did not ask the engine) and rootful Podman,
 // not on rootless Podman or rootless Docker, nor on vm.
 func TestSudoNoteEngine(t *testing.T) {
+	if engine.OnMac() {
+		t.Skip("no host root through a Mac engine: no rootful note")
+	}
 	const warn = "root on /work"
 	for _, c := range []struct {
 		name             string

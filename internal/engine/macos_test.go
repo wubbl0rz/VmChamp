@@ -13,6 +13,14 @@ func onHost(t *testing.T, goos string) {
 	t.Cleanup(func() { hostOS = old })
 }
 
+// linuxTexts skips a test of Linux wording and sockets on a Mac (the
+// TestMac tests cover the Mac's).
+func linuxTexts(t *testing.T) {
+	if OnMac() {
+		t.Skip("Linux texts and sockets; TestMac* cover the Mac's")
+	}
+}
+
 // On a Mac the engines' own sockets are found without DOCKER_HOST, Colima's
 // first; Linux keeps its list.
 func TestMacSockets(t *testing.T) {

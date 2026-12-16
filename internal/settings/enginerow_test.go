@@ -129,6 +129,9 @@ func TestEngineRow(t *testing.T) {
 // on Docker it does; and the sudo row's note warns of root on the host
 // on Docker only.
 func TestEngineRowCaps(t *testing.T) {
+	if engine.OnMac() {
+		t.Skip("no host root through a Mac engine: no rootful note")
+	}
 	s, h := engineHost(testDocker.Host, testDocker, testPodman)
 	if got := sudoNote(s, h); !strings.Contains(got, "root on /work") {
 		t.Errorf("docker: %q", got)

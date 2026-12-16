@@ -107,6 +107,7 @@ func TestNewClientDown(t *testing.T) {
 }
 
 func TestUseBuilder(t *testing.T) {
+	linuxTexts(t)
 	denied := &downError{ep: Endpoint{Host: "unix:///d", Source: defaultSource}, err: errors.New("connect: permission denied")}
 	refused := &downError{ep: Endpoint{Host: "unix:///d", Source: defaultSource}, err: errors.New("cannot connect")}
 	named := &downError{ep: Endpoint{Host: "unix:///d", Source: "$DOCKER_HOST"}, err: errors.New("connect: permission denied")}
@@ -141,6 +142,7 @@ func TestUseBuilder(t *testing.T) {
 }
 
 func TestConnectError(t *testing.T) {
+	linuxTexts(t)
 	denied := &downError{ep: Endpoint{Host: "unix:///d", Source: defaultSource}, err: errors.New("connect: permission denied")}
 	other := errors.New("docker context x has no docker endpoint")
 	for _, c := range []struct {

@@ -136,6 +136,9 @@ func TestImageItemsAfterRebuild(t *testing.T) {
 }
 
 func TestStartHint(t *testing.T) {
+	if engine.OnMac() {
+		t.Skip("Linux start hints; engine.TestMacProduct covers the Mac")
+	}
 	for src, want := range map[string]string{
 		"default socket":        "systemctl start docker",
 		"$DOCKER_HOST":          "unset DOCKER_HOST",
@@ -241,6 +244,9 @@ func TestEngineRefused(t *testing.T) {
 // The vm backend: the host's engine builds, the QEMU builder makes the
 // disks; for a container's project the builder only verbose.
 func TestEngineVM(t *testing.T) {
+	if engine.OnMac() {
+		t.Skip("macOS has no vm backend yet: no builder items")
+	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir()) // not the host's running builder
 	t.Setenv("DOCKER_HOST", fakeEngine(t, nil))
