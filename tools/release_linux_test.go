@@ -345,8 +345,8 @@ func TestReleaseSignature(t *testing.T) {
 	out := r.out.String()
 	for _, w := range []string{
 		"tagged v9.9.9 at HEAD",
-		"scp -- 'workvm.test:" + s.repo + "/build/release/v9.9.9/SHA256SUMS' ./SHA256SUMS && ",
-		"scp -- SHA256SUMS.minisig2 'workvm.test:" + s.repo + "/build/release/v9.9.9/')",
+		"scp -- 'workvm.test:" + s.repo + "/build/release/v9.9.9/SHA256SUMS' ./SHA256SUMS\n",
+		"scp -- SHA256SUMS.minisig2 'workvm.test:" + s.repo + "/build/release/v9.9.9/'\n    )\n",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
@@ -366,11 +366,11 @@ func TestReleaseSignature(t *testing.T) {
 		"signed by key", `trusted comment "vmchamp 9.9.9"`,
 		"release v9.9.9 in build/release/v9.9.9",
 		"gh release create v9.9.9 --repo wubbl0rz/VmChamp --verify-tag",
-		"scp -r 'workvm.test:" + s.repo + "/build/release/v9.9.9' \"$d/\" && (cd \"$d/v9.9.9\" && gh release create",
-		"--notes-file NOTES.md vmchamp-linux-amd64", "SHA256SUMS.minisig2", " vmchamp_9.9.9_amd64.deb",
+		"\n      scp -r 'workvm.test:" + s.repo + "/build/release/v9.9.9' \"$d/\"\n      cd \"$d/v9.9.9\"\n      gh release create v9.9.9",
+		"--notes-file NOTES.md \\\n        vmchamp-linux-amd64 \\\n", "\n        SHA256SUMS.minisig2 \\\n", "\n        vmchamp-9.9.9-1.x86_64.rpm\n    )\n",
 		"git tag -a v9.9.9 ",
-		"git push 'origin' '" + strings.TrimSpace(s.git(t, "branch", "--show-current")) + "' v9.9.9\n",
-		"git clone ssh://aur@aur.archlinux.org/vmchamp-bin.git \"$d\" && scp 'workvm.test:" + s.repo + "/build/release/v9.9.9/aur/vmchamp-bin/PKGBUILD' 'workvm.test:" + s.repo + "/build/release/v9.9.9/aur/vmchamp-bin/.SRCINFO' \"$d/\"",
+		"\n\n    git push 'origin' '" + strings.TrimSpace(s.git(t, "branch", "--show-current")) + "' v9.9.9\n\n",
+		"\n      git clone ssh://aur@aur.archlinux.org/vmchamp-bin.git \"$d\"\n      scp 'workvm.test:" + s.repo + "/build/release/v9.9.9/aur/vmchamp-bin/PKGBUILD' \\\n        'workvm.test:" + s.repo + "/build/release/v9.9.9/aur/vmchamp-bin/.SRCINFO' \"$d/\"\n",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q", w)
@@ -479,7 +479,7 @@ func TestReleaseSigningContainer(t *testing.T) {
 					"removed the signing container vmchamp-release-sign",
 					"fake repo.sh --pack v9.9.9 (SOURCE_DATE_EPOCH=1",
 					"  vmchamp-repo-v9.9.9.tar.gz (",
-					"vmchamp_9.9.9_amd64.deb vmchamp-9.9.9-1.x86_64.rpm vmchamp-repo-v9.9.9.tar.gz",
+					"        vmchamp_9.9.9_amd64.deb \\\n        vmchamp-9.9.9-1.x86_64.rpm \\\n        vmchamp-repo-v9.9.9.tar.gz\n    )\n",
 					"GitHub Pages publishes vmchamp-repo-v9.9.9.tar.gz itself on \"release published\" (.github/workflows/pages.yml; once: Settings, Pages, Source: GitHub Actions)",
 				} {
 					if !strings.Contains(out, w) {

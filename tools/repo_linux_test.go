@@ -267,13 +267,7 @@ func userCmd(t *testing.T, out string, n int) string {
 	if start < 0 {
 		t.Fatalf("no round %d in:\n%s", n, out)
 	}
-	for _, l := range strings.Split(out[start:end], "\n") {
-		if strings.HasPrefix(l, "    d=$(mktemp -d) && (cd \"$d\" && scp -- ") {
-			return strings.TrimSpace(l)
-		}
-	}
-	t.Fatalf("no command line for round %d in:\n%s", n, out[start:end])
-	return ""
+	return pasteBlock(t, out[start:end], "\nsign ")
 }
 
 // userEnv: your machine's environment: HOME with the repo key, scp a
@@ -330,20 +324,28 @@ func TestRepoSite(t *testing.T) {
 	}
 	out = b.signSite(t, nil, "--url", "https://example.test/vm/")
 	t.Log(out)
-	g := `GNUPGHOME="$HOME/.vmchamp-repo-gnupg" gpg --local-user ` + b.fpr + ` --digest-algo SHA512`
+	g := "gpg --local-user " + b.fpr + " --digest-algo SHA512"
+	at := "'workvm.test:" + b.repo + "/build/repo-sign/"
 	for _, w := range []string{
 		"versions   1.0.0 1.0.0-beta.2 1.0.0-beta.1",
 		"url        https://example.test/vm",
 		"key        repo key " + b.fpr + ", signs on your machine",
 		"v1.0.0-beta.1: SHA256SUMS signed by the release key, packages match",
 		"sign the rpm headers (3) on your machine with the repo key " + b.fpr + " (gpg, asks its password; scp from and to workvm.test, VMCHAMP_RELEASE_VIA):",
+		"sign Release and repomd.xml on your machine with the repo key " + b.fpr + " (gpg; asks its password again only when gpg-agent forgot it, by default after 10 min; scp from and to workvm.test, VMCHAMP_RELEASE_VIA):",
 		"  vmchamp-1.0.0-beta.1-1.x86_64.rpm.hdr.sig: good",
 		"the rpms signed by the repo key",
-		"    d=$(mktemp -d) && (cd \"$d\" && scp -- 'workvm.test:" + b.repo + "/build/repo-sign/2/Release' 'workvm.test:" + b.repo + "/build/repo-sign/2/repomd.xml' . && " +
-			`printf '%s\n' '` + sha256Line(t, filepath.Join(b.repo, "build/pages/deb/Release"), "Release") + `' '` +
-			sha256Line(t, filepath.Join(b.repo, "build/pages/rpm/repodata/repomd.xml"), "repomd.xml") + `' | sha256sum -c --quiet --strict - && ` +
-			g + " --clearsign --output InRelease -- Release && " + g + ` --armor --output repomd.xml.asc --detach-sign -- repomd.xml && scp -- 'InRelease' 'repomd.xml.asc' 'workvm.test:` +
-			b.repo + `/build/repo-sign/2/') && rm -r "$d"`,
+		"\n\n    ( set -e\n" +
+			"      d=$(mktemp -d); trap 'rm -rf \"$d\"' EXIT; cd \"$d\"\n" +
+			"      scp -- \\\n        " + at + "2/Release' \\\n        " + at + "2/repomd.xml' \\\n        .\n" +
+			"      printf '%s\\n' \\\n" +
+			"        '" + sha256Line(t, filepath.Join(b.repo, "build/pages/deb/Release"), "Release") + "' \\\n" +
+			"        '" + sha256Line(t, filepath.Join(b.repo, "build/pages/rpm/repodata/repomd.xml"), "repomd.xml") + "' |\n" +
+			"        sha256sum -c --quiet --strict -\n" +
+			"      export GNUPGHOME=\"$HOME/.vmchamp-repo-gnupg\"\n" +
+			"      " + g + " \\\n        --clearsign --output InRelease -- Release\n" +
+			"      " + g + " \\\n        --armor --output repomd.xml.asc --detach-sign -- repomd.xml\n" +
+			"      scp -- 'InRelease' 'repomd.xml.asc' \\\n        " + at + "2/'\n    )\n\n",
 		"  InRelease: good", "  repomd.xml.asc: good",
 		"the site in build/pages (",
 		"  deb/InRelease", "  rpm/repodata/repomd.xml.asc", "  vmchamp.asc",
@@ -355,23 +357,29 @@ func TestRepoSite(t *testing.T) {
 	// Round 1: the three headers by name (sorted), each sum, each after --.
 	hdrs := []string{"vmchamp-1.0.0-1.x86_64.rpm.hdr", "vmchamp-1.0.0-beta.1-1.x86_64.rpm.hdr", "vmchamp-1.0.0-beta.2-1.x86_64.rpm.hdr"}
 	var from, sums, hnames, sigs string
-	for _, h := range hdrs {
-		from += ` 'workvm.test:` + b.repo + `/build/repo-sign/1/` + h + `'`
-		sums += ` '[0-9a-f]{64}  ` + regexp.QuoteMeta(h) + `'`
-		hnames += ` '` + h + `'`
-		sigs += ` '` + h + `.sig'`
+	for i, h := range hdrs {
+		send := " \\\n"
+		if i == len(hdrs)-1 {
+			send = " |\n"
+		}
+		from += "        " + regexp.QuoteMeta(at+"1/"+h+"'") + regexp.QuoteMeta(" \\\n")
+		sums += "        '[0-9a-f]{64}  " + regexp.QuoteMeta(h) + "'" + regexp.QuoteMeta(send)
+		hnames += regexp.QuoteMeta(" \\\n  '" + h + "'")
+		sigs += " '" + h + ".sig'"
 	}
-	r1 := regexp.MustCompile(`(?m)^    d=\$\(mktemp -d\) && \(cd "\$d" && scp --` + regexp.QuoteMeta(from) + ` \. && printf '%s\\n'` + sums +
-		` \| sha256sum -c --quiet --strict - && ` + regexp.QuoteMeta(`for f in`+hnames+`; do `+g+` --no-armor --output "$f.sig" --detach-sign -- "$f" || exit 1; done && scp --`+sigs+
-		` 'workvm.test:`+b.repo+`/build/repo-sign/1/') && rm -r "$d"`) + `$`)
+	r1 := regexp.MustCompile(regexp.QuoteMeta("\n    ( set -e\n      d=$(mktemp -d); trap 'rm -rf \"$d\"' EXIT; cd \"$d\"\n      scp -- \\\n") +
+		from + regexp.QuoteMeta("        .\n      printf '%s\\n' \\\n") + sums +
+		regexp.QuoteMeta("        sha256sum -c --quiet --strict -\n      export GNUPGHOME=\"$HOME/.vmchamp-repo-gnupg\"\n      for f in") +
+		strings.ReplaceAll(hnames, "\\\n  '", "\\\n        '") +
+		regexp.QuoteMeta("\n      do\n        "+g+" \\\n          --no-armor --output \"$f.sig\" --detach-sign -- \"$f\"\n      done\n      scp --"+sigs+" \\\n        "+at+"1/'\n    )\n"))
 	if !r1.MatchString(out) {
-		t.Errorf("no round 1 line as %s", r1)
+		t.Errorf("no round 1 block as %s", r1)
 	}
 	if strings.Contains(out, "in the project folder") || strings.Contains(out, "scp -r") {
 		t.Error("a command for the project folder or a folder copied")
 	}
 	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, "    d=") && strings.Contains(l, "*") {
+		if strings.HasPrefix(l, "    ") && strings.Contains(l, "*") {
 			t.Errorf("a glob in %s", l)
 		}
 	}

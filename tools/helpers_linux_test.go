@@ -208,3 +208,36 @@ func sign(t *testing.T, key minisign.SecretKey, file, comment, to string) {
 	}
 	write(t, to, string(sig), 0o644)
 }
+
+// pasteBlock: the block for your machine printed after the first line
+// that holds head: the lines indented by 4 spaces after it (one blank
+// line between), the indent taken off. A block is "( set -e" … ")",
+// nothing else on its lines, followed by a blank line.
+func pasteBlock(t *testing.T, out, head string) string {
+	t.Helper()
+	i := strings.Index(out, head)
+	if i < 0 {
+		t.Fatalf("no %q in:\n%s", head, out)
+	}
+	lines := strings.Split(out[i+len(head):], "\n")[1:]
+	if len(lines) == 0 || lines[0] != "" {
+		t.Fatalf("no blank line after %q:\n%s", head, out[i:])
+	}
+	var b []string
+	for _, l := range lines[1:] {
+		if !strings.HasPrefix(l, "    ") {
+			if l != "" {
+				t.Errorf("no blank line after the block of %q: %q", head, l)
+			}
+			break
+		}
+		if strings.TrimRight(l, " ") != l {
+			t.Errorf("a space at the end of %q", l)
+		}
+		b = append(b, l[4:])
+	}
+	if len(b) < 3 || b[0] != "( set -e" || b[len(b)-1] != ")" {
+		t.Fatalf("no ( set -e … ) block after %q:\n%s", head, strings.Join(b, "\n"))
+	}
+	return strings.Join(b, "\n")
+}

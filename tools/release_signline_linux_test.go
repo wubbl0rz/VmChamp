@@ -89,10 +89,16 @@ func newUser(t *testing.T, s *sandbox, mac bool) *userBox {
 	return u
 }
 
-// run runs line with sh in a folder of your own.
+// run runs the block with sh in a folder of your own.
 func (u *userBox) run(t *testing.T, s *sandbox, line string) (string, error) {
 	t.Helper()
-	cmd := exec.Command("sh", "-c", line)
+	return u.runIn(t, s, "sh", line)
+}
+
+// runIn runs the block with the shell sh (sh, bash, zsh: pasted there).
+func (u *userBox) runIn(t *testing.T, s *sandbox, sh, line string) (string, error) {
+	t.Helper()
+	cmd := exec.Command(mustLook(t, sh), "-c", line)
 	cmd.Dir = filepath.Dir(u.bin)
 	cmd.Env = []string{
 		"PATH=" + u.bin, "HOME=" + filepath.Dir(u.bin), "TMPDIR=" + u.tmp, "LC_ALL=C",
@@ -125,35 +131,26 @@ func (u *userBox) tmpEmpty(t *testing.T) {
 	}
 }
 
-// sigLine: the one command line for your machine; the folder the host
-// shares (vmchamp-info) changes nothing.
+// sigLine: the block for your machine; the folder the host shares
+// (vmchamp-info) changes nothing.
 func sigLine(t *testing.T, out string) string {
 	t.Helper()
-	i := strings.Index(out, "\nsign SHA256SUMS on your machine")
-	e := strings.Index(out, "waiting for build/release/v9.9.9/SHA256SUMS.minisig2")
-	if i < 0 || e < i {
-		t.Fatalf("no signing lines in:\n%s", out)
-	}
-	var lines []string
-	for _, l := range strings.Split(strings.TrimSpace(out[i:e]), "\n")[1:] {
-		lines = append(lines, strings.TrimSpace(l))
-	}
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], "d=$(mktemp -d) && ") {
-		t.Fatalf("want one command line, got:\n%s", out[i:e])
-	}
-	l := lines[0]
-	for _, bad := range []string{"*", "scp -r", "-m build/", "-m \"$d", "minisign -S -s ~/.minisign/minisign2.key -m " + "build"} {
+	l := pasteBlock(t, out, "\nsign SHA256SUMS on your machine")
+	for _, bad := range []string{"*", "scp -r", "-m build/", "-m \"$d", "minisign -S -s ~/.minisign/minisign2.key -m " + "build", "&&"} {
 		if strings.Contains(l, bad) {
-			t.Errorf("the line has %q: %s", bad, l)
+			t.Errorf("the block has %q:\n%s", bad, l)
 		}
 	}
 	for _, want := range []string{
-		"scp -- 'workvm.test:", "/build/release/v9.9.9/SHA256SUMS' ./SHA256SUMS && [ -f SHA256SUMS ] && [ ! -L SHA256SUMS ]",
-		"-m SHA256SUMS -t \"vmchamp 9.9.9\"", "scp -- SHA256SUMS.minisig2 'workvm.test:",
-		"shasum -a 256 -- SHA256SUMS", "rm -r \"$d\"",
+		"\n  d=$(mktemp -d); trap 'rm -rf \"$d\"' EXIT; cd \"$d\"\n",
+		"\n  scp -- 'workvm.test:", "/build/release/v9.9.9/SHA256SUMS' ./SHA256SUMS\n",
+		"\n  [ -f SHA256SUMS ]\n  [ ! -L SHA256SUMS ]\n",
+		"\n  h=$( (sha256sum -- SHA256SUMS 2>/dev/null || shasum -a 256 -- SHA256SUMS) | cut -c1-64)\n",
+		"\n  minisign -S -s ~/.minisign/minisign2.key -m SHA256SUMS -t \"vmchamp 9.9.9\"\n",
+		"\n  scp -- SHA256SUMS.minisig2 'workvm.test:",
 	} {
 		if !strings.Contains(l, want) {
-			t.Errorf("the line lacks %q: %s", want, l)
+			t.Errorf("the block lacks %q:\n%s", want, l)
 		}
 	}
 	return l
@@ -166,19 +163,19 @@ func shared(t *testing.T, s *sandbox) {
 // The line as printed signs a copy in a temp folder and the release
 // takes it; with sha256sum and with macOS's shasum.
 func TestReleaseSignLineSigns(t *testing.T) {
-	for _, mac := range []bool{false, true} {
-		name := "linux"
-		if mac {
-			name = "mac"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, c := range []struct {
+		name, sh string
+		mac      bool
+	}{{"linux", "sh", false}, {"mac", "sh", true}, {"bash", "bash", false}, {"zsh", "zsh", true}} {
+		mac := c.mac
+		t.Run(c.name, func(t *testing.T) {
 			s := newSandbox(t)
 			shared(t, s)
 			u := newUser(t, s, mac)
 			r := s.start(t, nil, "--yes", "--no-repo", "--sig-wait", "60", "v9.9.9")
 			r.waitFor(t, "waiting for build/release/v9.9.9/SHA256SUMS.minisig2 (at most 60 s")
 			line := sigLine(t, r.out.String())
-			if out, err := u.run(t, s, line); err != nil {
+			if out, err := u.runIn(t, s, c.sh, line); err != nil {
 				t.Fatalf("the line: %v\n%s\n%s", err, out, u.logged())
 			}
 			if err := r.wait(t); err != nil {
