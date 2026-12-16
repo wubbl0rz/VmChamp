@@ -77,7 +77,11 @@ func TestChangeFeatures(t *testing.T) {
 	// Does not fit: setup's refusal (podman beside docker on alma8; docker
 	// in a container machine).
 	alma := &settings.Settings{Backend: engine.BackendVM, Distro: "alma8", Features: "docker"}
-	if ok, _, err := change(alma, true, "podman"); ok || err == nil || !strings.Contains(err.Error(), "feature podman does not go with docker on alma8") || alma.Features != "docker" {
+	want := "feature podman does not go with docker on alma8"
+	if err := alma.DistroMisfit(); err != nil {
+		want = err.Error() // a Mac: no alma8 vm at all, said first
+	}
+	if ok, _, err := change(alma, true, "podman"); ok || err == nil || !strings.Contains(err.Error(), want) || alma.Features != "docker" {
 		t.Errorf("add podman on alma8: %v %v %q", ok, err, alma.Features)
 	}
 	ctr := &settings.Settings{Backend: engine.BackendContainer}

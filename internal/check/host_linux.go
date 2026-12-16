@@ -1,35 +1,39 @@
 package check
 
-import (
-	"os"
-	"os/user"
+import "github.com/wubbl0rz/VmChamp/internal/engine"
 
-	"github.com/wubbl0rz/VmChamp/internal/engine"
-	"github.com/wubbl0rz/VmChamp/internal/runcfg"
-	"github.com/wubbl0rz/VmChamp/internal/settings"
-)
+// builderLabel is the builder VM in checks, vmToolsPart the cache of what
+// runs vms.
+const builderLabel, vmToolsPart = "qemu builder", "qemu"
 
-// hostItems are Host's items on Linux: /dev/kvm, nested virtualization,
-// the kernel, Landlock, vmchamp's system files, the vnc viewer and what
-// the vm backend needs.
-func hostItems(e *Env) []Item {
-	items := []Item{osItem(), cpusItem(), memItem(runcfg.HostMemory())}
-	kvm := statKVM("/dev/kvm")
-	kvm.container = inContainer("/")
-	items = append(items, kvmItem(kvm))
-	items = append(items, nestedItem(readNested("/sys/module")))
-	items = append(items, kernelItem(kernelRelease()), landlockItem(engine.LandlockABI()))
-	name := os.Getenv("USER")
-	if u, err := user.Current(); err == nil {
-		name = u.Username
+// startDocker is how to start the default engine.
+const startDocker = "sudo systemctl start docker"
+
+// hypervisorItems are what runs vms here, /dev/kvm and nested, and the
+// kernel with its Landlock.
+func hypervisorItems() []Item {
+	return []Item{kvmHere(), nestedItem(readNested("/sys/module")), kernelItem(kernelRelease()), landlockItem(engine.LandlockABI())}
+}
+
+func kvmHere() Item {
+	st := statKVM("/dev/kvm")
+	st.container = inContainer("/")
+	return kvmItem(st)
+}
+
+// vmToolItems are what the vm backend runs: its tools, virtiofsd's sandbox.
+func vmToolItems(e *Env, vm bool) []Item {
+	return append(vmItems(engine.DetectVMHost(), vm),
+		sandboxItem(engine.VirtiofsdSandbox, engine.CheckUserns(ctxOf(e), false), engine.HasLandlock(), vm))
+}
+
+// vmProjectItems are what a vm project's machine needs of the host, run
+// concurrently (ForProject).
+func vmProjectItems(e *Env) []func() []Item {
+	return []func() []Item{
+		func() []Item { return []Item{kvmHere()} },
+		func() []Item {
+			return []Item{sandboxItem(engine.VirtiofsdSandbox, engine.CheckUserns(ctxOf(e), false), engine.HasLandlock(), true)}
+		},
 	}
-	items = append(items, systemFileItems(readFile, name, settings.SavedDeviceSpecs())...)
-	items = append(items, viewerItem(engine.LookViewerTool()))
-	// For a vm project, as Info without a project (vm is the default),
-	// else only verbose: qemu -version takes time.
-	if vm := e != nil && e.Backend == engine.BackendVM; vm || e == nil || e.Backend == "" || e.Verbose {
-		items = append(items, vmItems(engine.DetectVMHost(), vm)...)
-		items = append(items, sandboxItem(engine.VirtiofsdSandbox, engine.CheckUserns(ctxOf(e), false), engine.HasLandlock(), vm))
-	}
-	return items
 }

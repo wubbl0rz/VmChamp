@@ -100,9 +100,7 @@ func needBash4(t *testing.T) {
 
 func bashScript(t *testing.T, cmds []compCommand) string {
 	t.Helper()
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
+	needBash4(t)
 	var b strings.Builder
 	if err := bashCompletion(&b, cmds); err != nil {
 		t.Fatal(err)

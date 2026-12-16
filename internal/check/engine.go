@@ -21,8 +21,8 @@ const engineTimeout = 4 * time.Second
 // build (the build's own baseMaxAge).
 const baseMaxAge = 7 * 24 * time.Hour
 
-// Engine is what builds the images (the host's engine or the QEMU builder
-// VM) and vmchamp's images on the engine. The QEMU builder also makes vm
+// Engine is what builds the images (the host's engine or the builder
+// VM) and vmchamp's images on the engine. The builder also makes vm
 // disks, so its items show for a vm project (or none), for a container one
 // only with Verbose. It never starts the builder.
 func Engine(e *Env) Section {
@@ -33,10 +33,10 @@ func Engine(e *Env) Section {
 		n, used := engine.VMBaseDisks()
 		return qbuilderItems(qi, err, n, used, why)
 	}
-	b := builder{name: "qemu builder", can: engine.DetectVMHost().OK(), items: qb}
+	b := builder{name: builderLabel, can: engine.DetectVMHost().OK(), items: qb}
 	items, built := engineItems(e, b)
 	s.Items = append(s.Items, items...)
-	if !built && (vm || e.Verbose) && engine.VMBackendHere() {
+	if !built && (vm || e.Verbose) {
 		s.Items = append(s.Items, qb("")...)
 	}
 	if o, ok := engine.FindOldQBuilder(); ok {
@@ -70,29 +70,26 @@ func (b builder) builds(env bool, why string) []Item {
 	if !b.can {
 		hint := engine.NoMachinesHint
 		if env {
-			hint = "unset VMCHAMP_ENGINE to use the host's engine, or make /dev/kvm usable (see host)"
-		}
-		if !engine.VMBackendHere() {
-			if env {
-				hint = "unset VMCHAMP_ENGINE: macOS has no builder VM"
+			hint = "unset VMCHAMP_ENGINE to use the host's engine"
+			if engine.VMsHint != "" {
+				hint += ", or " + engine.VMsHint + " (see host)"
 			}
-			return []Item{{Status: Fail, Label: "machines", Detail: "none can run here: " + why, Hint: hint}}
 		}
-		return []Item{{Status: Fail, Label: "machines", Detail: "none can run here: " + why + " and no VMs (no usable /dev/kvm)",
+		return []Item{{Status: Fail, Label: "machines", Detail: "none can run here: " + why + " and no VMs (" + engine.NoVMs + ")",
 			Hint: hint}}
 	}
 	return b.items(why)
 }
 
-// qbuilderItems are the QEMU builder of i (err: its cache dir) and the
+// qbuilderItems are the builder VM of i (err: its cache dir) and the
 // n vm base disks, taking used; why, if not "", is why builds go to it.
 func qbuilderItems(i engine.QBuilderInfo, err error, n int, used int64, why string) []Item {
 	if err != nil {
-		return []Item{{Status: Warn, Label: "qemu builder", Detail: oneLine(err.Error())}}
+		return []Item{{Status: Warn, Label: builderLabel, Detail: oneLine(err.Error())}}
 	}
 	// The running builder may be another cache's (XDG_CACHE_HOME), so
 	// RunningRev can differ from what this cache holds.
-	img := Item{Status: Info, Label: "qemu builder"}
+	img := Item{Status: Info, Label: builderLabel}
 	switch {
 	case i.Running && i.RunningRev != "" && i.RunningRev != i.Rev:
 		if !i.Cached {
@@ -142,7 +139,7 @@ func engineItems(e *Env, b builder) (items []Item, built bool) {
 	desc := ep.Host + " (" + ep.Source + ")"
 	if strings.HasPrefix(ep.Host, "ssh://") {
 		return []Item{{Status: Warn, Label: "container engine", Detail: desc + " is ssh, not supported",
-			Hint: "point DOCKER_HOST at a unix:// or tcp:// endpoint, or set VMCHAMP_ENGINE=vm to build in a VM"}}, false
+			Hint: "point DOCKER_HOST at a unix:// or tcp:// endpoint" + inVM(", or set VMCHAMP_ENGINE=vm to build in a VM")}}, false
 	}
 	ctx, cancel := context.WithTimeout(ctxOf(e), engineTimeout)
 	defer cancel()
@@ -222,19 +219,27 @@ func DownHint(ep engine.Endpoint, err error) string {
 	return startHint(ep)
 }
 
+// inVM is s, advice to build in a vm, "" on a system without vms.
+func inVM(s string) string {
+	if !engine.VMsHere {
+		return ""
+	}
+	return s
+}
+
 // startHint is what to do about the engine at ep not answering.
 func startHint(ep engine.Endpoint) string {
 	switch {
 	case ep.Source == engine.SettingsSource:
 		return engine.StartHint(ep) + "; the machine stays on " + engine.Describe(ep) + " (vmchamp rm, then vmchamp setup, to make it on another engine)"
 	case ep.Source == "default socket" && engine.KindOf(ep) == engine.KindPodman:
-		return engine.StartHint(ep) + ", or set VMCHAMP_ENGINE=vm to build in a VM"
+		return engine.StartHint(ep) + inVM(", or set VMCHAMP_ENGINE=vm to build in a VM")
 	case ep.Source == "default socket" && engine.OnMac():
-		return engine.StartHint(ep)
+		return engine.StartHint(ep) + inVM(", or set VMCHAMP_ENGINE=vm to build in a VM")
 	case ep.Source == "default socket":
-		return "sudo systemctl start docker · or set VMCHAMP_ENGINE=vm to build in a VM"
+		return startDocker + inVM(" · or set VMCHAMP_ENGINE=vm to build in a VM")
 	case strings.HasPrefix(ep.Source, "$"):
-		return "start it, or unset " + ep.Source[1:] + " (VMCHAMP_ENGINE=vm builds in a VM)"
+		return "start it, or unset " + ep.Source[1:] + inVM(" (VMCHAMP_ENGINE=vm builds in a VM)")
 	default:
 		return "start it, or switch the docker context (docker context use default)"
 	}
@@ -380,7 +385,7 @@ func hostNoteItems(backend, apparmor, rootful string) []Item {
 	var items []Item
 	if apparmor != "" {
 		it := Item{Status: Info, Label: "AppArmor", Detail: apparmor, Hint: "vmchamp setup · pick the vm backend, which AppArmor confines"}
-		if !engine.VMBackendHere() {
+		if engine.OnMac() { // the engine VM's AppArmor; vms there have none
 			it.Hint = ""
 		}
 		items = append(items, it)

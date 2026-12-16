@@ -91,7 +91,7 @@ func selfBrief(sections []check.Section) []string {
 	}
 	add("container engine", "")
 	add("/dev/kvm", "")
-	add(check.VirtLabel, "") // macOS
+	add("hypervisor", "") // macOS
 	add("machines", "")
 	add("total", " used")
 	add("free space", " free")

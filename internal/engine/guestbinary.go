@@ -40,13 +40,18 @@ func GuestBinary(arch string) (string, error) {
 	}
 	xzb := guestBinaries[arch]
 	if xzb == nil {
-		return "", fmt.Errorf("this vmchamp (%s/%s) has no linux/%s build inside for machines (build.sh embeds one)", runtime.GOOS, runtime.GOARCH, arch)
+		return "", errNoGuestBinary(arch)
 	}
 	cache, err := CacheRoot()
 	if err != nil {
 		return "", err
 	}
 	return unpackGuestBinary(filepath.Join(cache, "guest"), arch, xzb)
+}
+
+// errNoGuestBinary: this vmchamp has no linux/arch build inside.
+func errNoGuestBinary(arch string) error {
+	return fmt.Errorf("this vmchamp (%s/%s) has no linux/%s build inside for machines (build.sh embeds one)", runtime.GOOS, runtime.GOARCH, arch)
 }
 
 // unpackGuestBinary unpacks xzb into root/<sha256[:16] of xzb>/vmchamp
@@ -103,6 +108,12 @@ func checkGuestELF(p, arch string) error {
 		return fmt.Errorf("%s: a %s binary, not %s", p, m, arch)
 	}
 	return staticELF(p)
+}
+
+// HasGuestBinary tells whether this vmchamp has a guest binary of its own
+// arch, which vm machines and the builder run: without one none starts.
+func HasGuestBinary() bool {
+	return guestBinOS == "linux" || guestBinaries[runtime.GOARCH] != nil
 }
 
 // goArch maps the engine Info's architecture name back to GOARCH ("" if unknown).

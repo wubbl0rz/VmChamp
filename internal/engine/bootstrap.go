@@ -45,14 +45,11 @@ var builderKernels = map[string]kernelPin{
 		URL:    "https://snapshot.debian.org/archive/debian-security/20261122T200302Z/pool/updates/main/l/linux-signed-amd64/linux-image-6.12.118+deb13-cloud-amd64_6.12.118-1_amd64.deb",
 		SHA256: "07f23ba1de88377d700e1e2f5b2ee495ff89b0d0bb73fdbd3eac8f6b27609b9a",
 	},
-	// TODO: arm64: linux-image-<ver>-cloud-arm64 from linux-signed-arm64,
-	// and qemu-system-aarch64 in vmargs.
-	"arm64": {},
+	"arm64": {
+		URL:    "https://snapshot.debian.org/archive/debian-security/20261122T200302Z/pool/updates/main/l/linux-signed-arm64/linux-image-6.12.118+deb13-cloud-arm64_6.12.118-1_arm64.deb",
+		SHA256: "ef5c6afd30574222f8f5c9def78eca00d4a6941929ceafac4fd50e79f40ac4c2",
+	},
 }
-
-// bootstrapModules are loaded by Init with their deps. pvpanic makes a
-// guest panic end the VM (-action panic=shutdown).
-var bootstrapModules = []string{"virtio_pci", "virtio_blk", "virtio_net", "ext4", "pvpanic_pci"}
 
 // The bootstrap VM.
 const (
@@ -83,8 +80,8 @@ func currentBuilderInputs() builderInputs {
 		Kernel:        builderKernels[runtime.GOARCH],
 		Script:        bootstrapScript,
 		Packages:      builderPackages,
-		InitrdModules: builderInitrdModules,
-		Modules:       bootstrapModules,
+		InitrdModules: hostGuest.builderInitrd,
+		Modules:       hostGuest.bootstrapModules,
 		Files:         builderFiles(),
 	}
 }
@@ -317,7 +314,7 @@ func bootstrapBuilder(ctx context.Context, log io.Writer, cache, dir, rev string
 		return err
 	}
 	defer deb.Close()
-	k, err := ExtractKernel(deb, work, bootstrapModules)
+	k, err := ExtractKernel(deb, work, hostGuest.bootstrapModules)
 	if err != nil {
 		return err
 	}
@@ -535,7 +532,7 @@ func cpioAddFile(c *CpioWriter, name string, mode fs.FileMode, f *os.File) error
 
 // bootstrapCmdline is the bootstrap VM's kernel command line on network w.
 func bootstrapCmdline(w netd.Network) (string, error) {
-	return KernelCmdline("console=ttyS0 rdinit=/init", map[string]string{
+	return KernelCmdline(hostGuest.cmdline+" rdinit=/init", map[string]string{
 		cmdlineIP:  netip.PrefixFrom(w.Guest(), w.Subnet.Bits()).String(),
 		cmdlineGW:  w.Gateway().String(),
 		cmdlineDNS: w.Gateway().String(),
@@ -593,7 +590,7 @@ func runBootstrapVM(ctx context.Context, log io.Writer, kernel, initrd, root, ou
 	if err != nil {
 		return err
 	}
-	if p, ok := openProc(pid, "qemu", rdir); ok {
+	if p, ok := openVM(pid, rdir); ok {
 		defer p.close()
 		tail := &consoleTail{path: console}
 		end := time.Now().Add(bootstrapTimeout)
@@ -615,7 +612,7 @@ func runBootstrapVM(ctx context.Context, log io.Writer, kernel, initrd, root, ou
 	rc, ok := bootstrapResult(out, b)
 	switch {
 	case !ok:
-		return fmt.Errorf("the bootstrap VM ended without a result%s", consoleEnd(b))
+		return fmt.Errorf("the bootstrap VM ended without a result%s%s", logTail(filepath.Join(rdir, hyper.errFile())), consoleEnd(b))
 	case rc != 0:
 		return fmt.Errorf("the bootstrap failed (rc %d)%s", rc, consoleEnd(b))
 	}

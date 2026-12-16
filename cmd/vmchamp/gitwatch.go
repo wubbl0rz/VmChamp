@@ -122,8 +122,8 @@ func gitNotices(ctx context.Context, name, path string, scans <-chan []hostgit.E
 		say("git: %s; notice: %s", body, way)
 		if !strings.HasPrefix(way, bridge.NoticeDBus) {
 			// Not told for sure (nobody, notify no, over the rate
-			// limit, or OSC 777 on a pty, which many terminals drop
-			// without a word): the next start's or stop's check says
+			// limit, OSC 777 on a pty, which many terminals drop without
+			// a word, or osascript, which does not say): the next start's or stop's check says
 			// it. Tried again only for news.
 			untold = body
 			continue

@@ -121,19 +121,14 @@ func TestMacEngineChoices(t *testing.T) {
 	}
 }
 
-// No vm backend on a Mac yet: a reason that says so, no kvm words.
-func TestMacNoVMs(t *testing.T) {
+// A Mac: no host root through engines; the no-machines hint names its
+// engines, no kvm.
+func TestMacNoMachinesHint(t *testing.T) {
 	onHost(t, "darwin")
-	if r := noVMsReason("no /dev/kvm", false, DetectVMHost); r != macNoVMs {
-		t.Errorf("reason %q", r)
-	}
-	if VMBackendHere() || RootIsHostRoot() {
-		t.Error("a Mac has no vm backend and no host root through engines")
+	if RootIsHostRoot() {
+		t.Error("a Mac has no host root through engines")
 	}
 	if h := noMachinesHintFor("darwin"); strings.Contains(h, "kvm") || !strings.Contains(h, "Colima") {
 		t.Errorf("hint %q", h)
-	}
-	if s := noMachinesText("darwin"); strings.Contains(s, "kvm") {
-		t.Errorf("text %q", s)
 	}
 }

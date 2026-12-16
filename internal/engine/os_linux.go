@@ -1,6 +1,6 @@
 package engine
 
-// The host's OS-specific calls of the engine (os_other.go: elsewhere).
+// The host's OS-specific calls of the engine (os_darwin.go: on macOS).
 
 import (
 	"os"

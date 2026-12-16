@@ -104,6 +104,17 @@ func TestNewClientDown(t *testing.T) {
 	if err == nil || errors.Is(err, ErrDefaultEngineDown) || !PermissionDenied(err) {
 		t.Errorf("DOCKER_HOST, denied: %v", err)
 	}
+
+	// Named, but its socket is not there (Docker Desktop quit, its context
+	// still the current one): no engine, so vm bases build in the builder.
+	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "docker.sock"))
+	_, err = NewClient(ctx)
+	if !errors.Is(err, ErrDefaultEngineDown) {
+		t.Errorf("DOCKER_HOST, no socket: %v", err)
+	}
+	if use, uerr := useBuilder(err, true); !use || uerr != nil {
+		t.Errorf("DOCKER_HOST, no socket: builder %v, %v", use, uerr)
+	}
 }
 
 func TestUseBuilder(t *testing.T) {
@@ -152,7 +163,7 @@ func TestConnectError(t *testing.T) {
 		want  error  // errors.Is the returned error
 		text  string // in the returned error
 	}{
-		{"no engine, no vm", ErrNoEngine, false, ErrNoMachines, "no usable /dev/kvm"},
+		{"no engine, no vm", ErrNoEngine, false, ErrNoMachines, NoVMs},
 		{"no engine, vm", ErrNoEngine, true, ErrNoEngine, ""},
 		{"denied", denied, false, denied, "usermod -aG docker"},
 		{"other", other, false, other, ""},

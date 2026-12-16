@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,9 +80,13 @@ func TestDesktopForwardSSHRoundTrip(t *testing.T) {
 func TestDesktopViewerArgs(t *testing.T) {
 	for _, off := range []bool{false, true} {
 		args := desktopViewerArgs(off)
-		for _, want := range []string{"-SendPrimary=0", "-SetPrimary=0", "-SecurityTypes=None"} {
-			if !slices.Contains(args, want) {
-				t.Errorf("clipOff %v: no %s in %q", off, want, args)
+		if !slices.Contains(args, "-SecurityTypes=None") {
+			t.Errorf("clipOff %v: no -SecurityTypes=None in %q", off, args)
+		}
+		// macOS's vncviewer has no PRIMARY options and ends on them.
+		for _, primary := range []string{"-SendPrimary=0", "-SetPrimary=0"} {
+			if got, want := slices.Contains(args, primary), runtime.GOOS != "darwin"; got != want {
+				t.Errorf("clipOff %v: %s %v, want %v, in %q", off, primary, got, want, args)
 			}
 		}
 		if got := slices.Contains(args, "-AcceptClipboard=0"); got != off {

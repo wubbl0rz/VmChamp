@@ -803,6 +803,17 @@ func (s *Settings) NoSudoConflict(groups func(feature string) []string) error {
 	return nil
 }
 
+// DistroMisfit says why s's Linux cannot be on s's backend here
+// (plan.Distro.VMError), nil if it can.
+func (s *Settings) DistroMisfit() error { return s.distroMisfit(runtime.GOOS, runtime.GOARCH) }
+
+func (s *Settings) distroMisfit(goos, arch string) error {
+	if engine.CapsOf(s.Backend).Kind != engine.KindVM {
+		return nil
+	}
+	return s.Linux().VMError(goos, arch)
+}
+
 // FeatureMisfit says why one of s's features cannot be on a machine of
 // s's backend, Linux, nested and features (guest.Requires), nil if all
 // can: docker, say, is vm only; podman does not go with docker on

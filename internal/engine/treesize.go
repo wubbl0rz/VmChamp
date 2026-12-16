@@ -38,7 +38,7 @@ func TreeSize(ctx context.Context, dir string) (int64, error) {
 			return nil
 		}
 		if st.Nlink > 1 && !d.IsDir() {
-			k := inode{st.Dev, st.Ino}
+			k := inode{uint64(st.Dev), st.Ino}
 			if seen[k] {
 				return nil
 			}

@@ -130,9 +130,7 @@ func RemoveVMDownloads() (freed int64, err error) {
 }
 
 // NoVMsReason says what this host lacks for vm machines ("no /dev/kvm"), or "".
-func NoVMsReason() string {
-	return noVMsReason(kvmLack("/dev/kvm"), vmReady, DetectVMHost)
-}
+func NoVMsReason() string { return hyper.lack() }
 
 // kvmLack is what is wrong with the kvm device at path, "" for nothing.
 func kvmLack(path string) string {
@@ -147,9 +145,6 @@ func kvmLack(path string) string {
 
 // noVMsReason is NoVMsReason with its inputs injected for tests.
 func noVMsReason(kvm string, ready bool, host func() VMHost) string {
-	if !ready && OnMac() {
-		return macNoVMs
-	}
 	if !ready {
 		return "the vm backend runs on amd64 only so far, this is " + runtime.GOARCH + ": machines are containers here"
 	}

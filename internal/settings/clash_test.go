@@ -29,6 +29,9 @@ func TestFeatureMisfitClash(t *testing.T) {
 	if err := s.FeatureMisfit(clashHost.RequiresOf); err == nil || err.Error() != want {
 		t.Errorf("both on alma8: %v, want %q", err, want)
 	}
+	if s.DistroMisfit() != nil {
+		want = s.DistroMisfit().Error() // a Mac: no alma8 vm at all, said first
+	}
 	if err := s.SaveMisfit(clashHost); err == nil || err.Error() != want {
 		t.Errorf("save, both on alma8: %v", err)
 	}

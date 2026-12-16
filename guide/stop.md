@@ -19,7 +19,7 @@ Examples:
 ```
 
 - A vm gets the power button and shuts down cleanly; after 60 seconds vmchamp
-  ends QEMU. A container gets systemd's shutdown signal; after 30 seconds the
+  ends QEMU (libkrun on a Mac). A container gets systemd's shutdown signal; after 30 seconds the
   engine kills it.
 - Every program in the machine ends: ssh sessions, editor servers, builds,
   containers. Unsaved work is lost. Forwarded ports close, a network mode
@@ -30,3 +30,5 @@ Examples:
 - Everything else stays: installed software, `/work`, the home, settings,
   rules and the ssh entry. `vmchamp start` starts it again.
 - `poweroff` in the machine stops it too.
+- On a Mac `vmchamp stop` also gives back the disk space of files deleted in a
+  vm. After a `poweroff` inside, the next start does.

@@ -15,6 +15,7 @@ func Cmdline(pid int) ([]byte, error)     { return nil, ErrUnsupported }
 func Exe(pid int) (string, error)         { return "", ErrUnsupported }
 func StartTime(pid int) (uint64, bool)    { return 0, false }
 func Stopped(pid int) bool                { return false }
+func Each(note func(string)) error        { return ErrUnsupported }
 func Open(pid int) (*Proc, error)         { return nil, ErrUnsupported }
 func (p *Proc) Close()                    {}
 func (p *Proc) Signal(sig unix.Signal)    { unix.Kill(p.Pid, sig) }

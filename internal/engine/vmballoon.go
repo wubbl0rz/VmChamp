@@ -26,8 +26,8 @@ func (s balloonStats) guestMem() *GuestMem {
 	return &GuestMem{UsedBytes: total - free - cache, CacheBytes: cache}
 }
 
-// vmGuestMem asks run's qemu for guest memory on its stats QMP socket.
-func vmGuestMem(ctx context.Context, run string) (*GuestMem, error) {
+// guestMem asks run's qemu on its stats QMP socket.
+func (qemu) guestMem(ctx context.Context, run string) (*GuestMem, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	q, err := dialQMP(ctx, filepath.Join(run, statsQMPFile))

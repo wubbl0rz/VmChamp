@@ -1,0 +1,77 @@
+libkrun: the mode of a shared file is the same on the host.
+
+libkrun keeps owner and mode of what the guest makes in an xattr, and the
+file itself is 0600 on the host: a script made in the guest could not be run
+there, git showed every such file as changed, and a chmod on the host did
+nothing in the guest. Now the host's file gets the permissions too, plus
+read and write for its owner (the vm process needs them), and a chmod on the
+host counts. The owner is in the xattr only, as no user but root can give
+files away.
+
+--- a/src/devices/src/virtio/fs/macos/passthrough.rs
++++ b/src/devices/src/virtio/fs/macos/passthrough.rs
+@@ -267,6 +267,22 @@
+     false
+ }
+ 
++/// The permissions that a file or directory of the guest's `mode` gets on the host: the same, but
++/// always open to its owner there, who serves it to every user of the guest. No setuid, setgid or
++/// sticky bit. None for what is no real file on the host (sockets, fifos, devices) and for links.
++fn host_perm(st_mode: libc::mode_t, mode: u32) -> Option<libc::mode_t> {
++    let mode = mode as libc::mode_t;
++    let fmt = match mode & libc::S_IFMT {
++        0 => st_mode & libc::S_IFMT,
++        fmt => fmt,
++    };
++    match fmt {
++        libc::S_IFREG => Some(mode & 0o777 | 0o600),
++        libc::S_IFDIR => Some(mode & 0o777 | 0o700),
++        _ => None,
++    }
++}
++
+ // We won't need this once expressions like "if let ... &&" are allowed.
+ #[allow(clippy::unnecessary_unwrap)]
+ fn set_xattr_stat(
+@@ -283,6 +299,24 @@
+         0
+     };
+ 
++    // The programs of the host see the mode too. Before the xattr, which needs write permission.
++    if let Some(perm) = mode.and_then(|mode| host_perm(st.st_mode, mode)) {
++        let res = match file {
++            InodeHandle::Path(path) => unsafe {
++                libc::fchmodat(
++                    libc::AT_FDCWD,
++                    path.as_ptr(),
++                    perm,
++                    libc::AT_SYMLINK_NOFOLLOW,
++                )
++            },
++            InodeHandle::Fd(fd) => unsafe { libc::fchmod(*fd, perm) },
++        };
++        if res < 0 {
++            return Err(linux_error(io::Error::last_os_error()));
++        }
++    }
++
+     let buf = if is_valid_owner(owner) && mode.is_some() {
+         let owner = owner.unwrap();
+         let mode = mode.unwrap();
+@@ -402,11 +436,16 @@
+         st.st_gid = gid;
+     }
+     if let Some(mode) = mode {
++        let host = st.st_mode;
+         if mode as u16 & libc::S_IFMT == 0 {
+             st.st_mode = (st.st_mode & libc::S_IFMT) | mode as u16;
+         } else {
+             st.st_mode = mode as u16;
+         }
++        // Not what the guest's mode made of it: a chmod on the host came after.
++        if host_perm(host, mode).is_some_and(|perm| perm != host & 0o777) {
++            st.st_mode = (st.st_mode & libc::S_IFMT) | (host & 0o777);
++        }
+     }
+ 
+     Ok(*st)

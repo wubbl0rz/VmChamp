@@ -22,6 +22,9 @@ type Distro struct {
 	// Arches are the GOARCH values the image exists for, nil: all.
 	Arches []string
 
+	// pages64K: its arm64 kernel has only 64K pages (VMError).
+	pages64K bool
+
 	// install is the base packages step's body, without its step marker.
 	install func(pkgs []string) string
 	// packages are the distro's names for the rest of common, plus its own.
@@ -100,6 +103,15 @@ func (d *Distro) ArchError(arch string) error {
 		}
 	}
 	return fmt.Errorf("%s has no image for %s (only %s): take %s in vmchamp setup", d.Name, arch, strings.Join(d.Arches, ", "), strings.Join(ok, ", "))
+}
+
+// VMError is why d cannot be a vm on the host goos/arch, nil if it can: Apple's
+// CPUs have 4K and 16K pages only. In a container d runs on the engine's kernel.
+func (d *Distro) VMError(goos, arch string) error {
+	if d.pages64K && goos == "darwin" && arch == "arm64" {
+		return fmt.Errorf("%s cannot be a vm on a Mac: its kernel needs 64K memory pages, which Apple's CPUs do not have (take another Linux, or backend container)", d.Name)
+	}
+	return nil
 }
 
 // Distros are the Linuxes setup offers, the first the default.
@@ -440,6 +452,7 @@ func alma(v string, oldSSH bool, iptablesNft string) *Distro {
 	return &Distro{
 		Name: "alma" + v, Title: "AlmaLinux " + v, From: "docker.io/library/almalinux:" + v,
 		Arches:   []string{"amd64", "arm64"},
+		pages64K: v == "8",
 		packages: append(slices.Clone(elPackages), "fastfetch"),
 		install: func(pkgs []string) string {
 			// The image may have curl-minimal, which curl replaces.

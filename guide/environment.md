@@ -10,7 +10,7 @@ defaults and the settings of `vmchamp self config` (`~/.config/vmchamp/config.to
 | `VMCHAMP_DIR` | keep config, cache and data under this absolute directory instead of the XDG directories; vmchamp then sees only the projects and machines kept there, also on a Docker or Podman it shares with other setups (see [start](start.md)) | `VMCHAMP_DIR=/srv/vmchamp` |
 | `VMCHAMP_ENGINE` | `vm` (its only value) ignores the host's Docker or Podman: vm bases build in the builder vm, containers cannot run | `VMCHAMP_ENGINE=vm` |
 | `VMCHAMP_EDITOR` | the editor `vmchamp-open` opens in: `zed`, `vscode`, `cursor` or `jetbrains`; unset, the first of them on the host. Set it where `vmchamp start` runs | `VMCHAMP_EDITOR=zed` |
-| `VMCHAMP_VNCVIEWER` | the VNC viewer `vmchamp start --desktop` opens, instead of the vmchamp one (built in) or the host's `vncviewer`; it gets `-SendPrimary=0` and the socket path | `VMCHAMP_VNCVIEWER=/usr/bin/vncviewer` |
+| `VMCHAMP_VNCVIEWER` | the VNC viewer `vmchamp start --desktop` opens, instead of the vmchamp one (built in) or the host's `vncviewer`; it gets TigerVNC options (`-SecurityTypes=None`, on Linux also `-SendPrimary=0`) and the socket path | `VMCHAMP_VNCVIEWER=/usr/bin/vncviewer` |
 | `VMCHAMP_THEME` | `dark` or `light`: the colors when the config's `theme` is `auto`, without asking the terminal | `VMCHAMP_THEME=light` |
 
 Where the files go: [self](self.md#where-vmchamp-keeps-its-files).
@@ -20,7 +20,7 @@ Where the files go: [self](self.md#where-vmchamp-keeps-its-files).
 | name | effect | example |
 |---|---|---|
 | `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME` | move the vmchamp config, cache and data (`vmchamp` in each); `VMCHAMP_DIR` wins | `XDG_CACHE_HOME=/var/cache/me` |
-| `XDG_RUNTIME_DIR` | holds the running vms' sockets (else a directory in `TMPDIR`); where the rootless Podman and Docker sockets are looked for | `XDG_RUNTIME_DIR=/run/user/1000` |
+| `XDG_RUNTIME_DIR` | holds the running vms' sockets (else a directory in `TMPDIR`; on macOS `~/Library/Caches/vmchamp-run`, as macOS cleans `TMPDIR` of files of three days); where the rootless Podman and Docker sockets are looked for | `XDG_RUNTIME_DIR=/run/user/1000` |
 | `DOCKER_HOST` | the container engine to use, before the docker context and the default sockets. A container stays on the engine it was made on | `DOCKER_HOST=unix:///run/user/1000/podman/podman.sock` |
 | `DOCKER_CONTEXT`, `DOCKER_CONFIG` | the docker context to use, and where its config is (else `~/.docker`) | `DOCKER_CONTEXT=rootless` |
 | `DOCKER_TLS_VERIFY` | set (not `0`) with `DOCKER_HOST`: refused, an engine over TLS is on another host | |
@@ -63,6 +63,7 @@ vmchamp itself.
 | `VMCHAMP_VIRTIOFSD` | the virtiofsd that shares `/work` into a vm | `VMCHAMP_VIRTIOFSD=/usr/libexec/virtiofsd` |
 | `VMCHAMP_QEMU_DATA` | qemu's data directory (`-L`: firmware, option ROMs) | `VMCHAMP_QEMU_DATA=/usr/share/qemu` |
 | `VMCHAMP_VSOCKD` | the vhost-device-vsock of network mode closed; needs the patched vmchamp one | `VMCHAMP_VSOCKD=$HOME/src/vsockd` |
+| `VMCHAMP_KRUN` | on macOS: the `vmchamp-krun` that runs vms, instead of the built-in one; needs the entitlement `com.apple.security.hypervisor` | `VMCHAMP_KRUN=$PWD/tools/vmassets-darwin/out/arm64/vmchamp-krun` |
 | `VMCHAMP_UPGRADE_URL` | where `vmchamp self upgrade` fetches releases (a mirror, a test server); the release key's signature still decides | `VMCHAMP_UPGRADE_URL=http://127.0.0.1:8000` |
 | `VMCHAMP_CONSOLE_MAX` | the size in bytes at which the vm's console log rotates (default 8 MiB) | `VMCHAMP_CONSOLE_MAX=65536` |
 | `VMCHAMP_POPUP_SCALE` | the scale of the vmchamp window (`vmchamp-notify --popup`, experimental), 1 to 3, instead of the display's `Xft.dpi` / 96 | `VMCHAMP_POPUP_SCALE=2` |

@@ -335,6 +335,9 @@ func (st *starter) prepare() (warn, err error) {
 	if st.fs, st.cat, st.userFeatures, warn, err = projectFeatures(s); err != nil {
 		return nil, err
 	}
+	if err := s.DistroMisfit(); err != nil {
+		return nil, fmt.Errorf("%w: %s", err, setupCommand(p))
+	}
 	if err := s.NoSudoConflict(func(n string) []string { return st.cat[n].Groups }); err != nil {
 		return nil, fmt.Errorf("%w: %s", err, setupCommand(p))
 	}
@@ -407,6 +410,9 @@ func (st *starter) checkHost() error {
 		if _, err := p.SafeRulesFile(); err != nil {
 			return err
 		}
+	}
+	if c := engine.CapsOf(s.Backend); s.Devices != "" && c.Kind == engine.KindVM && !c.USB {
+		return fmt.Errorf("devices: a vm gets no USB devices on this system; take them out: %s", setupCommand(p))
 	}
 	if s.OnEngine() {
 		// Before any build: e.g. no container starts without the tun device.

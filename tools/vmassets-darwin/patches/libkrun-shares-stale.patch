@@ -1,0 +1,86 @@
+libkrun: shares follow the changes of the host sooner.
+
+The guest remembers for 5 seconds which inode a name has. Once a program on
+the host replaced the file (git checkout, most editors, npm), opening it in
+the guest failed until then with "No such file or directory", as the old
+inode is gone. ESTALE makes Linux look the name up again. Attributes, and so
+a file's size, are remembered for 1 second as with virtiofsd.
+
+--- a/src/devices/src/virtio/fs/macos/passthrough.rs
++++ b/src/devices/src/virtio/fs/macos/passthrough.rs
+@@ -624,8 +624,9 @@
+ impl Default for Config {
+     fn default() -> Self {
+         Config {
+-            entry_timeout: Duration::from_secs(5),
+-            attr_timeout: Duration::from_secs(5),
++            // As virtiofsd's: the host changes files too, and nothing tells the guest.
++            entry_timeout: Duration::from_secs(1),
++            attr_timeout: Duration::from_secs(1),
+             cache_policy: Default::default(),
+             writeback: false,
+             root_dir: String::from("/"),
+@@ -714,6 +715,25 @@
+         }
+ 
+         Ok(InodeHandle::Path(cstr))
++    }
++
++    /// ENOENT becomes ESTALE if `inode` itself is gone from the host: the guest got to it by a
++    /// name that it remembers, but which is of another file by now (editors and git replace
++    /// files). Linux looks up the names again then, instead of telling the program that there
++    /// is no such file.
++    fn stale(&self, inode: Inode, err: io::Error) -> io::Error {
++        if err.raw_os_error() != Some(libc::ENOENT) {
++            return err;
++        }
++        if let Ok(InodeHandle::Path(c_path)) = self.inode_to_handle(inode, true) {
++            let mut st = MaybeUninit::<bindings::stat64>::zeroed();
++            // Safe because the kernel will only write data in `st`, which isn't read.
++            let res = unsafe { libc::lstat(c_path.as_ptr(), st.as_mut_ptr()) };
++            if res < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT) {
++                return linux_error(io::Error::from_raw_os_error(libc::ESTALE));
++            }
++        }
++        err
+     }
+ 
+     fn name_to_path(&self, parent: Inode, name: &CStr) -> io::Result<CString> {
+@@ -773,7 +793,7 @@
+             InodeHandle::Fd(fd) => unsafe { libc::dup(fd) },
+         };
+         if fd < 0 {
+-            return Err(linux_error(io::Error::last_os_error()));
++            return Err(self.stale(inode, linux_error(io::Error::last_os_error())));
+         }
+ 
+         // Safe because we just opened this fd.
+@@ -933,7 +953,8 @@
+     fn do_getattr(&self, ctx: &Context, inode: Inode) -> io::Result<(bindings::stat64, Duration)> {
+         let ihandle = self.inode_to_handle(inode, true)?;
+         let st = match ihandle {
+-            InodeHandle::Path(c_path) => lstat(ctx, self.cfg.semantics, &c_path, false)?,
++            InodeHandle::Path(c_path) => lstat(ctx, self.cfg.semantics, &c_path, false)
++                .map_err(|err| self.stale(inode, err))?,
+             InodeHandle::Fd(fd) => fstat(ctx, self.cfg.semantics, fd, false)?,
+         };
+ 
+@@ -1433,7 +1454,8 @@
+             .ok_or_else(ebadf)?;
+ 
+         let c_path = self.name_to_path(parent, name)?;
+-        let st = lstat(&ctx, self.cfg.semantics, &c_path, false)?;
++        let st = lstat(&ctx, self.cfg.semantics, &c_path, false)
++            .map_err(|err| self.stale(parent, err))?;
+ 
+         debug!(
+             "lookup: inode={} path={}",
+@@ -2226,7 +2248,7 @@
+             },
+         };
+         if res < 0 {
+-            return Err(linux_error(io::Error::last_os_error()));
++            return Err(self.stale(inode, linux_error(io::Error::last_os_error())));
+         }
+ 
+         buf.resize(res as usize, 0);

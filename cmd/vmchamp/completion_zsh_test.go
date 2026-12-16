@@ -84,13 +84,15 @@ compadd() {
 if (( $+functions[compdef] )); then print -r -- ready >$HITS.ready; else print -r -- no >$HITS.nocompinit; fi
 `
 
+// zshDrive reads what z prints while it waits: on macOS a pty's shell blocks
+// until its output is read.
 const zshDrive = `zmodload zsh/zpty || exit 3
 zpty z env MODE=$MODE DIR=$DIR HITS=$HITS $ZSH -f -i
 zpty -w z "source $DIR/init.zsh"
-for i in {1..100}; do [[ -e $HITS.ready || -e $HITS.nocompinit ]] && break; sleep 0.05; done
+for i in {1..100}; do [[ -e $HITS.ready || -e $HITS.nocompinit ]] && break; while zpty -rt z junk; do :; done; sleep 0.05; done
 zpty -n -w z "$LINE"$'\t'
 zpty -n -w z "print -r -- done >$HITS.done"$'\n'
-for i in {1..100}; do [[ -e $HITS.done ]] && break; sleep 0.05; done
+for i in {1..100}; do [[ -e $HITS.done ]] && break; while zpty -rt z junk; do :; done; sleep 0.05; done
 zpty -d z
 `
 

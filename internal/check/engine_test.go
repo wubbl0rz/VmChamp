@@ -140,7 +140,7 @@ func TestStartHint(t *testing.T) {
 		t.Skip("Linux start hints; engine.TestMacProduct covers the Mac")
 	}
 	for src, want := range map[string]string{
-		"default socket":        "systemctl start docker",
+		"default socket":        startDocker,
 		"$DOCKER_HOST":          "unset DOCKER_HOST",
 		"docker context colima": "docker context use default",
 	} {
@@ -258,14 +258,14 @@ func TestEngineVM(t *testing.T) {
 		return strings.Join(l, ", ")
 	}
 	s := Engine(&Env{Ctx: context.Background(), Backend: engine.BackendVM})
-	if got := labels(s); got != "container engine, qemu builder, builder data disk, vm base disks" {
+	if got := labels(s); got != "container engine, "+builderLabel+", builder data disk, vm base disks" {
 		t.Errorf("vm: %s", got)
 	}
 	if b := s.Items[1].Brief; b != "(none yet)" {
 		t.Errorf("vm: %q", b)
 	}
 	s = Engine(&Env{Ctx: context.Background()})
-	if got := labels(s); got != "container engine, qemu builder, builder data disk, vm base disks" {
+	if got := labels(s); got != "container engine, "+builderLabel+", builder data disk, vm base disks" {
 		t.Errorf("no project: %s", got)
 	}
 	s = Engine(&Env{Ctx: context.Background(), Backend: engine.BackendContainer})
@@ -343,9 +343,9 @@ func TestUnusableItems(t *testing.T) {
 		{"default, denied, no project", def, deny, "", true, Warn, "not usable (permission denied)", "sg docker", true},
 		{"default, denied, container backend", def, deny, "container", true, Fail, "does not answer (permission denied)", "usermod -aG docker", false},
 		{"DOCKER_HOST, denied", dh, deny, "vm", true, Fail, "($DOCKER_HOST) does not answer (permission denied)", "usermod -aG docker", false},
-		{"default, refused, vm", def, refused, "vm", true, Warn, "not usable (connection refused)", "systemctl start docker", true},
+		{"default, refused, vm", def, refused, "vm", true, Warn, "not usable (connection refused)", startDocker, true},
 		{"default, denied, no kvm", def, deny, "vm", false, Fail, "does not answer (permission denied)", "usermod -aG docker", false},
-		{"default, refused, no kvm", def, refused, "", false, Fail, "does not answer (connection refused)", "systemctl start docker", false},
+		{"default, refused, no kvm", def, refused, "", false, Fail, "does not answer (connection refused)", startDocker, false},
 	} {
 		its, built := unusableItems(c.ep, wrap(c.ep, c.err), c.backend, fakeBuilder(c.canVM))
 		it := its[0]

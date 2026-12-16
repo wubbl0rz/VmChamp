@@ -111,7 +111,7 @@ Under advanced (Enter opens it):
 | `cpus`, `memory` | vm only: a custom size |
 | `disk` | vm only: 10 to 2048 GiB, default 100, for the image, packages and Docker's data; the host holds only what is written. A disk only grows: a smaller one is a new machine |
 | `git` | take over the host's git identity; default yes |
-| `nested` | vm only: VMs inside the machine (nested KVM); the user joins group `kvm` |
+| `nested` | vm only: VMs inside the machine (nested KVM); the user joins group `kvm`. On a Mac from M3 and macOS 15 on |
 | `clone` | `/work` is a git repo of the machine itself (below) |
 | `clipboard` | `yes`: `vmchamp-copy` sets the host clipboard with a notification; `quiet`: without; `no`: refused; applies at once |
 | `notify` | `yes` (default): `vmchamp-notify` shows its notices on this host's desktop, or in your ssh terminal; `no`: nothing; applies at once |
@@ -213,6 +213,9 @@ A QEMU VM with the distro's own kernel, the default where possible. It needs
 built into vmchamp. Base disks are made in a builder VM. Where AppArmor
 restricts user namespaces, see [AppArmor and virtiofsd](self.md#apparmor-and-virtiofsd).
 
+On a Mac it is libkrun instead of QEMU, also built in, and needs Apple Silicon
+and macOS 14 ([macOS](install.md#macos)).
+
 ### Backend container
 
 A container on the host's engine, for hosts without VMs. It shares the host's
@@ -221,6 +224,9 @@ kernel, takes the host's memory minus 2 GiB, and has no disk size or nested.
 - Supported: rootful Docker and rootless Podman with cgroup v2. Refused:
   rootful Podman, rootless Docker, userns-remap, cgroup v1, remote engines
   (tcp, Docker Desktop, Colima).
+- On a Mac that is different: there Colima, OrbStack and Docker Desktop are
+  accepted (Docker Desktop is not tested). The engine runs in one Linux VM,
+  and all container machines share its kernel; with vm each has its own.
 - A container stays on its engine, whatever `DOCKER_HOST` says. Picking another
   engine in setup recreates the machine there; settings, home and rules stay.
 - New user namespaces and kernel keyrings are refused, unless a feature needs
@@ -242,7 +248,7 @@ one. If you have no access to a picked device on the host, setup asks
 when it saves. The setting keeps
 `vendor:product:serial` (`vmchamp setup devices=0fcf:1009:A1B2`,
 `devices=none`): a device without a serial is picked only while just one
-of its kind is plugged in.
+of its kind is plugged in. Not on a Mac: macOS keeps USB devices to itself.
 
 - **Live.** While the machine runs, vmchamp plugs a picked device in when
   it appears and out when it goes, also after a replug. `vmchamp status`

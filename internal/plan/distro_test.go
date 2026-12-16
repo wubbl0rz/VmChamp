@@ -78,6 +78,18 @@ func TestArchInstall(t *testing.T) {
 	}
 }
 
+// EL8's arm64 kernel has 64K pages, which no Mac runs; it does elsewhere, and others do here.
+func TestVMError(t *testing.T) {
+	for _, d := range slices.Concat(Distros, MoreDistros) {
+		for _, h := range [][2]string{{"darwin", "arm64"}, {"darwin", "amd64"}, {"linux", "arm64"}, {"linux", "amd64"}} {
+			err := d.VMError(h[0], h[1])
+			if want := d.Name == "alma8" && h == [2]string{"darwin", "arm64"}; (err != nil) != want {
+				t.Errorf("%s on %s: %v", d.Name, h, err)
+			}
+		}
+	}
+}
+
 // A distro without an image for the host's arch is refused, naming the ones it has.
 func TestArchError(t *testing.T) {
 	arch := DistroByName("arch")

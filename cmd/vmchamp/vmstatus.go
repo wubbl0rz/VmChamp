@@ -79,11 +79,14 @@ func crashTail(m *engine.Machine) []string {
 }
 
 // poweredOff tells whether the console ends cleanly; the kernel prints
-// "reboot: Power down" even with quiet.
+// "reboot: Power down" even with quiet. On macOS a vm ends on a reboot too
+// (the bridge starts it again).
 func poweredOff(lines []string) bool {
 	for _, l := range lines[max(len(lines)-3, 0):] {
-		if strings.Contains(l, "reboot: Power down") || strings.Contains(l, "reboot: System halted") {
-			return true
+		for _, end := range []string{"Power down", "System halted", "Restarting system"} {
+			if strings.Contains(l, "reboot: "+end) {
+				return true
+			}
 		}
 	}
 	return false

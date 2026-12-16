@@ -90,7 +90,7 @@
 //	                                       after them, as -<name>
 //
 // A notify request is answered "ok <base64>" with the way the notice
-// went: NoticePopup, NoticeDBus, NoticePty and the pty, NoticeNone (the machine then
+// went: NoticePopup, NoticeDBus, NoticeOSA, NoticePty and the pty, NoticeNone (the machine then
 // writes to its own terminal), NoticeDropped (over NotifyBurst and
 // NotifyRate) or NoticeOff (setting notify); "err" only for a text that
 // is empty once filtered (NoticeText). Its text is at most MaxNotifyIn

@@ -7,15 +7,11 @@ import (
 
 // On macOS every container engine runs in a VM of its own (Colima,
 // OrbStack, Docker Desktop) that shares the user's files, and vm machines
-// come later: the texts and defaults that differ there, by hostOS so tests
-// on Linux reach them too.
+// run on libkrun (hypervisor_darwin.go): the texts and defaults that differ
+// there, by hostOS so tests on Linux reach them too.
 
 // OnMac tells whether vmchamp runs on macOS.
 func OnMac() bool { return hostOS == "darwin" }
-
-// VMBackendHere tells whether this OS has the vm backend at all (macOS:
-// not yet), so whether its builder and base disks are worth a word.
-func VMBackendHere() bool { return !OnMac() }
 
 // RootIsHostRoot tells whether root in a container machine on a rootful
 // engine is root on the host's files (rootIsHostRoot).
@@ -136,10 +132,7 @@ func macMissing(down *probeFail, look func(string) (string, error)) (why, hint s
 // noMachinesHintFor is NoMachinesHint on goos.
 func noMachinesHintFor(goos string) string {
 	if goos == "darwin" {
-		return "install Colima or OrbStack (" + macInstall + ")"
+		return "vmchamp self status says what vms lack here; or install Colima or OrbStack (" + macInstall + ")"
 	}
 	return "install Docker or Podman, or make /dev/kvm usable (VT-x/AMD-V on in the firmware, sudo modprobe kvm_intel or kvm_amd, your user in group kvm)"
 }
-
-// macNoVMs is NoVMsReason on macOS.
-const macNoVMs = "macOS gets vm machines in a later vmchamp, containers only so far"

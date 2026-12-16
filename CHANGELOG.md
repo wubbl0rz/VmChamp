@@ -6,17 +6,38 @@ section after the version it tags).
 
 ## Unreleased
 
+### New
+
+- **macOS on Apple Silicon** (preview, a build of your own: no macOS
+  release yet). vm machines run on libkrun (built in, each VM in a macOS
+  sandbox); container machines on Colima or OrbStack. guide/macos.md.
+
+- `start --desktop` on a Mac opens Homebrew's TigerVNC
+  (`brew install tiger-vnc`), from a small app that fits Retina displays.
+
+- `VMCHAMP_KRUN` names another `vmchamp-krun`, the helper that runs VMs
+  on macOS (for development).
+
 ### Changed
 
 - On an arm64 host, `distro=arch` and `distro=cachyos` say that they
   have no arm64 image, instead of an unknown name.
 
+### Fixed
+
+- `start --desktop`: a viewer that ends at once is an error with what it
+  said; before, no window came up and start said nothing.
+
+- A docker context whose engine is not running at all (Docker Desktop
+  quit, its context still the current one) no longer stops vm builds:
+  they use the builder VM, and `ls` lists the vms without a warning. An
+  engine that is there but fails is still an error.
+
 ### Internal
 
-- Groundwork for macOS hosts: process checks, runtime dir and the
-  machines' vmchamp per arch behind per-OS code; engines found on a Mac
-  (Colima, OrbStack, Docker Desktop), notices through osascript, no vm
-  backend words there; Linux unchanged.
+- macOS hosts: process checks, runtime dir and the machines' vmchamp per
+  arch behind per-OS code; engines found on a Mac (Colima, OrbStack,
+  Docker Desktop), notices through osascript; Linux unchanged.
 
 ## v0.1.0-beta.3 — 2026-12-16
 

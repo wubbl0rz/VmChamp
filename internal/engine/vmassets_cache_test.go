@@ -87,6 +87,11 @@ func TestPruneVMAssetsInUse(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
+	if runtime.GOOS == "darwin" {
+		// macOS kills a copy of its own sleep: a copy of this test blocks.
+		sleep, _ = os.Executable()
+		t.Setenv(fakeSelfEnv, "1")
+	}
 	bin, _ := os.ReadFile(sleep)
 	helper := filepath.Join(dirA, "helper")
 	writeExe(t, helper, bin)

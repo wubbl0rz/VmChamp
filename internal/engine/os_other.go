@@ -1,8 +1,8 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package engine
 
-// Non-Linux stubs: the vm backend is Linux-only; these let the rest build.
+// Stubs for other systems (os_linux.go, os_darwin.go): they let the rest build.
 
 import (
 	"errors"

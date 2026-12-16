@@ -2,6 +2,7 @@ package guest
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,7 @@ func init() {
 // the release, else the distro's own.
 func TestDockerSources(t *testing.T) {
 	c, _ := Catalog()
+	arch64 := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
 	ce := "docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"
 	for _, x := range []struct {
 		t          Target
@@ -42,9 +44,9 @@ func TestDockerSources(t *testing.T) {
 		{Target{ID: "debian", Codename: "forky", PM: "apt", Systemd: true}, "docker.io docker-cli docker-compose docker-buildx", "Debian's docker.io", ""},
 		{ubuntu24, ce, "docker-ce from", "https://download.docker.com/linux/ubuntu/dists/noble/Release"},
 		{Target{ID: "ubuntu", VersionID: "27.04", Codename: "zesty2", IDLike: []string{"debian"}, PM: "apt"}, "docker.io docker-compose-v2 docker-buildx", "Ubuntu's docker.io", ""},
-		{fedora45, ce, "docker-ce from", "https://download.docker.com/linux/fedora/45/x86_64/stable/repodata/repomd.xml"},
+		{fedora45, ce, "docker-ce from", "https://download.docker.com/linux/fedora/45/" + arch64 + "/stable/repodata/repomd.xml"},
 		{Target{ID: "fedora", VersionID: "46", PM: "dnf"}, "moby-engine docker-cli docker-compose docker-buildx", "Fedora's moby-engine", ""},
-		{alma9, ce, "docker-ce from", "https://download.docker.com/linux/rhel/9/x86_64/stable/repodata/repomd.xml"},
+		{alma9, ce, "docker-ce from", "https://download.docker.com/linux/rhel/9/" + arch64 + "/stable/repodata/repomd.xml"},
 		{alma8, ce, "docker-ce from", ""},
 		{arch, "docker docker-compose docker-buildx", "Arch's docker", ""},
 		{cachyos, "docker docker-compose docker-buildx", "Arch's docker", ""},

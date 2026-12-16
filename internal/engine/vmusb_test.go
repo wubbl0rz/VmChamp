@@ -67,7 +67,7 @@ func TestSyncUSB(t *testing.T) {
 	picks := usb.Pick(specs, []usb.Device{ant, key, twin, twin2})
 
 	q, cmds := usbQMP(t, []string{usbControllerID, "vmcusb-9-9-a3", "balloon0"})
-	r, err := syncUSB(context.Background(), q, picks)
+	r, err := syncUSBOn(context.Background(), q, picks)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestSyncUSB(t *testing.T) {
 	// No xHCI (booted without devices): nothing opened.
 	opened = nil
 	q, _ = usbQMP(t, []string{"balloon0"})
-	if _, err := syncUSB(context.Background(), q, picks); !errors.Is(err, ErrNoUSBController) || opened != nil {
+	if _, err := syncUSBOn(context.Background(), q, picks); !errors.Is(err, ErrNoUSBController) || opened != nil {
 		t.Errorf("no controller: %v, opened %v", err, opened)
 	}
 }
