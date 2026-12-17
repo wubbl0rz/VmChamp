@@ -98,10 +98,20 @@ ARG LIBXRANDR_VERSION=1.5.5
 ARG LIBXRANDR_SHA256=72b922c2e765434e9e9f0960148070bd4504b288263e2868a4ccce1b7cf2767a
 ARG LIBXDAMAGE_VERSION=1.1.7
 ARG LIBXDAMAGE_SHA256=127067f521d3ee467b97bcb145aeba1078e2454d448e8748eb984d5b397bde24
-# The GPU viewer (tools/gpuview) is dynamic (the host's GTK 4 and Mesa)
-# and builds on Ubuntu 24.04: glibc 2.39 and GTK 4.14, old enough for
-# today's desktops (its VERSIONS lines say what it needs).
-ARG UBUNTU=ubuntu:noble-20261120.1@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+# The GPU viewer (tools/gpuview) links SDL3 and GLib statically and only
+# glibc dynamically (SDL3 loads Wayland, X11, libdecor and EGL itself), so
+# it builds on Ubuntu 22.04: glibc 2.35 headers, binary needs 2.34 (its
+# VERSIONS lines say). 22.04 also has the headers SDL3 compiles against.
+ARG UBUNTU=ubuntu:jammy-20261114.1@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+# SDL3 for the GPU viewer: 3.4.22 (2026-12-01), sha256 of the release
+# tarball, the same as GitHub's asset digest (2026-12-17).
+ARG SDL3_VERSION=3.4.22
+ARG SDL3_SHA256=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
+# meson for the viewer's static GLib (GLIB_VERSION above; 22.04's meson
+# is too old for it): 1.12.1 (2026-09-22), the release tarball, sha256 as
+# GitHub's asset digest (2026-12-17). Pure Python, run from the tarball.
+ARG MESON_VERSION=1.12.1
+ARG MESON_SHA256=ab0a6ca09f8ef70c564c8241fb5a23957886a0b53fb58412b5e07eaf07dba743
 
 # Go of go.mod's toolchain line (release.sh's preflight compares), the
 # official tarball; its sha256 from https://go.dev/dl/?mode=json&include=all,
@@ -402,6 +412,16 @@ ADD --checksum=sha256:${LIBXCURSOR_SHA256} https://www.x.org/releases/individual
 ADD --checksum=sha256:${LIBXINERAMA_SHA256} https://www.x.org/releases/individual/lib/libXinerama-${LIBXINERAMA_VERSION}.tar.xz /dl/xlib/
 ADD --checksum=sha256:${LIBXRANDR_SHA256} https://www.x.org/releases/individual/lib/libXrandr-${LIBXRANDR_VERSION}.tar.xz /dl/xlib/
 ADD --checksum=sha256:${LIBXDAMAGE_SHA256} https://www.x.org/releases/individual/lib/libXdamage-${LIBXDAMAGE_VERSION}.tar.xz /dl/xlib/
+# The GPU viewer's: SDL3, GLib (LGPL, linked in: its source ships), meson.
+ARG SDL3_VERSION
+ARG SDL3_SHA256
+ARG GLIB_VERSION
+ARG GLIB_SHA256
+ARG MESON_VERSION
+ARG MESON_SHA256
+ADD --checksum=sha256:${SDL3_SHA256} https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VERSION}/SDL3-${SDL3_VERSION}.tar.gz /dl/gpuview/
+ADD --checksum=sha256:${GLIB_SHA256} https://download.gnome.org/sources/glib/${GLIB_VERSION%.*}/glib-${GLIB_VERSION}.tar.xz /dl/gpuview/
+ADD --checksum=sha256:${MESON_SHA256} https://github.com/mesonbuild/meson/releases/download/${MESON_VERSION}/meson-${MESON_VERSION}.tar.gz /dl/gpuview/
 
 FROM ${ALPINE} AS viewer
 RUN apk upgrade --no-cache && apk add --no-cache build-base cmake samurai pkgconf perl linux-headers \
@@ -450,25 +470,62 @@ RUN --network=none tar xf /dl/tigervnc-${TIGERVNC_VERSION}.tar.gz && cd tigervnc
     if readelf -lW /vncviewer | grep -q INTERP || readelf -dW /vncviewer | grep -q NEEDED; then echo "vncviewer is not static" >&2; exit 1; fi && \
     apk info -v 2>/dev/null | sort > /apk-viewer.txt
 
-# vmchamp-gpuview (tools/gpuview): C and GTK 4, dynamic, as dmabuf import
-# needs the host's GTK and Mesa. apt-get upgrade first, as apk upgrade in
-# the Alpine stages: VERSIONS lists every package (a change is a new
-# bundle). It records the glibc the binary needs (its symbol versions)
-# and the libraries it links.
+# vmchamp-gpuview (tools/gpuview): C on SDL3 (window, GL, input) and
+# GLib's GDBus (QEMU's D-Bus display), both linked in; dynamic only
+# against glibc (libc, libm): SDL3 loads the host's Wayland, X11, libdecor
+# and EGL at run time, which the dmabuf import needs anyway. The -dev
+# packages are only the headers SDL3 compiles against. apt-get upgrade
+# first, as apk upgrade in the Alpine stages: VERSIONS lists every package
+# (a change is a new bundle). It records the glibc the binary needs (its
+# symbol versions) and the libraries it links.
 FROM ${UBUNTU} AS gpuview
 RUN export DEBIAN_FRONTEND=noninteractive && apt-get update && apt-get upgrade -y --no-install-recommends && \
-    apt-get install -y --no-install-recommends gcc libc6-dev pkg-config libgtk-4-dev binutils && \
+    apt-get install -y --no-install-recommends gcc libc6-dev pkg-config binutils cmake ninja-build python3 xz-utils \
+      libffi-dev libpcre2-dev zlib1g-dev \
+      libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libgles-dev libgl-dev libdecor-0-dev \
+      libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev && \
     rm -rf /var/lib/apt/lists/*
+ARG SDL3_VERSION
+ARG GLIB_VERSION
+ARG MESON_VERSION
+COPY --from=viewer-src /dl/gpuview/ /dl/
+# GLib static, as QEMU's (no libmount, NLS, SELinux, docs, tests), its
+# GIO module path one no host has.
+RUN --network=none set -e; tar xf /dl/meson-${MESON_VERSION}.tar.gz -C /opt; \
+    ln -s /opt/meson-${MESON_VERSION}/meson.py /usr/local/bin/meson; \
+    cd /tmp && tar xf /dl/glib-${GLIB_VERSION}.tar.xz && cd glib-${GLIB_VERSION}; \
+    meson setup b --prefix=/opt/glib --libdir=lib --buildtype=release --default-library=static --wrap-mode=nodownload \
+      -Dlibmount=disabled -Dselinux=disabled -Dxattr=false -Dnls=disabled -Dlibelf=disabled -Dsysprof=disabled -Ddtrace=disabled \
+      -Dsystemtap=disabled -Dintrospection=disabled -Dman-pages=disabled -Ddocumentation=false -Dtests=false \
+      -Dinstalled_tests=false -Dc_args=-ffile-prefix-map=/tmp/= >/dev/null; \
+    ninja -C b install >/dev/null; cd /tmp && rm -rf glib-${GLIB_VERSION}
+# SDL3 static, only video and events: Wayland (with libdecor) and X11,
+# both loaded at run time; GL/GLES through EGL (or GLX).
+RUN --network=none set -e; cd /tmp && tar xf /dl/SDL3-${SDL3_VERSION}.tar.gz && cd SDL3-${SDL3_VERSION}; \
+    cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_INSTALL_PREFIX=/opt/sdl \
+      -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections -ffile-prefix-map=/tmp/=" -DSDL_SHARED=OFF -DSDL_STATIC=ON \
+      -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_AUDIO=OFF -DSDL_JOYSTICK=OFF -DSDL_HAPTIC=OFF -DSDL_HIDAPI=OFF -DSDL_SENSOR=OFF \
+      -DSDL_CAMERA=OFF -DSDL_POWER=OFF -DSDL_GPU=OFF -DSDL_RENDER=OFF -DSDL_VULKAN=OFF -DSDL_DIALOG=OFF -DSDL_TRAY=OFF \
+      -DSDL_DBUS=OFF -DSDL_IBUS=OFF -DSDL_LIBUDEV=OFF -DSDL_KMSDRM=OFF -DSDL_OFFSCREEN=OFF -DSDL_DUMMYVIDEO=OFF \
+      -DSDL_WAYLAND=ON -DSDL_WAYLAND_SHARED=ON -DSDL_WAYLAND_LIBDECOR=ON -DSDL_WAYLAND_LIBDECOR_SHARED=ON \
+      -DSDL_X11=ON -DSDL_X11_SHARED=ON -DSDL_OPENGL=ON -DSDL_OPENGLES=ON >/tmp/sdl.log; \
+    grep -q "Video drivers: wayland(dynamic) x11(dynamic)" /tmp/sdl.log || { cat /tmp/sdl.log >&2; exit 1; }; \
+    ninja -C b install >/dev/null; cd /tmp && rm -rf SDL3-${SDL3_VERSION} sdl.log
 COPY tools/gpuview/ /src/
 WORKDIR /src
-# -ffile-prefix-map, no build id, stripped: the same bytes for the same packages.
-RUN --network=none set -e; \
-    gcc -O2 -g0 -Wall -ffile-prefix-map=/src/= -o /vmchamp-gpuview gpuview.c $(pkg-config --cflags --libs gtk4) \
-      -Wl,--as-needed -Wl,--build-id=none -s; \
+# -ffile-prefix-map, no build id, stripped: the same bytes for the same
+# packages. Only libc and libm dynamic, else it fails.
+RUN --network=none set -e; export PKG_CONFIG_PATH=/opt/glib/lib/pkgconfig:/opt/sdl/lib/pkgconfig; \
+    libs=$(pkg-config --static --libs-only-l gio-2.0 gio-unix-2.0 sdl3 | tr ' ' '\n' | grep -v -x -e -lm -e -lpthread -e -latomic -e -ldl -e -lrt | tr '\n' ' '); \
+    gcc -O2 -g0 -Wall -ffile-prefix-map=/src/= -ffunction-sections -fdata-sections -o /vmchamp-gpuview gpuview.c src_dbus.c \
+      $(pkg-config --cflags gio-2.0 gio-unix-2.0 sdl3) -L/opt/glib/lib -L/opt/sdl/lib -Wl,-Bstatic $libs -Wl,-Bdynamic \
+      -lm -pthread -ldl -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -s; \
+    links=$(readelf -dW /vmchamp-gpuview | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | tr '\n' ' ' | sed 's/ $//'); \
+    [ "$links" = "libm.so.6 libc.so.6" ] || { echo "vmchamp-gpuview links $links" >&2; exit 1; }; \
     glibc=$(objdump -T /vmchamp-gpuview | sed -n 's/.*GLIBC_\([0-9.]*\).*/\1/p' | sort -uV | tail -1); \
     { for f in *; do echo "gpuview-src $f sha256:$(sha256sum "$f" | cut -d' ' -f1)"; done; \
-      echo "gpuview needs glibc >= $glibc, gtk >= 4.14 (built with $(pkg-config --modversion gtk4))"; \
-      echo "gpuview links $(readelf -dW /vmchamp-gpuview | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | tr '\n' ' ' | sed 's/ $//')"; \
+      echo "gpuview needs glibc >= $glibc and the host's GL driver (EGL); SDL3 $(pkg-config --modversion sdl3), GLib $(pkg-config --modversion glib-2.0) linked in"; \
+      echo "gpuview links $links"; \
     } > /gpuview.txt; \
     dpkg-query -W -f '${Package}-${Version}\n' | sort > /dpkg-gpuview.txt
 
@@ -499,6 +556,12 @@ ARG LIBXRANDR_VERSION
 ARG LIBXRANDR_SHA256
 ARG LIBXDAMAGE_VERSION
 ARG LIBXDAMAGE_SHA256
+ARG SDL3_VERSION
+ARG SDL3_SHA256
+ARG GLIB_VERSION
+ARG GLIB_SHA256
+ARG MESON_VERSION
+ARG MESON_SHA256
 COPY --from=viewer /vncviewer /apk-viewer.txt /
 COPY --from=gpuview /vmchamp-gpuview /gpuview.txt /dpkg-gpuview.txt /
 # engine reads the "tigervnc <version>" line of VERSIONS.
@@ -514,6 +577,9 @@ RUN --network=none set -e; d=/out/${GOARCH}; mkdir -p $d; cp /vncviewer /vmchamp
       echo "libXinerama ${LIBXINERAMA_VERSION} sha256:${LIBXINERAMA_SHA256}"; \
       echo "libXrandr ${LIBXRANDR_VERSION} sha256:${LIBXRANDR_SHA256}"; \
       echo "libXdamage ${LIBXDAMAGE_VERSION} sha256:${LIBXDAMAGE_SHA256}"; \
+      echo "sdl3 ${SDL3_VERSION} sha256:${SDL3_SHA256}"; \
+      echo "glib ${GLIB_VERSION} sha256:${GLIB_SHA256}"; \
+      echo "meson ${MESON_VERSION} sha256:${MESON_SHA256}"; \
       echo "image ${ALPINE} (viewer, pack)"; \
       cat /gpuview.txt; echo "image ${UBUNTU} (gpuview)"; \
       echo; echo "# apk, viewer stage"; cat /apk-viewer.txt; \

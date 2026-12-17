@@ -121,7 +121,8 @@ func parseViewerVersion(s string) string {
 
 // gpuViewBin is the GPU viewer (tools/gpuview): a GPU machine's screen
 // from QEMU's D-Bus display. It is in the viewer bundle, beside vncviewer,
-// but dynamic (the host's GTK 4 and Mesa import the guest's dmabufs).
+// but dynamic against glibc (SDL3 inside loads the host's Wayland or X11
+// and EGL; the host's Mesa imports the guest's dmabufs).
 const gpuViewBin = "vmchamp-gpuview"
 
 var errNoGPUView = errors.New("no GPU viewer: this vmchamp has no viewer bundle built in · build it with one (./build.sh), or set VMCHAMP_GPUVIEW")

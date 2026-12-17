@@ -149,8 +149,10 @@ hold.
   copy made in the machine in between stays its paste. Off with
   [clipboard](setup.md#settings) `no`. Copying out of the machine:
   `vmchamp-copy`.
-- The viewer: `VMCHAMP_GPUVIEW`, else the vmchamp one. It needs GTK 4.14 or
-  newer and the host's Mesa (X11 or Wayland).
+- The viewer: `VMCHAMP_GPUVIEW`, else the vmchamp one. It needs glibc 2.34 or
+  newer and the host's GL driver with EGL (Mesa), on Wayland or X11; no GTK.
+  On GNOME's Wayland the window has a title bar only with libdecor
+  installed (`libdecor-0-0`, usually there).
 
 ### What start checks
 

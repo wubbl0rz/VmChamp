@@ -114,8 +114,19 @@ QEMU and virtiofsd).
 | TigerVNC (`vncviewer` only; no TLS, RSA-AES, H.264 or translations) | TigerVNC 1.16.2 | GPL-2.0-or-later | https://tigervnc.org, https://github.com/TigerVNC/tigervnc |
 
 `vmchamp-gpuview` (vmchamp's own viewer of GPU machines, `tools/gpuview`,
-GPL-3.0-or-later like vmchamp) is linked dynamically against the host's
-GTK 4, GLib and cairo; none of them is shipped. It carries a key code
+GPL-3.0-or-later like vmchamp) links these statically, built from their
+release tarballs (pinned by sha256 in `tools/release/Dockerfile`), and
+only glibc dynamically; SDL3 loads the host's Wayland, X11, libdecor and
+EGL/GL libraries at run time (none of them is shipped):
+
+| Library | Version | License |
+|---|---|---|
+| SDL3 (video and events only) | SDL 3.4.22 | Zlib |
+| GLib (GLib, GObject, GIO) | GLib 2.90.2 | LGPL-2.1-or-later |
+| libffi, PCRE2, zlib (GLib's, Ubuntu 22.04 packages) | see VERSIONS | MIT, BSD-3-Clause, Zlib |
+
+GLib's source is in the sources tarball (`tools/viewer-static/dl/gpuview/`),
+with what is needed to relink. It carries a key code
 table generated with keycodemapdb (from QEMU 11.1.4's
 `subprojects/keycodemapdb`, https://gitlab.com/keycodemap/keycodemapdb):
 GPL-2.0-or-later or BSD-3-Clause, used under BSD-3-Clause.
