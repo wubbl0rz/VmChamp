@@ -110,6 +110,14 @@ type Settings struct {
 	// usb.FormatList's form, "" none (DeviceSpecs). A vm plugs them in
 	// and out live; a container makes their nodes live too.
 	Devices string
+	// GPU is a vm's GPU (engine.ParseGPU: "" none, engine.GPUNative:
+	// the host's AMD GPU by DRM native context, shown by vmchamp's own
+	// viewer). A vm takes it at its next start.
+	GPU string
+	// GPUMemMiB is a GPU machine's GPU memory budget in MiB (setting
+	// gpu_memory; 0: the default, a quarter of the host's memory;
+	// engine.GPUMemMiB).
+	GPUMemMiB int
 
 	// Distro is the plan.Distro Name the machine runs; "" is plan.Distros[0].
 	Distro string
@@ -180,6 +188,12 @@ func (s *Settings) VM() map[string]string {
 		// Only when there are some: machines without stay as they are.
 		vm["usb"] = "true"
 	}
+	if s.GPU != "" {
+		vm["gpu"] = s.GPU // the same: only when set
+		if s.GPUMemMiB > 0 {
+			vm["gpu_memory"] = strconv.Itoa(s.GPUMemMiB)
+		}
+	}
 	for _, k := range s.Sizes() {
 		vm[k] = s.sizeValue(k)
 	}
@@ -246,7 +260,7 @@ func (s *Settings) Format(dir string) []byte {
 		if kv[0] == "sudo" && !s.NoSudo {
 			continue // the same
 		}
-		if (kv[0] == "mounts" || kv[0] == "devices" || kv[0] == "auth" || kv[0] == "ssh_keys") && kv[1] == "" {
+		if (kv[0] == "mounts" || kv[0] == "devices" || kv[0] == "auth" || kv[0] == "ssh_keys" || kv[0] == "gpu") && kv[1] == "" || kv[0] == "gpu_memory" && kv[1] == "0" {
 			continue // none
 		}
 		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes || kv[0] == "notify" && !s.NoNotify {
@@ -332,7 +346,7 @@ var keyKinds = map[string]tomlkv.Kind{
 	"engine": tomlkv.String, "engine_host": tomlkv.String,
 	"cpus": tomlkv.Int, "memory": tomlkv.Int, "disk": tomlkv.Int,
 	"nested": tomlkv.Bool, "balloon": tomlkv.Bool, "network": tomlkv.String,
-	"features": tomlkv.List, "mounts": tomlkv.List, "devices": tomlkv.List, "clone": tomlkv.Bool,
+	"features": tomlkv.List, "mounts": tomlkv.List, "devices": tomlkv.List, "gpu": tomlkv.String, "gpu_memory": tomlkv.Int, "clone": tomlkv.Bool,
 	"clone_id": tomlkv.String, "sudo": tomlkv.Bool, "clipboard": tomlkv.String, "notify": tomlkv.String,
 	"auth": tomlkv.List, "ssh_keys": tomlkv.List,
 	"git_name": tomlkv.String, "git_email": tomlkv.String,
@@ -354,6 +368,8 @@ func (s *Settings) pairs() [][2]string {
 		{"features", s.Features},
 		{"mounts", s.Mounts},
 		{"devices", s.Devices},
+		{"gpu", s.GPU},
+		{"gpu_memory", strconv.Itoa(s.GPUMemMiB)},
 		{"clone", strconv.FormatBool(s.Clone)},
 		{"clone_id", s.CloneID},
 		{"sudo", strconv.FormatBool(!s.NoSudo)},
@@ -425,6 +441,12 @@ func Parse(b []byte) (*Settings, error) {
 	}
 	if !s.OnEngine() {
 		s.Engine, s.EngineHost = "", ""
+	}
+	if s.GPU != "" && engine.CapsOf(s.Backend).Kind != engine.KindVM {
+		return nil, keyError(b, "gpu", fmt.Errorf("only with backend %s, %s is a container", engine.BackendVM, s.Backend))
+	}
+	if s.GPUMemMiB > 0 && s.GPU == "" {
+		return nil, keyError(b, "gpu_memory", errors.New("only with gpu = \"native\""))
 	}
 	sz := s.Sizes()
 	for k := range sizeKeys {
@@ -542,6 +564,10 @@ func (s *Settings) setText(k, v string) (err error) {
 		var ds []usb.Spec
 		ds, err = usb.ParseList(v)
 		s.Devices = usb.FormatList(ds)
+	case "gpu":
+		s.GPU, err = engine.ParseGPU(v)
+	case "gpu_memory":
+		s.GPUMemMiB, err = positive(v, "MiB")
 	case "clone":
 		s.Clone, err = parseBool(v)
 	case "clone_id":

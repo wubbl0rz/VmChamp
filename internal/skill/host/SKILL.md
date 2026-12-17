@@ -165,7 +165,7 @@ exact command, and let the user run them.
   `vmchamp setup KEY=VALUE...` sets keys without it (`vmchamp setup
   cpus=4 memory=8G`; keys: `name distro
   backend cpus memory disk nested balloon network features mounts
-  devices clone sudo clipboard notify auth ssh_keys git_name
+  devices gpu gpu_memory clone sudo clipboard notify auth ssh_keys git_name
   git_email`; `auth` and `ssh_keys` are the user's opt-in, never set
   them for them: `claude` the experimental login of
   `vmchamp auth claude login`, `codex` the same for OpenAI's Codex
@@ -173,7 +173,8 @@ exact command, and let the user run them.
   agent, `vmchamp auth ssh add`).
   `devices` are host USB devices (`vendor:product[:serial]`): the user
   picks them in the form, which lists them; never add one they did not
-  name. Changing features,
+  name. `gpu=native` (AMD hosts, experimental) gives a vm the host's GPU;
+  only the user decides it. Changing features,
   the Linux, the backend, the engine, sudo or clone replaces the machine
   at the next start (`/work` and the home survive, the rest of its disk
   does not). The settings are TOML files,
@@ -186,7 +187,7 @@ exact command, and let the user run them.
   at its next start. `network=internet-until-stop` (or
   `all-until-stop`) switches the running machine (not from closed)
   only until it stops; the setting stays.
-- Features (docker, podman, build, mise, chrome, nix, desktop, vmchamp, the user's
+- Features (docker, podman, build, mise, chrome, nix, desktop, plasma, vmchamp, the user's
   own) come only from the settings: `vmchamp features` lists them (only
   reads), `vmchamp features add docker` and `vmchamp features rm docker`
   change those of the project. Nothing installs a feature inside a

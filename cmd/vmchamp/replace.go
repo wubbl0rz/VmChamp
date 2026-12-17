@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -82,6 +83,14 @@ func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh s
 			on := want == "true"
 			rs.USB = &on
 			rs.what = append(rs.what, "usb controller added")
+		case k == "gpu_memory":
+			n := n
+			rs.GPUMem = &n
+			rs.what = append(rs.what, sizeChange("gpu_memory", got, want, " MiB"))
+		case k == "gpu":
+			g := want
+			rs.GPU = &g
+			rs.what = append(rs.what, sizeChange("gpu", cmp.Or(got, engine.GPUOff), want, ""))
 		case k == "network":
 			rs.Network = want
 			rs.what = append(rs.what, sizeChange("network", got, want, ""))
@@ -95,6 +104,19 @@ func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh s
 		default:
 			differ = append(differ, k)
 		}
+	}
+	if got := m.Labels[engine.SettingLabel("gpu")]; got != "" && vm["gpu"] == "" && m.Caps().Kind == engine.KindVM {
+		// gpu = off: settings.VM has no key then (machines without a
+		// GPU stay as they are), so its label alone says it had one.
+		off := ""
+		rs.GPU = &off
+		rs.what = append(rs.what, sizeChange("gpu", got, engine.GPUOff, ""))
+	}
+	if got := m.Labels[engine.SettingLabel("gpu_memory")]; got != "" && got != "0" && vm["gpu_memory"] == "" && vm["gpu"] != "" {
+		// Back to the default: no key in settings.VM either.
+		zero := 0
+		rs.GPUMem = &zero
+		rs.what = append(rs.what, sizeChange("gpu_memory", got, "default", ""))
 	}
 	if len(differ) > 0 {
 		why = append(why, strings.Join(differ, ", ")+" changed")
@@ -128,9 +150,11 @@ var usbNodesNow = usableNodes
 // resize holds setting changes the backend's Resize applies to a stopped
 // machine in place.
 type resize struct {
-	CPUs, MemMiB, DiskGiB int    // the new values; 0: unchanged
-	Nested, Balloon, USB  *bool  // nil: unchanged
-	Network               string // the network mode (vm; a container on netd's); "": unchanged
+	CPUs, MemMiB, DiskGiB int     // the new values; 0: unchanged
+	Nested, Balloon, USB  *bool   // nil: unchanged
+	GPU                   *string // the new setting gpu ("" off); nil: unchanged
+	GPUMem                *int    // the new setting gpu_memory (0 the default); nil: unchanged
+	Network               string  // the network mode (vm; a container on netd's); "": unchanged
 	// Mounts are the vm's new volumes of the setting mounts (mounts.Key
 	// split); nil: unchanged.
 	Mounts *[]string
@@ -168,6 +192,10 @@ func (r resize) without(key string) resize {
 		r.Balloon = nil
 	case "usb":
 		r.USB = nil
+	case "gpu":
+		r.GPU = nil
+	case "gpu_memory":
+		r.GPUMem = nil
 	case "mounts":
 		r.Mounts = nil
 	}
@@ -195,6 +223,12 @@ func (r resize) labels() map[string]string {
 	if r.USB != nil {
 		l[engine.SettingLabel("usb")] = strconv.FormatBool(*r.USB)
 	}
+	if r.GPU != nil {
+		l[engine.SettingLabel("gpu")] = *r.GPU
+	}
+	if r.GPUMem != nil {
+		l[engine.SettingLabel("gpu_memory")] = strconv.Itoa(*r.GPUMem)
+	}
 	if r.Network != "" {
 		l[engine.SettingLabel("network")] = r.Network
 	}
@@ -207,7 +241,7 @@ func (r resize) labels() map[string]string {
 // apply resizes the stopped machine m.
 func (r resize) apply(ctx context.Context, t *ui.Task, m *engine.Machine) error {
 	t.Phase("resizing (%s)", r)
-	s := engine.Sizes{CPUs: r.CPUs, MemMiB: r.MemMiB, DiskGiB: r.DiskGiB, Nested: r.Nested, Balloon: r.Balloon, USB: r.USB, Network: r.Network, Mounts: r.Mounts}
+	s := engine.Sizes{CPUs: r.CPUs, MemMiB: r.MemMiB, DiskGiB: r.DiskGiB, Nested: r.Nested, Balloon: r.Balloon, USB: r.USB, GPU: r.GPU, GPUMem: r.GPUMem, Network: r.Network, Mounts: r.Mounts}
 	return engine.BackendOf(m).Resize(ctx, t.Log(), m.Name, s, r.labels())
 }
 

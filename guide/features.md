@@ -230,6 +230,14 @@ hint = "take podman"
   add github:NixOS/nixpkgs/<commit>#jq`. Do not run `nix` with sudo: the
   store belongs to you. In a container machine builds from source run without
   Nix's sandbox (the container cannot make one). Network mode filtered: `@nix`.
+- `plasma`: KDE Plasma (Wayland) on the GPU screen of a vm (setting `gpu`),
+  not in a VNC server: `vmchamp start --desktop` shows it. Arch and CachyOS
+  only (their Mesa has the amdgpu-virtio driver the GPU needs). In the
+  machine, `vmchamp-plasma start|stop|status` runs it as your user, a logind
+  session on seat0 without a display manager (unit `vmchamp-plasma@USER`,
+  its log in `$XDG_RUNTIME_DIR/vmchamp-plasma.log`). Lean: Konsole, no file
+  manager; `eglinfo`, `vulkaninfo`, `glmark2` and `vkmark` to measure the
+  GPU. The screen does not lock by itself and the machine does not sleep.
 - `podman`: rootless, on vm and container. Docker API clients find it at
   `$XDG_RUNTIME_DIR/podman/podman.sock`. Not on alma8 in a container machine,
   and not together with docker on alma8.

@@ -83,7 +83,9 @@ type vmState struct {
 	DiskGiB  int               `json:"disk_gib"`
 	Nested   bool              `json:"nested"`
 	Balloon  bool              `json:"balloon"`
-	USB      bool              `json:"usb,omitempty"` // an xHCI for the setting devices (VMSpec.USB)
+	USB      bool              `json:"usb,omitempty"`         // an xHCI for the setting devices (VMSpec.USB)
+	GPU      string            `json:"gpu,omitempty"`         // the setting gpu (VMSpec.GPU)
+	GPUMem   int               `json:"gpu_mem_mib,omitempty"` // the setting gpu_memory, 0 the default (GPUMemMiB)
 	Network  string            `json:"network"`
 	Mounts   []vmMount         `json:"mounts,omitempty"`
 	SSHPort  int               `json:"ssh_port,omitempty"` // netd's forward to its port 22
@@ -296,7 +298,7 @@ func newVMState(o UpOptions) (*vmState, error) {
 	s := &vmState{
 		Name: o.Name, User: o.User, Hostname: o.Hostname, Base: filepath.Base(o.Disk.Dir),
 		Labels: vmLabels(o), CPUs: o.CPUs, MemMiB: o.MemMiB, DiskGiB: o.DiskGiB,
-		Nested: o.Nested, Balloon: o.Balloon, USB: o.USB, Network: o.Network, DenyLog: o.DenyLog, Rules: o.RulesFile,
+		Nested: o.Nested, Balloon: o.Balloon, USB: o.USB, GPU: o.GPU, GPUMem: o.GPUMemMiB, Network: o.Network, DenyLog: o.DenyLog, Rules: o.RulesFile,
 	}
 	if s.CPUs == 0 {
 		s.CPUs = 2
@@ -589,6 +591,11 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 		ConsoleCap: true,
 		Balloon:    s.Balloon,
 		USB:        s.USB,
+		GPU:        s.GPU,
+	}
+	if s.GPU != "" {
+		spec.MachineDir = dir // its qemu is confined to it (QemuConfine)
+		spec.GPUMemMiB = GPUMemMiB(s.GPUMem)
 	}
 	if s.Balloon {
 		kv[plan.CmdlineReclaim] = ""
@@ -1013,6 +1020,12 @@ func resizeVMState(dir string, s *vmState, sz Sizes, labels map[string]string) e
 	}
 	if sz.USB != nil {
 		s.USB = *sz.USB
+	}
+	if sz.GPU != nil {
+		s.GPU = *sz.GPU
+	}
+	if sz.GPUMem != nil {
+		s.GPUMem = *sz.GPUMem
 	}
 	if sz.Network != "" {
 		s.Network = sz.Network

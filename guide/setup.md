@@ -12,8 +12,8 @@ sets keys without asking; network, auth and a few more apply at once.
 
 KEYS:
   name distro backend cpus memory disk nested balloon network features
-  mounts devices clone sudo clipboard notify auth ssh_keys git_name
-  git_email
+  mounts devices gpu gpu_memory clone sudo clipboard notify auth
+  ssh_keys git_name git_email
 
 Options:
   -m, --machine NAME|DIR  the machine, not the one of this directory
@@ -146,6 +146,8 @@ names it). An error names the file, the line and the key.
 | `auth` | list of strings | the logins of `vmchamp auth` the machine gets: `"claude"`, `"codex"` (both experimental), `"ssh"` (chosen keys of the vmchamp ssh agent), as `["claude", "ssh"]`; written only when set; see [auth](auth.md) |
 | `ssh_keys` | list of strings | with `auth = ["ssh"]`: the keys of `vmchamp auth ssh add` the machine may use, `"NAME"` or `"NAME:confirm"` (asks before each use); written only when set; read at each use, no new machine |
 | `devices` | list of strings | host USB devices, as `["0fcf:1009:A1B2"]` (vendor:product:serial); see [devices](#devices) |
+| `gpu` | string | vm only, Linux hosts: `off` (default) or `native`: the host's AMD GPU; see [gpu](#gpu); written only when `native` |
+| `gpu_memory` | number | with `gpu = "native"`: the most GPU memory (VRAM and GTT) the machine may take, in MiB; default (no line): a quarter of the host's memory |
 | `git_name`, `git_email` | string | the git identity taken over; `""`: none |
 
 Under `# managed by vmchamp` at the end, vmchamp keeps what it records itself;
@@ -182,7 +184,7 @@ clone_id = "3f9a12c0"
 The next start applies most of them.
 
 - No new machine for CPUs, memory, a larger disk, nested and the network mode,
-  nor for a vm's mounts. The network mode switches a running machine at once,
+  nor for a vm's mounts or `gpu` (from its next start). The network mode switches a running machine at once,
   except into or out of `closed`. `clipboard`, `notify`, `auth` and the devices apply
   at once (`auth`: `ssh` is in the ssh entry from the next `vmchamp start`; the first
   devices of a vm need a restart: its USB controller; of a container a new
@@ -282,6 +284,30 @@ of its kind is plugged in.
 
 The machine has a device raw, as another computer would: pick only
 devices you would plug into another computer.
+
+### gpu
+
+`vmchamp setup gpu=native` gives a vm the host's AMD GPU (Linux hosts with
+`amdgpu`; experimental): a virtio-gpu with DRM native context, so the
+machine's Mesa drives the real GPU (OpenGL and Vulkan), and its screen
+shows in vmchamp's viewer ([start --desktop](start.md#the-desktop-of-a-gpu-machine)).
+`gpu=off` takes it away again; both from the next start, no new machine.
+
+- **GPU memory:** what the machine allocates on the GPU (VRAM, and GTT:
+  host RAM) counts neither to its memory nor to its QEMU. So each GPU
+  machine has a budget, `gpu_memory` (`vmchamp setup gpu_memory=8G`;
+  `default`: a quarter of the host's memory): an allocation above it
+  fails in the machine, the host keeps its memory.
+
+- **Host:** an AMD render node (`/dev/dri/renderD*`, driver `amdgpu`) your
+  user may open (group `render`), and Landlock (Linux 5.13+). vmchamp opens
+  the render node and hands QEMU the open file; QEMU then runs confined:
+  files only in the machine's own dirs, its base and `/dev/kvm`.
+- **Machine:** CachyOS or Arch for now (their Mesa has `amdgpu-virtio`);
+  the feature `plasma` brings the desktop.
+- **Trust:** the machine's programs send command buffers to the host's GPU
+  driver. A guest that hangs the GPU can reset it for the whole host. Give
+  it to machines you trust.
 
 ### sudo no
 

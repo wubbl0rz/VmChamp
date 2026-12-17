@@ -129,6 +129,22 @@ never opens one.
   (`vncviewer SOCKET`) and holds the forward until Ctrl+C. For programs:
   [unattended desktop](unattended.md#vmchamp-unattended-desktop).
 
+### The desktop of a GPU machine
+
+A vm with `gpu = "native"` ([setup](setup.md#gpu)) and the feature
+[plasma](features.md#built-in-features) shows its own screen instead:
+`start --desktop` starts KDE Plasma on the machine's GPU and opens
+vmchamp's viewer (`vmchamp-gpuview`) on it. No VNC, no ssh forward: QEMU
+hands the viewer the frames the guest's GPU made (dmabufs), and keyboard
+and mouse go back the same way, on a socket pair only vmchamp and QEMU
+hold.
+
+- Closing the window ends only the viewer; the machine and its desktop keep
+  running, and the next `start --desktop` attaches again.
+- `--no-viewer` is refused: the frames are buffers on this host's GPU.
+- The viewer: `VMCHAMP_GPUVIEW`, else the vmchamp one. It needs GTK 4.14 or
+  newer and the host's Mesa (X11 or Wayland).
+
 ### What start checks
 
 Once ssh answers, start checks that the machine cannot reach the LAN or host in

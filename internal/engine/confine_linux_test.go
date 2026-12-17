@@ -97,6 +97,30 @@ func TestConfineHelper(t *testing.T) {
 			fmt.Printf("listen %s: %v\n", p, unwrapOp(err))
 		}
 		os.Exit(0)
+	case "qemu":
+		// Confined as a GPU machine's qemu (QemuConfine), then this
+		// binary again as "qemucage". VMCHAMP_CONFINE_RW: run:dir:backing:data.
+		f := strings.Split(os.Getenv("VMCHAMP_CONFINE_RW"), ":")
+		os.Setenv("VMCHAMP_CONFINE_TEST", "qemucage")
+		self, _ := os.Executable()
+		err := Confine(QemuConfine(f[0], f[1], []string{f[2]}, f[3]), self, []string{self, "-test.run=^TestConfineHelper$"})
+		fmt.Println(err)
+		os.Exit(3)
+	case "qemucage":
+		f := strings.Split(os.Getenv("VMCHAMP_CONFINE_RW"), ":")
+		run, dir, backing, data, home := f[0], f[1], f[2], f[3], f[4]
+		for _, p := range []string{backing, filepath.Join(data, "rom"), filepath.Join(home, "secret"), "/etc/passwd"} {
+			b, err := os.ReadFile(p)
+			fmt.Printf("read %s: %d %v\n", filepath.Base(p), len(b), unwrapOp(err))
+		}
+		for _, p := range []string{filepath.Join(run, "qemu.pid"), filepath.Join(dir, "root.qcow2"), backing, filepath.Join(home, "new")} {
+			f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE, 0o600)
+			if err == nil {
+				f.Close()
+			}
+			fmt.Printf("write %s: %v\n", filepath.Base(p), unwrapOp(err))
+		}
+		os.Exit(0)
 	case "seccomp":
 		runtime.LockOSThread()
 		if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {

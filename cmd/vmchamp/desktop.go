@@ -88,6 +88,9 @@ func checkDesktop(p *project.Project, s *settings.Settings, opt string) error {
 	if !startDesktop {
 		return nil
 	}
+	if s.GPU != "" {
+		return checkGPUDesktop(p, s, opt)
+	}
 	if !slices.Contains(s.FeatureNames(), desktopFeature) {
 		return fmt.Errorf("%s has no desktop: %s", p.Name, ui.Cyan("vmchamp features add"+opt+" "+desktopFeature))
 	}

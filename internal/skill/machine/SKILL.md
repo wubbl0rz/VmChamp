@@ -300,7 +300,7 @@ In both, tell the user what you need; do not work around it.
 
 ## Software
 
-- Features (docker, podman, build, mise, chrome, nix, desktop, vmchamp, the user's
+- Features (docker, podman, build, mise, chrome, nix, desktop, plasma, vmchamp, the user's
   own) are installed only when the machine is made, from the project
   settings. You cannot install a feature in the machine. To get one,
   ask the user to run `vmchamp features add NAME` on the host; the next

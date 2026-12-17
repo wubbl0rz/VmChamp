@@ -119,6 +119,40 @@ func parseViewerVersion(s string) string {
 	return ""
 }
 
+// gpuViewBin is the GPU viewer (tools/gpuview): a GPU machine's screen
+// from QEMU's D-Bus display. It is in the viewer bundle, beside vncviewer,
+// but dynamic (the host's GTK 4 and Mesa import the guest's dmabufs).
+const gpuViewBin = "vmchamp-gpuview"
+
+var errNoGPUView = errors.New("no GPU viewer: this vmchamp has no viewer bundle built in · build it with one (./build.sh), or set VMCHAMP_GPUVIEW")
+
+// gpuViewFrom picks $VMCHAMP_GPUVIEW (source env) → embedded (called only
+// without env; ok false when no bundle is built in). There is no host
+// fallback: no distribution ships vmchamp-gpuview.
+func gpuViewFrom(getenv func(string) string, embedded func() (viewerTool, bool)) viewerTool {
+	if p := getenv("VMCHAMP_GPUVIEW"); p != "" {
+		t := viewerTool{path: p, source: SourceEnv}
+		if !project.IsFile(p) {
+			t.err = fmt.Errorf("VMCHAMP_GPUVIEW=%s: no such file", p)
+		}
+		return t
+	}
+	if t, ok := embedded(); ok {
+		return t
+	}
+	return viewerTool{err: errNoGPUView}
+}
+
+// gpuViewIn is the bundle's vmchamp-gpuview in dir (extracted); a bundle
+// from before it has none.
+func gpuViewIn(dir string) viewerTool {
+	p := filepath.Join(dir, gpuViewBin)
+	if !project.IsFile(p) {
+		return viewerTool{source: SourceEmbedded, err: errors.New("no GPU viewer: the built-in viewer bundle has no " + gpuViewBin + " · set VMCHAMP_GPUVIEW")}
+	}
+	return viewerTool{path: p, source: SourceEmbedded, version: unknownVersion}
+}
+
 // viewerBase is the cache folder of the extracted viewer bundles; they
 // are kept, locked and pruned as the vmassets bundles (vmassets_cache.go).
 func viewerBase() (string, error) {

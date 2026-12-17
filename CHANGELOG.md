@@ -6,6 +6,12 @@ section after the version it tags).
 
 ## Unreleased
 
+### New
+
+- `vmchamp setup gpu=native` (experimental, Linux, AMD): a vm gets the
+  host's GPU, and `start --desktop` shows its KDE Plasma (feature
+  `plasma`, CachyOS/Arch) in vmchamp's own viewer. More: guide/setup.md.
+
 ### Fixed
 
 - `vmchamp start` shows each step while the login machine renews the
