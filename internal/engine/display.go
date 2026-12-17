@@ -22,7 +22,8 @@ const displaySock = "display.sock"
 // viewer asks for its window's size then.
 const displayW, displayH = 1600, 900
 
-// DisplaySocket is the display socket of the running vm machine name, ""
+// DisplaySocket is the display socket of the running vm machine name
+// (the engine's, project.VM), ""
 // when it has none (no screen: Linux, a container, no desktop feature).
 func DisplaySocket(name string) string {
 	if !vmScreens {

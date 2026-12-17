@@ -314,7 +314,7 @@ func (f *desktopForward) stop() {
 // desktopHold then holds until Ctrl+C.
 func openDesktop(ctx context.Context, conf string, p *project.Project) error {
 	alias := thisSetup().Alias(p.Name)
-	if sock := engine.DisplaySocket(p.Name); sock != "" {
+	if sock := engine.DisplaySocket(p.VM()); sock != "" {
 		on, err := startScreenDesktop(ctx, conf, alias)
 		if err != nil {
 			return err
