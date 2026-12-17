@@ -21,10 +21,19 @@ index ffa766c..07ce404 100644
  
  [target.'cfg(target_os = "macos")'.dependencies]
 diff --git a/src/devices/src/virtio/gpu/device.rs b/src/devices/src/virtio/gpu/device.rs
-index d666cf3..c929c47 100644
+index ac8d2c7..1675785 100644
 --- a/src/devices/src/virtio/gpu/device.rs
 +++ b/src/devices/src/virtio/gpu/device.rs
-@@ -20,13 +20,28 @@ use krun_display::DisplayBackend;
+@@ -12,7 +12,7 @@ use super::super::{
+ use super::defs;
+ use super::defs::uapi;
+ use super::defs::uapi::virtio_gpu_config;
+-use super::worker::Worker;
++use super::worker::{CursorWorker, Worker};
+ use crate::virtio::display::DisplayControl;
+ use crate::virtio::InterruptTransport;
+ use krun_display::DisplayBackend;
+@@ -21,13 +21,28 @@ use std::sync::Arc;
  use utils::worker_message::WorkerMessage;
  
  // Supported features.
@@ -54,20 +63,119 @@ index d666cf3..c929c47 100644
  
  const QUEUE_SIZE: u16 = 256;
  static QUEUE_CONFIG: [QueueConfig; defs::NUM_QUEUES] =
-@@ -172,7 +187,7 @@ impl VirtioDevice for Gpu {
-             events_read: 0,
+@@ -86,61 +101,6 @@ impl Gpu {
+     pub fn set_export_table(&mut self, export_table: ExportTable) {
+         self.export_table = Some(export_table);
+     }
+-
+-    /*
+-    pub fn process_ctl(&mut self) -> bool {
+-        debug!("gpu: process_ctl()");
+-        let mem = match self.device_state {
+-            DeviceState::Activated(ref mem) => mem,
+-            // This should never happen, it's been already validated in the event handler.
+-            DeviceState::Inactive => unreachable!(),
+-        };
+-
+-        let mut have_used = false;
+-
+-        //while let Some(head) = self.queues[CTL_INDEX].pop(mem) {
+-        if let Some(head) = self.queues[CTL_INDEX].pop(mem) {
+-            let index = head.index;
+-            let mut written = 0;
+-            for desc in head.into_iter() {
+-                error!("gpu: process_ctl() unimplemented");
+-                self.queues[CTL_INDEX].go_to_previous_position();
+-                break;
+-            }
+-
+-            have_used = true;
+-            self.queues[CTL_INDEX].add_used(mem, index, written);
+-        }
+-
+-        have_used
+-    }
+-
+-    pub fn process_cur(&mut self) -> bool {
+-        debug!("gpu: process_cur()");
+-        let mem = match self.device_state {
+-            DeviceState::Activated(ref mem) => mem,
+-            // This should never happen, it's been already validated in the event handler.
+-            DeviceState::Inactive => unreachable!(),
+-        };
+-
+-        let mut have_used = false;
+-
+-        while let Some(head) = self.queues[CTL_INDEX].pop(mem) {
+-            let index = head.index;
+-            let mut written = 0;
+-            for desc in head.into_iter() {
+-                error!("gpu: process_cur() unimplemented");
+-                self.queues[CTL_INDEX].go_to_previous_position();
+-                break;
+-            }
+-
+-            have_used = true;
+-            self.queues[CTL_INDEX].add_used(mem, index, written);
+-        }
+-
+-        have_used
+-    }
+-    */
+ }
+ 
+ impl VirtioDevice for Gpu {
+@@ -173,7 +133,7 @@ impl VirtioDevice for Gpu {
+             events_read: self.display_control.events_read(),
              events_clear: 0,
-             num_scanouts: self.displays.len() as u32,
+             num_scanouts: self.display_control.num_scanouts(),
 -            num_capsets: 5,
 +            num_capsets: NUM_CAPSETS,
              blob_alignment: self.blob_alignment,
          };
  
+@@ -210,7 +170,7 @@ impl VirtioDevice for Gpu {
+         interrupt: InterruptTransport,
+         queues: Vec<DeviceQueue>,
+     ) -> ActivateResult {
+-        let [control_q, _cursor_q]: [_; defs::NUM_QUEUES] = queues.try_into().map_err(|_| {
++        let [control_q, cursor_q]: [_; defs::NUM_QUEUES] = queues.try_into().map_err(|_| {
+             error!(
+                 "Cannot perform activate. Expected {} queue(s)",
+                 defs::NUM_QUEUES
+@@ -225,7 +185,8 @@ impl VirtioDevice for Gpu {
+ 
+         self.display_control.set_interrupt(interrupt.clone());
+ 
+-        // cursor queue not used by worker
++        CursorWorker::new(cursor_q, mem.clone(), interrupt.clone()).run();
++
+         let worker = Worker::new(
+             control_q,
+             mem.clone(),
+@@ -273,9 +234,14 @@ mod tests {
+             crossbeam_channel::unbounded().0,
+         )
+         .unwrap();
+-        assert_ne!(
+-            gpu.avail_features() & (1 << uapi::VIRTIO_GPU_F_BLOB_ALIGNMENT),
+-            0
++        // Blobs only with virgl: 2D has no SET_SCANOUT_BLOB.
++        assert_eq!(
++            gpu.avail_features() & (1 << uapi::VIRTIO_GPU_F_BLOB_ALIGNMENT) != 0,
++            cfg!(feature = "gpu-virgl")
++        );
++        assert_eq!(
++            gpu.avail_features() & (1 << uapi::VIRTIO_GPU_F_RESOURCE_BLOB) != 0,
++            cfg!(feature = "gpu-virgl")
+         );
+         let mut data = [0u8; 4];
+         gpu.read_config(16, &mut data);
 diff --git a/src/devices/src/virtio/gpu/virtio_gpu.rs b/src/devices/src/virtio/gpu/virtio_gpu.rs
-index 68a45f8..9ece72c 100644
+index 032da66..ee2696e 100644
 --- a/src/devices/src/virtio/gpu/virtio_gpu.rs
 +++ b/src/devices/src/virtio/gpu/virtio_gpu.rs
-@@ -48,6 +48,13 @@ use crate::virtio::fs::ExportTable;
+@@ -48,6 +48,17 @@ use crate::virtio::fs::ExportTable;
  use crate::virtio::gpu::protocol::VIRTIO_GPU_FLAG_INFO_RING_IDX;
  use crate::virtio::{InterruptTransport, VirtioShmRegion};
  
@@ -78,10 +186,24 @@ index 68a45f8..9ece72c 100644
 +const GPU_COMPONENT: rutabaga_gfx::RutabagaComponentType =
 +    rutabaga_gfx::RutabagaComponentType::Rutabaga2D;
 +
++// The largest width or height of a resource (Linux's virtio-gpu driver
++// stops at 8192).
++const MAX_RESOURCE_SIZE: u32 = 16384;
++
  fn sglist_to_rutabaga_iovecs(
      vecs: &[(GuestAddress, usize)],
      mem: &GuestMemoryMmap,
-@@ -270,7 +277,7 @@ impl VirtioGpu {
+@@ -98,7 +109,8 @@ impl AssociatedScanouts {
+     }
+ 
+     fn disable(&mut self, scanout_id: u32) {
+-        self.0 ^= 1 << scanout_id;
++        // Not a toggle: disabling twice must not enable it again.
++        self.0 &= !(1 << scanout_id);
+     }
+ 
+     const fn has_any_enabled(self) -> bool {
+@@ -270,7 +282,7 @@ impl VirtioGpu {
          let rutabaga_channels_opt = Some(rutabaga_channels);
  
          let builder = RutabagaBuilder::new(
@@ -90,7 +212,7 @@ index 68a45f8..9ece72c 100644
              virgl_flags,
              0,
          )
-@@ -304,7 +311,7 @@ impl VirtioGpu {
+@@ -304,7 +316,7 @@ impl VirtioGpu {
      ) -> Option<Rutabaga> {
          const VIRGLRENDERER_NO_VIRGL: u32 = 1 << 7;
          let builder = RutabagaBuilder::new(
@@ -99,3 +221,622 @@ index 68a45f8..9ece72c 100644
              VIRGLRENDERER_NO_VIRGL,
              0,
          );
+@@ -397,6 +409,13 @@ impl VirtioGpu {
+         resource_id: u32,
+         resource_create_3d: ResourceCreate3D,
+     ) -> VirtioGpuResult {
++        // Sizes from the guest: Rutabaga2D computes 4 * width in u32 and
++        // allocates width * height * 4 bytes at once.
++        if resource_create_3d.width > MAX_RESOURCE_SIZE
++            || resource_create_3d.height > MAX_RESOURCE_SIZE
++        {
++            return Err(ErrInvalidParameter);
++        }
+         self.rutabaga
+             .resource_create_3d(resource_id, resource_create_3d)?;
+ 
+@@ -456,41 +475,57 @@ impl VirtioGpu {
+             .get_mut(scanout_id as usize)
+             .ok_or(ErrInvalidScanoutId)?;
+ 
+-        // If a resource is already associated with this scanout, make sure to disable
+-        // this scanout for that resource
+-        if let Some(resource_id) = scanout.as_ref().map(|scanout| scanout.resource_id) {
++        // Check the new resource before letting go of the old one.
++        let new = if resource_id == 0 {
++            None
++        } else {
+             let resource = self
+                 .resources
+-                .get_mut(&resource_id)
++                .get(&resource_id)
+                 .ok_or(ErrInvalidResourceId)?;
+ 
+-            resource.scanouts.disable(scanout_id);
++            let Some(format) = resource.format else {
++                warn!("Cannot use resource {resource_id} with unknown format for scanout");
++                return Err(ErrUnspec);
++            };
++
++            // The frame is read from the resource with the scanout's size.
++            if width == 0 || height == 0 || width > resource.width || height > resource.height {
++                return Err(ErrInvalidParameter);
++            }
++
++            let display_info = self
++                .display_control
++                .display(scanout_id)
++                .ok_or(ErrInvalidScanoutId)?;
++            Some((format, display_info))
++        };
++
++        // If a resource is already associated with this scanout, make sure to disable
++        // this scanout for that resource
++        if let Some(old_id) = scanout.as_ref().map(|scanout| scanout.resource_id) {
++            if let Some(resource) = self.resources.get_mut(&old_id) {
++                resource.scanouts.disable(scanout_id);
++            }
+         }
+ 
+         // Virtio spec: "The driver can use resource_id = 0 to disable a scanout."
+-        if resource_id == 0 {
++        let Some((format, display_info)) = new else {
+             debug!("Disabling scanout {scanout_id:?}");
+             *scanout = None;
+             self.display_backend.disable_scanout(scanout_id)?;
+             return Ok(OkNoData);
+-        }
+-
+-        // Enable the scanout
+-        let resource = self
+-            .resources
+-            .get_mut(&resource_id)
+-            .ok_or(ErrInvalidResourceId)?;
+-        resource.scanouts.enable(scanout_id);
+-
+-        let Some(format) = resource.format else {
+-            warn!("Cannot use resource {resource_id} with unknown format for scanout");
+-            return Err(ErrUnspec);
+         };
+ 
+-        let display_info = self
+-            .display_control
+-            .display(scanout_id)
+-            .ok_or(ErrInvalidScanoutId)?;
++        // Enable the scanout
++        if let Some(resource) = self.resources.get_mut(&resource_id) {
++            resource.scanouts.enable(scanout_id);
++        }
++        *scanout = Some(VirtioGpuScanout {
++            resource_id,
++            width,
++            height,
++        });
+ 
+         self.display_backend.configure_scanout(
+             scanout_id,
+@@ -501,11 +536,6 @@ impl VirtioGpu {
+             format,
+         )?;
+ 
+-        *scanout = Some(VirtioGpuScanout {
+-            resource_id,
+-            width,
+-            height,
+-        });
+         Ok(OkNoData)
+     }
+ 
+@@ -754,7 +784,8 @@ impl VirtioGpu {
+         let mut rutabaga_iovecs = None;
+ 
+         if resource_create_blob.blob_flags & VIRTIO_GPU_BLOB_FLAG_CREATE_GUEST_HANDLE != 0 {
+-            panic!("GUEST_HANDLE unimplemented");
++            // Unimplemented; a guest can ask for it anyway.
++            return Err(ErrInvalidParameter);
+         } else if resource_create_blob.blob_mem != VIRTIO_GPU_BLOB_MEM_HOST3D {
+             rutabaga_iovecs =
+                 Some(sglist_to_rutabaga_iovecs(&vecs[..], mem).map_err(|_| ErrUnspec)?);
+@@ -1135,9 +1166,8 @@ mod test {
+             RutabagaIovec, Transfer3D, RUTABAGA_PIPE_BIND_RENDER_TARGET, RUTABAGA_PIPE_TEXTURE_2D,
+         };
+ 
+-        let mut rutabaga = RutabagaBuilder::new(0, RutabagaFenceHandler::new(|_| {}))
+-            .set_default_component(RutabagaComponentType::Rutabaga2D)
+-            .build()
++        let mut rutabaga = RutabagaBuilder::new(RutabagaComponentType::Rutabaga2D, 0, 0)
++            .build(RutabagaFenceHandler::new(|_| {}), None)
+             .unwrap();
+         let (width, height) = (4, 2);
+         rutabaga
+@@ -1168,7 +1198,7 @@ mod test {
+             )
+             .unwrap();
+         rutabaga
+-            .transfer_write(0, 1, Transfer3D::new_2d(0, 0, width, height, 0), None)
++            .transfer_write(0, 1, Transfer3D::new_2d(0, 0, width, height))
+             .unwrap();
+ 
+         let resource = VirtioGpuResource::new(1, width, height, None, 0);
+diff --git a/src/devices/src/virtio/gpu/worker.rs b/src/devices/src/virtio/gpu/worker.rs
+index 267f1d8..cc795cb 100644
+--- a/src/devices/src/virtio/gpu/worker.rs
++++ b/src/devices/src/virtio/gpu/worker.rs
+@@ -173,7 +173,9 @@ impl Worker {
+                 let available_bytes = reader.available_bytes();
+                 if available_bytes != 0 {
+                     let entry_count = info.nr_entries as usize;
+-                    let mut vecs = Vec::with_capacity(entry_count);
++                    let mut vecs = Vec::with_capacity(
++                        entry_count.min(available_bytes / size_of::<virtio_gpu_mem_entry>()),
++                    );
+                     for _ in 0..entry_count {
+                         match reader.read_obj::<virtio_gpu_mem_entry>() {
+                             Ok(entry) => {
+@@ -191,11 +193,9 @@ impl Worker {
+                 }
+             }
+             GpuCommand::ResourceDetachBacking(info) => virtio_gpu.detach_backing(info.resource_id),
+-            GpuCommand::UpdateCursor(_info) => {
+-                panic!("virtio_gpu: GpuCommand:UpdateCursor unimplemented");
+-            }
+-            GpuCommand::MoveCursor(_info) => {
+-                panic!("virtio_gpu: GpuCommand::MoveCursor unimplemented");
++            // Cursor commands belong on the cursor queue.
++            GpuCommand::UpdateCursor(_) | GpuCommand::MoveCursor(_) => {
++                Err(GpuResponse::ErrInvalidParameter)
+             }
+             GpuCommand::ResourceAssignUuid(info) => {
+                 let resource_id = info.resource_id;
+@@ -273,9 +273,17 @@ impl Worker {
+                 virtio_gpu.transfer_read(ctx_id, resource_id, transfer)
+             }
+             GpuCommand::CmdSubmit3d(info) => {
+-                if reader.available_bytes() != 0 {
++                let available_bytes = reader.available_bytes();
++                if available_bytes != 0 {
+                     let num_in_fences = info.num_in_fences as usize;
+                     let cmd_size = info.size as usize;
++                    // Sizes from the guest: no allocation larger than what
++                    // it sent.
++                    if cmd_size > available_bytes
++                        || num_in_fences > available_bytes / size_of::<u64>()
++                    {
++                        return Err(GpuResponse::ErrInvalidParameter);
++                    }
+                     let mut cmd_buf = vec![0; cmd_size];
+                     let mut fence_ids: Vec<u64> = Vec::with_capacity(num_in_fences);
+ 
+@@ -311,11 +319,14 @@ impl Worker {
+                 };
+ 
+                 let entry_count = info.nr_entries;
+-                if reader.available_bytes() == 0 && entry_count > 0 {
++                let available_bytes = reader.available_bytes();
++                if available_bytes == 0 && entry_count > 0 {
+                     return Err(GpuResponse::ErrUnspec);
+                 }
+ 
+-                let mut vecs = Vec::with_capacity(entry_count as usize);
++                let mut vecs = Vec::with_capacity(
++                    (entry_count as usize).min(available_bytes / size_of::<virtio_gpu_mem_entry>()),
++                );
+                 for _ in 0..entry_count {
+                     match reader.read_obj::<virtio_gpu_mem_entry>() {
+                         Ok(entry) => {
+@@ -335,9 +346,9 @@ impl Worker {
+                     mem,
+                 )
+             }
+-            GpuCommand::SetScanoutBlob(_info) => {
+-                panic!("virtio_gpu: GpuCommand::SetScanoutBlob unimplemented");
+-            }
++            // Unimplemented (blobs are not offered without virgl, but a
++            // guest can still send it): an error, not a dead gpu worker.
++            GpuCommand::SetScanoutBlob(_info) => Err(GpuResponse::ErrUnspec),
+             GpuCommand::ResourceMapBlob(info) => {
+                 let resource_id = info.resource_id;
+                 let offset = info.offset;
+@@ -362,12 +373,21 @@ impl Worker {
+             let head = control_queue.lock().unwrap().pop(&mem);
+ 
+             if let Some(head) = head {
+-                let mut reader = Reader::new(&mem, head.clone())
+-                    .map_err(GpuError::QueueReader)
+-                    .unwrap();
+-                let mut writer = Writer::new(&mem, head.clone())
+-                    .map_err(GpuError::QueueWriter)
+-                    .unwrap();
++                let reader = Reader::new(&mem, head.clone()).map_err(GpuError::QueueReader);
++                let writer = Writer::new(&mem, head.clone()).map_err(GpuError::QueueWriter);
++                let (mut reader, mut writer) = match (reader, writer) {
++                    (Ok(reader), Ok(writer)) => (reader, writer),
++                    (Err(e), _) | (_, Err(e)) => {
++                        // A chain outside guest memory: hand it back unread.
++                        debug!("gpu: bad descriptor chain: {e:?}");
++                        if let Err(e) = control_queue.lock().unwrap().add_used(&mem, head.index, 0)
++                        {
++                            error!("failed to add used elements to the queue: {e:?}");
++                        }
++                        used_any = true;
++                        continue;
++                    }
++                };
+ 
+                 let mut resp = Err(GpuResponse::ErrUnspec);
+                 let mut gpu_cmd = None;
+@@ -458,3 +478,305 @@ impl Worker {
+         used_any
+     }
+ }
++
++/// Takes the guest's commands off the cursor queue. The display backend API
++/// has no cursor, so they are dropped, quietly: there is one per mouse move.
++/// A Linux guest waits for room in the queue, so leaving it alone would hang
++/// the guest's display once it is full.
++pub struct CursorWorker {
++    queue: VirtQueue,
++    event: EventFd,
++    mem: GuestMemoryMmap,
++    interrupt: InterruptTransport,
++}
++
++impl CursorWorker {
++    pub fn new(cursor_q: DeviceQueue, mem: GuestMemoryMmap, interrupt: InterruptTransport) -> Self {
++        // As for the control queue: our own blocking file description.
++        let event = cursor_q.event.try_clone().unwrap();
++        // SAFETY: event is valid for the duration of the fcntl calls.
++        let fd = unsafe { BorrowedFd::borrow_raw(event.as_raw_fd()) };
++        let flags =
++            OFlag::from_bits_retain(fcntl(fd, FcntlArg::F_GETFL).unwrap()) & !OFlag::O_NONBLOCK;
++        fcntl(fd, FcntlArg::F_SETFL(flags)).unwrap();
++
++        Self {
++            queue: cursor_q.queue,
++            event,
++            mem,
++            interrupt,
++        }
++    }
++
++    pub fn run(self) {
++        thread::Builder::new()
++            .name("gpu cursor".into())
++            .spawn(|| self.work())
++            .unwrap();
++    }
++
++    fn work(mut self) {
++        loop {
++            if let Err(e) = self.event.read() {
++                error!("Failed to read cursor queue event: {e:?}");
++                continue;
++            }
++            if self.process_queue() {
++                if let Err(e) = self.interrupt.try_signal_used_queue() {
++                    error!("Error signaling queue: {e:?}");
++                }
++            }
++        }
++    }
++
++    fn process_queue(&mut self) -> bool {
++        let mut used_any = false;
++        while let Some(head) = self.queue.pop(&self.mem) {
++            let index = head.index;
++            // Cursor commands have no response.
++            if let Err(e) = self.queue.add_used(&self.mem, index, 0) {
++                error!("failed to add used elements to the cursor queue: {e:?}");
++            }
++            used_any = true;
++        }
++        used_any
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::legacy::DummyIrqChip;
++    use crate::virtio::display::NoopDisplayBackend;
++    use crate::virtio::gpu::display::DisplayInfo;
++    use crate::virtio::gpu::protocol::{
++        virtio_gpu_cmd_submit, virtio_gpu_rect, virtio_gpu_resource_create_2d,
++        virtio_gpu_resource_create_blob, virtio_gpu_set_scanout, virtio_gpu_set_scanout_blob,
++        virtio_gpu_update_cursor, VIRTIO_GPU_BLOB_FLAG_CREATE_GUEST_HANDLE,
++        VIRTIO_GPU_BLOB_MEM_GUEST, VIRTIO_GPU_CMD_GET_DISPLAY_INFO, VIRTIO_GPU_CMD_MOVE_CURSOR,
++        VIRTIO_GPU_CMD_RESOURCE_CREATE_2D, VIRTIO_GPU_CMD_RESOURCE_CREATE_BLOB,
++        VIRTIO_GPU_CMD_SET_SCANOUT, VIRTIO_GPU_CMD_SET_SCANOUT_BLOB, VIRTIO_GPU_CMD_SUBMIT_3D,
++        VIRTIO_GPU_CMD_UPDATE_CURSOR, VIRTIO_GPU_FORMAT_B8G8R8X8_UNORM,
++        VIRTIO_GPU_RESP_ERR_INVALID_PARAMETER, VIRTIO_GPU_RESP_ERR_UNSPEC,
++        VIRTIO_GPU_RESP_OK_DISPLAY_INFO, VIRTIO_GPU_RESP_OK_NODATA,
++    };
++    use crate::virtio::queue::tests::VirtQueue as GuestQueue;
++    use crate::virtio::queue::{VIRTQ_DESC_F_NEXT, VIRTQ_DESC_F_WRITE};
++    use krun_display::IntoDisplayBackend;
++    use utils::eventfd::EFD_NONBLOCK;
++    use vm_memory::{ByteValued, Bytes, GuestAddress};
++
++    const CMD: u64 = 0x1000;
++    const RESP: u64 = 0x2000;
++
++    fn guest_mem() -> GuestMemoryMmap {
++        GuestMemoryMmap::from_ranges(&[(GuestAddress(0), 0x10000)]).unwrap()
++    }
++
++    fn interrupt() -> InterruptTransport {
++        InterruptTransport::new(DummyIrqChip::new().into(), "gpu".into()).unwrap()
++    }
++
++    fn device_queue(q: &GuestQueue) -> DeviceQueue {
++        DeviceQueue::new(
++            q.create_queue(),
++            Arc::new(EventFd::new(EFD_NONBLOCK).unwrap()),
++        )
++    }
++
++    fn worker_and_gpu(mem: &GuestMemoryMmap, q: &GuestQueue) -> (Worker, VirtioGpu) {
++        let interrupt = interrupt();
++        let control = DisplayControl::new(Box::new([DisplayInfo::new(1280, 800)]));
++        #[cfg(target_os = "macos")]
++        let (sender, _) = crossbeam_channel::unbounded();
++        let worker = Worker::new(
++            device_queue(q),
++            mem.clone(),
++            interrupt.clone(),
++            VirtioShmRegion {
++                host_addr: 0,
++                guest_addr: 0,
++                size: 0,
++            },
++            0,
++            None,
++            #[cfg(target_os = "macos")]
++            sender.clone(),
++            None,
++            control.clone(),
++            NoopDisplayBackend::into_display_backend(None),
++        );
++        let gpu = VirtioGpu::new(
++            mem.clone(),
++            worker.control_queue.clone(),
++            interrupt,
++            0,
++            None,
++            #[cfg(target_os = "macos")]
++            sender,
++            None,
++            control,
++            NoopDisplayBackend::into_display_backend(None),
++        );
++        (worker, gpu)
++    }
++
++    // Puts a chain (command, response buffer) at the head of the queue, as
++    // the guest does.
++    fn push_chain(q: &GuestQueue, cmd_addr: u64, cmd_len: u32) {
++        q.dtable[0].set(cmd_addr, cmd_len, VIRTQ_DESC_F_NEXT, 1);
++        q.dtable[1].set(RESP, 0x1000, VIRTQ_DESC_F_WRITE, 0);
++        let idx = q.avail.idx.get();
++        q.avail.ring[usize::from(idx) % q.dtable.len()].set(0);
++        q.avail.idx.set(idx.wrapping_add(1));
++    }
++
++    // Sends one command; returns the type of the response.
++    fn send(
++        worker: &mut Worker,
++        gpu: &mut VirtioGpu,
++        mem: &GuestMemoryMmap,
++        q: &GuestQueue,
++        type_: u32,
++        body: &[u8],
++    ) -> u32 {
++        let hdr = virtio_gpu_ctrl_hdr {
++            type_,
++            ..Default::default()
++        };
++        mem.write_obj(hdr, GuestAddress(CMD)).unwrap();
++        let body_addr = CMD + size_of::<virtio_gpu_ctrl_hdr>() as u64;
++        mem.write_slice(body, GuestAddress(body_addr)).unwrap();
++        mem.write_obj(0u32, GuestAddress(RESP)).unwrap();
++        push_chain(
++            q,
++            CMD,
++            (size_of::<virtio_gpu_ctrl_hdr>() + body.len()) as u32,
++        );
++        let used = q.used.idx.get();
++        let queue = worker.control_queue.clone();
++        assert!(worker.process_queue(gpu, &queue));
++        assert_eq!(q.used.idx.get(), used.wrapping_add(1));
++        mem.read_obj::<u32>(GuestAddress(RESP)).unwrap()
++    }
++
++    #[test]
++    fn guest_commands_that_used_to_panic_get_errors() {
++        let mem = guest_mem();
++        let q = GuestQueue::new(GuestAddress(0), &mem, 16);
++        let (mut worker, mut gpu) = worker_and_gpu(&mem, &q);
++        let mut send = |type_, body: &[u8]| send(&mut worker, &mut gpu, &mem, &q, type_, body);
++
++        assert_eq!(
++            send(
++                VIRTIO_GPU_CMD_SET_SCANOUT_BLOB,
++                virtio_gpu_set_scanout_blob::default().as_slice()
++            ),
++            VIRTIO_GPU_RESP_ERR_UNSPEC
++        );
++        let cursor = virtio_gpu_update_cursor::default();
++        assert_eq!(
++            send(VIRTIO_GPU_CMD_UPDATE_CURSOR, cursor.as_slice()),
++            VIRTIO_GPU_RESP_ERR_INVALID_PARAMETER
++        );
++        assert_eq!(
++            send(VIRTIO_GPU_CMD_MOVE_CURSOR, cursor.as_slice()),
++            VIRTIO_GPU_RESP_ERR_INVALID_PARAMETER
++        );
++
++        let create_blob = virtio_gpu_resource_create_blob {
++            resource_id: 1,
++            blob_mem: VIRTIO_GPU_BLOB_MEM_GUEST,
++            blob_flags: VIRTIO_GPU_BLOB_FLAG_CREATE_GUEST_HANDLE,
++            ..Default::default()
++        };
++        assert_eq!(
++            send(VIRTIO_GPU_CMD_RESOURCE_CREATE_BLOB, create_blob.as_slice()),
++            VIRTIO_GPU_RESP_ERR_INVALID_PARAMETER
++        );
++
++        // Too large for a 2D resource (and 4 * width overflows).
++        let create = virtio_gpu_resource_create_2d {
++            resource_id: 2,
++            format: VIRTIO_GPU_FORMAT_B8G8R8X8_UNORM,
++            width: 0x4000_0001,
++            height: 2,
++        };
++        assert_eq!(
++            send(VIRTIO_GPU_CMD_RESOURCE_CREATE_2D, create.as_slice()),
++            VIRTIO_GPU_RESP_ERR_INVALID_PARAMETER
++        );
++
++        // A scanout larger than its resource.
++        let create = virtio_gpu_resource_create_2d {
++            resource_id: 3,
++            format: VIRTIO_GPU_FORMAT_B8G8R8X8_UNORM,
++            width: 64,
++            height: 64,
++        };
++        assert_eq!(
++            send(VIRTIO_GPU_CMD_RESOURCE_CREATE_2D, create.as_slice()),
++            VIRTIO_GPU_RESP_OK_NODATA
++        );
++        let scanout = virtio_gpu_set_scanout {
++            r: virtio_gpu_rect {
++                x: 0,
++                y: 0,
++                width: 0x4000_0000,
++                height: 64,
++            },
++            scanout_id: 0,
++            resource_id: 3,
++        };
++        assert_eq!(
++            send(VIRTIO_GPU_CMD_SET_SCANOUT, scanout.as_slice()),
++            VIRTIO_GPU_RESP_ERR_INVALID_PARAMETER
++        );
++
++        // A command buffer larger than what the guest sent.
++        let submit = virtio_gpu_cmd_submit {
++            size: u32::MAX,
++            ..Default::default()
++        };
++        let mut body = submit.as_slice().to_vec();
++        body.extend_from_slice(&[0; 8]);
++        assert_eq!(
++            send(VIRTIO_GPU_CMD_SUBMIT_3D, &body),
++            VIRTIO_GPU_RESP_ERR_INVALID_PARAMETER
++        );
++
++        // The worker still answers.
++        assert_eq!(
++            send(VIRTIO_GPU_CMD_GET_DISPLAY_INFO, &[]),
++            VIRTIO_GPU_RESP_OK_DISPLAY_INFO
++        );
++    }
++
++    #[test]
++    fn chain_outside_guest_memory_is_returned() {
++        let mem = guest_mem();
++        let q = GuestQueue::new(GuestAddress(0), &mem, 16);
++        let (mut worker, mut gpu) = worker_and_gpu(&mem, &q);
++        push_chain(&q, 0x1_0000_0000, 64);
++        let queue = worker.control_queue.clone();
++        assert!(worker.process_queue(&mut gpu, &queue));
++        assert_eq!(q.used.idx.get(), 1);
++        assert_eq!(q.used.ring[0].get().len, 0);
++    }
++
++    #[test]
++    fn cursor_queue_is_drained() {
++        let mem = guest_mem();
++        let q = GuestQueue::new(GuestAddress(0), &mem, 16);
++        let mut cursor = CursorWorker::new(device_queue(&q), mem.clone(), interrupt());
++        for _ in 0..40 {
++            q.dtable[0].set(CMD, size_of::<virtio_gpu_update_cursor>() as u32, 0, 0);
++            let idx = q.avail.idx.get();
++            q.avail.ring[usize::from(idx) % 16].set(0);
++            q.avail.idx.set(idx + 1);
++            assert!(cursor.process_queue());
++        }
++        assert_eq!(q.used.idx.get(), 40);
++        assert!(!cursor.process_queue());
++    }
++}
+diff --git a/src/devices/src/virtio/input/worker.rs b/src/devices/src/virtio/input/worker.rs
+index b95d131..fff2994 100644
+--- a/src/devices/src/virtio/input/worker.rs
++++ b/src/devices/src/virtio/input/worker.rs
+@@ -135,12 +135,12 @@ impl InputWorker {
+                         needs_interrupt |= self.process_event_queue(&mut events_instance);
+                     }
+                     EVENTQ => {
+-                        self.event_q.event.read().unwrap();
++                        let _ = self.event_q.event.read();
+                         trace!("EVENTQ");
+                         needs_interrupt |= self.process_event_queue(&mut events_instance);
+                     }
+                     STATUSQ => {
+-                        self.status_q.event.read().unwrap();
++                        let _ = self.status_q.event.read();
+                         needs_interrupt |= self.process_status_queue();
+                     }
+                     QUIT => {
+@@ -178,9 +178,10 @@ impl InputWorker {
+                         value: event.value as i32,
+                     };
+                     debug!("Writing: {virtio_event:?}");
+-                    writer
+-                        .write_obj(virtio_event)
+-                        .expect("Failed to write input event to virtqueue");
++                    if let Err(e) = writer.write_obj(virtio_event) {
++                        error!("Failed to write input event to virtqueue: {e:?}");
++                        break;
++                    }
+                 }
+                 // No more events available
+                 Ok(None) => {
+@@ -215,10 +216,13 @@ impl InputWorker {
+                 .unwrap();
+ 
+             if bytes_written != 0 {
+-                self.event_q
+-                    .queue
+-                    .add_used(&mem, desc_chain.index, bytes_written as u32)
+-                    .expect("TODO");
++                if let Err(e) =
++                    self.event_q
++                        .queue
++                        .add_used(&mem, desc_chain.index, bytes_written as u32)
++                {
++                    error!("Input: failed to add used elements to the event queue: {e:?}");
++                }
+                 needs_interrupt = true;
+             }
+ 
+@@ -262,10 +266,13 @@ impl InputWorker {
+             };
+             match self.read_status_virtqueue(&mut reader) {
+                 Ok(bytes_read) => {
+-                    self.status_q
+-                        .queue
+-                        .add_used(&mem, desc_chain.index, bytes_read as u32)
+-                        .unwrap();
++                    if let Err(e) =
++                        self.status_q
++                            .queue
++                            .add_used(&mem, desc_chain.index, bytes_read as u32)
++                    {
++                        error!("Input: failed to add used elements to the status queue: {e:?}");
++                    }
+                 }
+                 Err(e) => {
+                     error!("Input: failed to read events from virtqueue: {:?}", e);
