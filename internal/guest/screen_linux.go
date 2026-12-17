@@ -103,10 +103,24 @@ func screenActive(unit string) bool {
 // screenXSocket is the X server's socket; tests change it.
 var screenXSocket = "/tmp/.X11-unix/X" + strconv.Itoa(DesktopDisplay)
 
-// screenUp says whether the X server takes connections.
+// screenReady is the session's ready file (screenReadyName) in the user's
+// runtime dir; tests change it.
+var screenReady = func() string {
+	dir := os.Getenv("XDG_RUNTIME_DIR")
+	if dir == "" {
+		dir = "/run/user/" + strconv.Itoa(os.Getuid())
+	}
+	return filepath.Join(dir, screenReadyName)
+}
+
+// screenUp says whether the X server takes the user's programs.
 func screenUp() bool {
 	fi, err := os.Stat(screenXSocket)
-	return err == nil && fi.Mode().Type() == os.ModeSocket
+	if err != nil || fi.Mode().Type() != os.ModeSocket {
+		return false
+	}
+	_, err = os.Stat(screenReady())
+	return err == nil
 }
 
 func screenStatusText(running bool) string {

@@ -16,6 +16,10 @@ const ScreenUnitFile = "/etc/systemd/system/vmchamp-desktop-screen@.service"
 // ScreenUnit is the unit of user's desktop on the machine's screen.
 func ScreenUnit(user string) string { return "vmchamp-desktop-screen@" + user + ".service" }
 
+// screenReadyName is the file in the user's runtime dir the session makes
+// once Xorg takes the user's programs.
+const screenReadyName = "vmchamp-desktop.ready"
+
 // screenStartWait is how long start waits for Xorg, in seconds.
 const screenStartWait = 30
 
@@ -29,6 +33,8 @@ const screenStartWait = 30
 var screenSession = `set -u
 dir=$1
 auth=$dir/` + DesktopAuthName + `
+ready=$dir/` + screenReadyName + `
+rm -f "$ready"
 rm -f "$auth"
 (umask 077 && : > "$auth") || exit 1
 xauth -q -f "$auth" add :` + strconv.Itoa(DesktopDisplay) + ` MIT-MAGIC-COOKIE-1 "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" || exit 1
@@ -36,11 +42,16 @@ export XAUTHORITY="$auth"
 Xorg :` + strconv.Itoa(DesktopDisplay) + ` vt7 -keeptty -novtswitch -nolisten tcp -auth "$auth" -s 0 -dpms \
   -logfile "$dir/vmchamp-desktop-xorg.log" &
 x=$!
-i=0
-while [ ! -S /tmp/.X11-unix/X` + strconv.Itoa(DesktopDisplay) + ` ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
 export DISPLAY=:` + strconv.Itoa(DesktopDisplay) + `
+# Until Xorg takes clients (its first start loads its modules).
+i=0
+until xset q >/dev/null 2>&1; do
+  kill -0 $x 2>/dev/null && [ $i -lt 300 ] || exit 1
+  sleep 0.1; i=$((i+1))
+done
 xhost "+si:localuser:$(id -un)" >/dev/null
 printf "%s\n" "` + desktopResources + `" | xrdb -nocpp -merge
+: > "$ready"
 export ICEWM_PRIVCFG="$dir/icewm"
 (while kill -0 $x 2>/dev/null; do icewm-session; sleep 1; done) &
 (cd /work 2>/dev/null || cd; exec xterm -geometry 70x28+30+30) &

@@ -2,10 +2,12 @@
 /*
  * vmchamp-gpuview: shows the screen of a vmchamp machine, with keyboard,
  * mouse and paste. The source of the frames is QEMU's D-Bus display for
- * vm machines (src_dbus.c) or a VNC server (src_vnc.c: a machine's Xvnc
- * through vmchamp's forward), vmchamp runs it as
+ * vm machines (src_dbus.c, Linux), the display socket of vmchamp-krun for
+ * vm machines on macOS (src_krun.c) or a VNC server (src_vnc.c: a
+ * machine's Xvnc through vmchamp's forward), vmchamp runs it as
  *
  *   vmchamp-gpuview --fd N --title TEXT [--paste ARG]...
+ *   vmchamp-gpuview --krun SOCKET --title TEXT [--paste ARG]...
  *   vmchamp-gpuview --vnc SOCKET --title TEXT
  *
  * --no-clipboard (setting clipboard no): nothing from the host's
@@ -30,6 +32,14 @@
  * time (dlopen), GLib (for GDBus) is linked in. Built in
  * tools/release/Dockerfile (stage gpuview), shipped in the viewer bundle;
  * docs/dev/viewer-static.md.
+ *
+ * On macOS: desktop OpenGL 2.1 instead of GLES (the same shaders), no
+ * EGL and no dmabufs (src_krun.c sends shared memory), SDL3 linked in
+ * whole (tools/vmassets-darwin/build.sh). Key codes come from SDL's
+ * scancodes (scancode.h), Cmd+V is a paste key too. The window size goes
+ * to the guest in points, not pixels: on a Retina screen the guest's
+ * desktop would be tiny at 2 pixels a point, so the guest gets a mode of
+ * the window's logical size, drawn scaled up.
  *
  * Exit: 0 when the window is closed (the machine keeps running) or when
  * the source ends (the machine stopped; one line on stderr), 2 for bad
@@ -56,10 +66,14 @@
 #include <SDL3/SDL.h>
 
 #include "view.h"
+#ifdef __APPLE__
+#include "scancode.h"
+#endif
 
 #define PROG "vmchamp-gpuview"
 #define USAGE \
 	"  " PROG " --fd N --title TEXT [--paste ARG]... [--no-clipboard]\n" \
+	"  " PROG " --krun SOCKET --title TEXT [--paste ARG]... [--no-clipboard]\n" \
 	"  " PROG " --vnc SOCKET --title TEXT [--no-clipboard]\n"
 
 #define DRM_MOD_INVALID 0x00ffffffffffffffULL
@@ -71,7 +85,14 @@
 #define CLAMP_(v, lo, hi) ((v) < (lo) ? (lo) : (v) > (hi) ? (hi) : (v))
 
 SourceArgs source_args = { .fd = -1 };
+/* src_krun.c is optional on Linux (only macOS has vmchamp-krun's display) */
+extern const SourceOps src_krun __attribute__((weak));
+
+#ifdef __linux__
 static const SourceOps *src = &src_dbus;
+#else
+static const SourceOps *src = NULL;
+#endif
 
 /* ---- the command queue: sources -> core ---- */
 
@@ -350,6 +371,12 @@ static void stats_tick(void)
 #define GL_EXTENSIONS 0x1F03
 #define GL_MAX_TEXTURE_SIZE 0x0D33
 
+#ifdef __APPLE__
+#define GL_NAME "OpenGL 2.1"
+#else
+#define GL_NAME "OpenGL ES 2"
+#endif
+
 static struct {
 	void (*GenTextures)(int, unsigned *);
 	void (*DeleteTextures)(int, const unsigned *);
@@ -401,7 +428,9 @@ static const char vs_src[] = "attribute vec2 p;\n"
 			     "attribute vec2 t;\n"
 			     "varying vec2 v;\n"
 			     "void main() { gl_Position = vec4(p, 0.0, 1.0); v = t; }\n";
-static const char fs_src[] = "precision mediump float;\n"
+static const char fs_src[] = "#ifdef GL_ES\n"
+			     "precision mediump float;\n"
+			     "#endif\n"
 			     "uniform sampler2D s;\n"
 			     "uniform mat4 m;\n"
 			     "uniform float a;\n"
@@ -435,7 +464,7 @@ static bool gl_init(void)
 		    L(VertexAttribPointer) && L(EnableVertexAttribArray) && L(DrawArrays) && L(GenFramebuffers) &&
 		    L(DeleteFramebuffers) && L(BindFramebuffer) && L(FramebufferTexture2D) &&
 		    L(CheckFramebufferStatus) && L(ReadPixels) && L(GetIntegerv) && L(GetError) && L(Flush))) {
-		fprintf(stderr, "error: OpenGL ES 2 is incomplete\n");
+		fprintf(stderr, "error: " GL_NAME " is incomplete\n");
 		return false;
 	}
 	(void)L(EGLImageTargetTexture2DOES);
@@ -691,6 +720,10 @@ static bool egl_init(void)
 	if (E.tried)
 		return E.ok;
 	E.tried = true;
+#ifndef __linux__
+	egl_warn("no dmabuf import here");
+	return false;
+#else
 	E.dpy = SDL_EGL_GetCurrentDisplay();
 	if (!E.dpy) {
 		egl_warn("no EGL (GLX)");
@@ -710,6 +743,7 @@ static bool egl_init(void)
 	}
 	E.ok = true;
 	return true;
+#endif
 }
 
 static bool dmabuf_import(Dmabuf *d)
@@ -925,7 +959,9 @@ static void scanout_map(Cmd *c)
 	surf_clear(&heap);
 	if (fstat(fd, &st) < 0)
 		return;
-	for (int i = 0; i < MAPS_N; i++) {
+	/* macOS's shared memory has no inode: never found again */
+	bool keyed = st.st_ino != 0;
+	for (int i = 0; keyed && i < MAPS_N; i++) {
 		Surf *m = &maps[i];
 		if (m->base && m->dev == st.st_dev && m->ino == st.st_ino && m->off == c->off && m->w == c->w &&
 			m->h == c->h && m->stride == (int)c->stride && m->fmt == c->fmt) {
@@ -1420,6 +1456,11 @@ static void send_ui_info(void)
 	int pw = 0, ph = 0, lw = 0, lh = 0;
 	SDL_GetWindowSizeInPixels(V.win, &pw, &ph);
 	SDL_GetWindowSize(V.win, &lw, &lh);
+#ifdef __APPLE__
+	/* points: a guest mode of the logical size (see the top) */
+	pw = lw;
+	ph = lh;
+#endif
 	if (pw <= 0 || ph <= 0 || (pw == V.ui_w && ph == V.ui_h))
 		return;
 	/* A window opened at the guest size asks for nothing (it would make
@@ -1444,7 +1485,11 @@ static void show_window(void)
 	V.shown = true;
 	timer_off(T_SHOW);
 	if (V.w > 0 && V.h > 0) {
+#ifdef __APPLE__
+		float d = 1; /* a guest pixel is a point (see the top) */
+#else
 		float d = SDL_GetWindowPixelDensity(V.win);
+#endif
 		if (d <= 0)
 			d = 1;
 		SDL_SetWindowSize(V.win, (int)(V.w / d + 0.5f), (int)(V.h / d + 0.5f));
@@ -1494,9 +1539,13 @@ static void release_all(void)
 }
 
 /* The Linux key code of a key event: SDL's raw code is the evdev code on
- * Wayland and the X11 key code (evdev + 8) on X11. */
+ * Wayland and the X11 key code (evdev + 8) on X11. On macOS it is a Mac
+ * key code: the scancode (a USB usage) is mapped instead. */
 static unsigned evdev_of(const SDL_KeyboardEvent *k)
 {
+#ifdef __APPLE__
+	return (unsigned)k->scancode < SDL_arraysize(evdev_from_scancode) ? evdev_from_scancode[k->scancode] : 0;
+#endif
 	if (V.wayland)
 		return k->raw;
 	return k->raw >= 8 ? k->raw - 8u : 0;
@@ -1589,7 +1638,8 @@ static void set_abs(bool abs)
 
 /* ---- paste: the host's clipboard into the guest ----
  *
- * Only on a paste key (Ctrl+V, Ctrl+Shift+V, Shift+Insert) in this
+ * Only on a paste key (Ctrl+V, Ctrl+Shift+V, Shift+Insert; Cmd+V on
+ * macOS) in this
  * window, which has the keyboard then: the host's clipboard text goes to
  * the guest's clipboard first (the --paste command, vmchamp's: over ssh
  * into Plasma's Klipper; no --paste with clipboard=no; or the source's
@@ -1642,6 +1692,10 @@ static bool is_paste_key(const SDL_KeyboardEvent *k)
 	bool ctrl = (m & SDL_KMOD_CTRL) && !(m & ~(SDL_KMOD_CTRL | SDL_KMOD_SHIFT));
 	if (k->key == SDLK_V && ctrl)
 		return true;
+#ifdef __APPLE__
+	if (k->key == SDLK_V && m == SDL_KMOD_GUI) /* Cmd+V */
+		return true;
+#endif
 	bool shift = (m & SDL_KMOD_SHIFT) && !(m & ~SDL_KMOD_SHIFT);
 	return (k->key == SDLK_INSERT || (k->key == SDLK_KP_0 && !(k->mod & SDL_KMOD_NUM))) && shift;
 }
@@ -1935,7 +1989,7 @@ static int usage_error(const char *fmt, const char *arg)
 
 int main(int argc, char **argv)
 {
-	const char *fdarg = NULL, *vnc = NULL;
+	const char *fdarg = NULL, *vnc = NULL, *krun = NULL;
 	V.title = "vmchamp";
 	static const char *paste[64];
 	int npaste = 0;
@@ -1945,9 +1999,9 @@ int main(int argc, char **argv)
 			V.no_clip = true;
 			continue;
 		}
-		const char *opts[] = { "--fd", "--title", "--dump-frame", "--paste", "--vnc" };
+		const char *opts[] = { "--fd", "--title", "--dump-frame", "--paste", "--vnc", "--krun" };
 		int which = -1;
-		for (int o = 0; o < 5; o++) {
+		for (int o = 0; o < (int)SDL_arraysize(opts); o++) {
 			size_t l = strlen(opts[o]);
 			if (!strncmp(a, opts[o], l) && (a[l] == 0 || a[l] == '=')) {
 				which = o;
@@ -1955,9 +2009,10 @@ int main(int argc, char **argv)
 			}
 		}
 		if (!strcmp(a, "--help") || !strcmp(a, "-h")) {
-			printf("Shows the screen of a vmchamp machine: QEMU's D-Bus display or a VNC desktop.\n"
-			       "vmchamp starts it (start --desktop); fd N is a socket QEMU took with add_client,\n"
-			       "SOCKET a VNC server's Unix socket (security type None).\n\n"
+			printf("Shows the screen of a vmchamp machine: QEMU's D-Bus display, vmchamp-krun's\n"
+			       "display (macOS) or a VNC desktop. vmchamp starts it (start --desktop); fd N is\n"
+			       "a socket QEMU took with add_client, --krun SOCKET vmchamp-krun's display socket,\n"
+			       "--vnc SOCKET a VNC server's Unix socket (security type None).\n\n"
 			       "usage:\n" USAGE);
 			return 0;
 		}
@@ -1976,6 +2031,8 @@ int main(int argc, char **argv)
 			V.dump = v;
 		else if (which == 4)
 			vnc = v;
+		else if (which == 5)
+			krun = v;
 		else if (npaste < (int)SDL_arraysize(paste) - 1)
 			paste[npaste++] = v;
 		else
@@ -1983,15 +2040,28 @@ int main(int argc, char **argv)
 	}
 	if (npaste)
 		paste_argv = paste;
-	if (vnc && (fdarg || npaste))
-		return usage_error("%s goes without --fd and --paste", "--vnc");
-	if (vnc) {
+	if (vnc && (fdarg || npaste || krun))
+		return usage_error("%s goes without --fd, --krun and --paste", "--vnc");
+	if (krun && fdarg)
+		return usage_error("%s goes without --fd", "--krun");
+	if (krun) {
+		if (!&src_krun)
+			return usage_error("%s: this viewer is built without it", "--krun");
+		src = &src_krun;
+		source_args.host = krun;
+		struct stat st;
+		if (stat(krun, &st) < 0 || !S_ISSOCK(st.st_mode))
+			return usage_error("--krun %s is not a socket", krun);
+	} else if (vnc) {
 		src = &src_vnc;
 		source_args.host = vnc;
 		struct stat st;
 		if (stat(vnc, &st) < 0 || !S_ISSOCK(st.st_mode))
 			return usage_error("--vnc %s is not a socket", vnc);
 	} else {
+#ifndef __linux__
+		return usage_error("%s is missing (QEMU's display is Linux only)", "--krun");
+#endif
 		if (!fdarg)
 			return usage_error("%s is missing", "--fd");
 		char *end;
@@ -2018,7 +2088,9 @@ int main(int argc, char **argv)
 	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 	SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
 	SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+#ifdef __linux__
 	SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL, "1");
+#endif
 	SDL_SetHint(SDL_HINT_APP_ID, "vmchamp-gpuview");
 	SDL_SetAppMetadata("vmchamp", NULL, "vmchamp-gpuview");
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
@@ -2032,9 +2104,16 @@ int main(int argc, char **argv)
 	ev_quit = ev_wake + 2;
 	q_lock = SDL_CreateMutex();
 
+#ifdef __APPLE__
+	/* the legacy context: GLSL 1.10 takes the GLES 2 shaders */
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#else
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
 	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
 	SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
@@ -2046,7 +2125,7 @@ int main(int argc, char **argv)
 	}
 	V.gl = SDL_GL_CreateContext(V.win);
 	if (!V.gl) {
-		fprintf(stderr, "error: no OpenGL ES 2 · %s\n", SDL_GetError());
+		fprintf(stderr, "error: no " GL_NAME " · %s\n", SDL_GetError());
 		return 1;
 	}
 	if (!gl_init())

@@ -18,8 +18,12 @@ func fakeScreen(t *testing.T, active string) *[]string {
 	dir := t.TempDir()
 	unit := filepath.Join(dir, "unit")
 	os.WriteFile(unit, nil, 0o644)
-	oldUnit, oldCards, oldX, oldCtl := screenUnitFile, screenCards, screenXSocket, screenSystemctl
-	t.Cleanup(func() { screenUnitFile, screenCards, screenXSocket, screenSystemctl = oldUnit, oldCards, oldX, oldCtl })
+	oldUnit, oldCards, oldX, oldCtl, oldReady := screenUnitFile, screenCards, screenXSocket, screenSystemctl, screenReady
+	t.Cleanup(func() {
+		screenUnitFile, screenCards, screenXSocket, screenSystemctl, screenReady = oldUnit, oldCards, oldX, oldCtl, oldReady
+	})
+	ready := filepath.Join(dir, "ready")
+	screenReady = func() string { return ready }
 	screenUnitFile = unit
 	screenCards = func() []string { return []string{"/dev/dri/card0"} }
 	screenXSocket = filepath.Join(dir, "X20")
@@ -35,6 +39,7 @@ func fakeScreen(t *testing.T, active string) *[]string {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { l.Close() })
+			os.WriteFile(ready, nil, 0o600)
 			active = "active"
 		case "stop":
 			active = "inactive"

@@ -2,7 +2,8 @@
 /*
  * vmchamp-gpuview: the interface between the viewer core (gpuview.c: the
  * window, drawing, keyboard, mouse, clipboard; SDL3 only) and a source of
- * frames (src_dbus.c: QEMU's D-Bus display; src_vnc.c: a VNC server).
+ * frames (src_dbus.c: QEMU's D-Bus display; src_krun.c: vmchamp-krun's
+ * display on macOS; src_vnc.c: a VNC server).
  *
  * A source runs on its own thread. It hands what it gets to the core as
  * commands (view_cmd, view_post), which the core works through on its
@@ -93,10 +94,10 @@ typedef struct {
 /* Options of the command line a source reads. */
 typedef struct {
 	int fd;           /* --fd */
-	const char *host; /* --vnc HOST:PORT or a socket path */
+	const char *host; /* --vnc HOST:PORT or a socket path, --krun's socket */
 } SourceArgs;
 
-extern const SourceOps src_dbus, src_vnc;
+extern const SourceOps src_dbus, src_krun, src_vnc;
 extern SourceArgs source_args;
 
 /* Linux evdev key code -> QEMU key number (XT scancode), keymap.h */
