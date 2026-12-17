@@ -1,5 +1,7 @@
 libkrun 1.19.8 commit:c4d283c233bc0ae1993c289ec2a1b4da2242f1f8
 vmchamp-krun source sha256:8853a70035e2c81cd99c9c956801896efe41b3372ca81f5c796c1fe25531ccab
+libusb 1.0.30 sha256:fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf
+vmchamp-usbd source sha256:aa1201c14267444b50018194079023611c130487bc8874d7a1b6e5b6bd6f8e2a
 rustc 1.100.1 (20ddd0171 2026-11-25)
 go version go1.27.5 darwin/arm64
 Apple clang version 21.0.0 (clang-2100.5.3.3)
