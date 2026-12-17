@@ -21,6 +21,18 @@ type slotPool struct {
 	lastFree time.Time // the last one given back
 }
 
+// minMachines is the fewest machines at once a run can do with: a
+// distro's main machine runs beside its isolated story's two.
+const minMachines = 3
+
+// mainsCap is how many main machines (a distro's or an engine's first one,
+// kept while the other stories run beside it) may hold slots at once out
+// of machines: two slots stay for the stories beside them, whose isolated
+// story takes two at once (newMachinePair). Without it, mains alone could
+// fill the pool, each story waiting for a second slot (nightly 2026-12-17
+// with 5 machines: 3 vm distros, docker and podman held all five).
+func mainsCap(machines int) int { return max(1, machines-2) }
+
 func newSlotPool(n int) *slotPool {
 	return &slotPool{ch: make(chan struct{}, n)}
 }

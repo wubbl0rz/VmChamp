@@ -65,6 +65,7 @@ type machine struct {
 	env    []string
 	slotMu sync.Mutex
 	slot   bool
+	main   bool // holds a slot of live.mains too (role main)
 
 	mu        sync.Mutex
 	outputs   []string // of each vmchamp command, for the diagnosis
@@ -120,10 +121,18 @@ func newMachine(t *testing.T, o machineOpts) *machine {
 		t.Fatal(err)
 	}
 	// A distro's time without any machine done means a stuck run.
+	if o.role == "main" {
+		if err := live.mains.take(cfg.distroTO); err != nil {
+			t.Fatalf("no slot for a main machine: %v (%s=%d)", err, envMachines, cfg.machines)
+		}
+	}
 	if err := live.slots.take(cfg.distroTO); err != nil {
+		if o.role == "main" {
+			live.mains.release()
+		}
 		t.Fatalf("no slot for a machine: %v (%s=%d)", err, envMachines, cfg.machines)
 	}
-	m.slot = true
+	m.slot, m.main = true, o.role == "main"
 	t.Cleanup(func() { m.finish(t) })
 	return m
 }
@@ -528,6 +537,20 @@ func (m *machine) releaseSlot() {
 		live.slots.release()
 		m.slot = false
 	}
+	if m.main {
+		live.mains.release()
+		m.main = false
+	}
+}
+
+// newMachinePair is newMachine of a and b for a story that runs both at
+// once: one story at a time takes its two slots, so that two stories never
+// each hold one and wait for the other's.
+func newMachinePair(t *testing.T, a, b machineOpts) (*machine, *machine) {
+	t.Helper()
+	live.pairMu.Lock()
+	defer live.pairMu.Unlock()
+	return newMachine(t, a), newMachine(t, b)
 }
 
 // markers are paths in the argv of the machine's processes on the host.

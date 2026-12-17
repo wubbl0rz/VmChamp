@@ -35,6 +35,22 @@ func TestSlotWaitWhileProgress(t *testing.T) {
 	}
 }
 
+// Main machines leave two slots for the stories beside them, down to the
+// smallest run.
+func TestMainsCap(t *testing.T) {
+	for _, c := range []struct{ machines, want int }{{3, 1}, {4, 2}, {5, 3}, {8, 6}} {
+		if got := mainsCap(c.machines); got != c.want {
+			t.Errorf("mainsCap(%d) = %d, want %d", c.machines, got, c.want)
+		}
+		if c.machines-mainsCap(c.machines) < 2 {
+			t.Errorf("%d machines: fewer than 2 slots beside the mains", c.machines)
+		}
+	}
+	if mainsCap(minMachines) < 1 {
+		t.Errorf("no main machine with %d machines", minMachines)
+	}
+}
+
 // Without any machine done for the stall, the wait fails.
 func TestSlotWaitStalled(t *testing.T) {
 	const stall = 150 * time.Millisecond

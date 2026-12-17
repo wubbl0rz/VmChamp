@@ -290,8 +290,8 @@ func noSysAdmin(t testing.TB, m *machine) {
 // root makes in the closed one gets nothing out. The filtered one switches
 // modes live; the closed one cycles through all modes in place.
 func containerIsolatedStory(t *testing.T, b string, d *plan.Distro, deadline time.Time) {
-	f := newMachine(t, machineOpts{backend: b, distro: d, role: "filt", network: "filtered"})
-	c := newMachine(t, machineOpts{backend: b, distro: d, role: "closed", network: "closed"})
+	f, c := newMachinePair(t, machineOpts{backend: b, distro: d, role: "filt", network: "filtered"},
+		machineOpts{backend: b, distro: d, role: "closed", network: "closed"})
 	installProbe(t, f)
 	installProbe(t, c)
 	st := &stepper{t: t, deadline: deadline}

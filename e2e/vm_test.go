@@ -468,8 +468,8 @@ func netdAllChecks(t *testing.T, m *machine) {
 // in-place network switches, killed vsockd, vsock probes, reboots. Without
 // host, the guest's part; clock-after-pause also on alma8 (oldest kernel).
 func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time, host bool) {
-	f := newMachine(t, machineOpts{backend: "vm", distro: d, role: "filt", network: "filtered"})
-	c := newMachine(t, machineOpts{backend: "vm", distro: d, role: "closed", network: "closed"})
+	f, c := newMachinePair(t, machineOpts{backend: "vm", distro: d, role: "filt", network: "filtered"},
+		machineOpts{backend: "vm", distro: d, role: "closed", network: "closed"})
 	installProbe(t, f)
 	installProbe(t, c)
 	st := &stepper{t: t, deadline: deadline}

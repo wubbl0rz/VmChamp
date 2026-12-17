@@ -93,6 +93,9 @@ type suite struct {
 	bus     string // the address of the fake session bus (startFakeBus)
 
 	slots *slotPool // machines that may run at once
+	mains *slotPool // main machines that may hold slots at once (mainsCap)
+	// pairMu: one story at a time takes its two machines (newMachinePair).
+	pairMu sync.Mutex
 
 	mu       sync.Mutex
 	machines map[string]*machine // by name, all made (removed or not)
@@ -283,6 +286,9 @@ func loadConfig() (config, error) {
 	if c.machines, err = intEnv(envMachines, defaultMachines(c.memMiB, c.dir)); err != nil {
 		return c, err
 	}
+	if c.machines < minMachines {
+		return c, fmt.Errorf("%s=%d: want %d at least (a main machine runs beside the isolated story's two)", envMachines, c.machines, minMachines)
+	}
 	to := map[bool]time.Duration{false: 40 * time.Minute, true: 75 * time.Minute}[c.full]
 	if v := os.Getenv(envMaxDistro); v != "" {
 		if to, err = time.ParseDuration(v); err != nil {
@@ -334,8 +340,8 @@ func defaultMachines(memMiB int, dir string) int {
 		}
 		n = min(n, free-2)
 	}
-	// Two at least: the isolated story runs a filtered and a closed one at once.
-	return max(2, min(6, n))
+	// A main machine beside the isolated story's filtered and closed one.
+	return max(minMachines, min(6, n))
 }
 
 func memAvailableMiB() int {
@@ -361,6 +367,7 @@ func newSuite() (*suite, error) {
 	rand.Read(b)
 	s := &suite{id: hex.EncodeToString(b), machines: map[string]*machine{}, engines: map[string]bool{}, baseUsers: map[string]int{}}
 	s.slots = newSlotPool(cfg.machines)
+	s.mains = newSlotPool(mainsCap(cfg.machines))
 	var err error
 	if s.root, err = os.MkdirTemp(cfg.dir, "vmchamp-live-"+s.id+"-"); err != nil {
 		return nil, err
