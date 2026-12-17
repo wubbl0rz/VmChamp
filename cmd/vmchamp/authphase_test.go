@@ -15,6 +15,7 @@ import (
 // token handed on, the daily update, the stop.
 func TestClaudeStartRenewPhases(t *testing.T) {
 	loginPath, _ := authTest(t)
+	isolatedProject(t) // the update opens the login machine's rules
 	lm := loginMachine(t, fakeClaudeRun(loginPath))
 	ends := farEnds()
 	fakeLogin(t, loginPath, fakeClaudeToken(1, -time.Minute), ends)
@@ -42,6 +43,7 @@ func TestClaudeStartRenewPhases(t *testing.T) {
 // same. Waiting for another user of the login machine is a step too.
 func TestClaudeStartRenewGivesUp(t *testing.T) {
 	loginPath, _ := authTest(t)
+	isolatedProject(t)
 	lm := loginMachine(t, fakeClaudeRun(loginPath))
 	fakeLogin(t, loginPath, fakeClaudeToken(1, -time.Minute), farEnds())
 	oldWait, oldRefresh := claudeStartWait, claudeRefresh
@@ -108,6 +110,7 @@ func TestCodexStartRenewPhases(t *testing.T) {
 // on the host, not after the rest of the other's use (update, stop).
 func TestClaudeStartTakesRenewalMeanwhile(t *testing.T) {
 	loginPath, _ := authTest(t)
+	isolatedProject(t)
 	lm := loginMachine(t, fakeClaudeRun(loginPath))
 	ends := farEnds()
 	fakeLogin(t, loginPath, fakeClaudeToken(1, -time.Minute), ends)
