@@ -90,7 +90,8 @@ if [ ! -f "$usbtar" ] || [ "$(sum <"$usbtar")" != "$LIBUSB_SHA256" ]; then
 fi
 tar -xjf "$usbtar" -C "$tmp"
 (cd "$tmp/libusb-$LIBUSB_VERSION" &&
-	CC="xcrun clang" CFLAGS="-O2 -mmacosx-version-min=$MACOS_MIN -ffile-prefix-map=$tmp=/build" \
+	# pipe2 is in the SDK, but only macOS 27 has it.
+	ac_cv_func_pipe2=no CC="xcrun clang" CFLAGS="-O2 -mmacosx-version-min=$MACOS_MIN -ffile-prefix-map=$tmp=/build" \
 		./configure -q --prefix="$tmp/libusb" --disable-shared --enable-static >/dev/null &&
 	make -s -j4 >/dev/null && make -s install >/dev/null)
 

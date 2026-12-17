@@ -3,7 +3,7 @@
 package libusb
 
 /*
-#cgo LDFLAGS: -lusb-1.0 -framework IOKit -framework CoreFoundation -framework Security -lobjc
+#cgo LDFLAGS: -lusb-1.0 -framework IOKit -framework CoreFoundation -framework Security
 #include "libusb_darwin.h"
 */
 import "C"
