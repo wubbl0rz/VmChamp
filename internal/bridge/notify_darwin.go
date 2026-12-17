@@ -13,12 +13,15 @@ import (
 // Desktop shows notices to the user of the host (Config.Notice) in the
 // Notification Center of macOS, through osascript (noticeScript). Such a
 // notice has no buttons and cannot be taken back: a question names the
-// command that answers it in its text (sshagent.QuestionText), and there
-// is no Popup.
+// command that answers it in its text (sshagent.QuestionText). Popup is
+// a dialog of osascript (popup_darwin.go).
 type Desktop struct {
-	mu sync.Mutex // one osascript at a time
+	mu sync.Mutex // one osascript notice at a time
 	// osascript is the program to run; tests change it.
 	osascript string
+
+	popMu   sync.Mutex
+	popOpen bool // a Popup's dialog is open
 }
 
 // NewDesktop is the Desktop of the user vmchamp runs as.
@@ -45,12 +48,6 @@ func (d *Desktop) Notice(title, body string) (way, why string) {
 func (d *Desktop) Question(title, body string) (end func(), way, why string) {
 	way, why = d.Notice(title, body)
 	return func() {}, way, why
-}
-
-// Popup shows nothing: notices on macOS have no buttons. NoticeNone, so
-// the request goes to Notice as on a Linux host without a display.
-func (d *Desktop) Popup(machine, label, body string, done func(result string)) (way, why string) {
-	return NoticeNone, "no popup on macOS (its notices have no buttons)"
 }
 
 // run runs script with args as argv within noticeWait: nil once

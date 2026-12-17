@@ -20,6 +20,12 @@ section after the version it tags).
   through vmchamp's USB helper (a launchd daemon setup installs with
   sudo). More: guide/macos.md#usb-devices.
 
+- macOS: theme `auto` asks the terminal, as on Linux; without an answer
+  it follows the Mac's dark mode.
+
+- macOS: `vmchamp-notify --popup` shows a dialog with an OK button, not a
+  notice.
+
 - `VMCHAMP_KRUN` names another `vmchamp-krun`, the helper that runs VMs
   on macOS (for development).
 

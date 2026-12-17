@@ -109,7 +109,8 @@ const bgTimeout = 100 * time.Millisecond
 
 // askTerminal asks the terminal whether its background is light, only
 // where colors are wanted (no NO_COLOR, TERM not dumb) and stdin and
-// stdout are the terminal.
+// stdout are the terminal. A terminal without an answer leaves it to
+// the desktop's appearance where there is one (systemLight: macOS).
 func askTerminal() (light, ok bool) {
 	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
 		return false, false
@@ -118,7 +119,10 @@ func askTerminal() (light, ok bool) {
 	if !isTerminal(in) || !isTerminal(out) {
 		return false, false
 	}
-	return bgLight(queryTerminal(in, out, bgTimeout))
+	if l, ok := bgLight(queryTerminal(in, out, bgTimeout)); ok {
+		return l, true
+	}
+	return systemLight()
 }
 
 // bgLight reads the terminal's answer to bgQuery: whether the

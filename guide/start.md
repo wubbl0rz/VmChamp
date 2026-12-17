@@ -202,7 +202,8 @@ Each has `--help` in the machine; `vmchamp-info` lists the first four.
 window with an OK button instead: on the X display of your ssh login to the
 host that you used last, else on that of `vmchamp start`. Over ssh it needs
 trusted X11 forwarding: `ssh -Y`, or `ForwardX11Trusted yes` in
-`~/.ssh/config` (`ssh -X` hides what the window draws with). If no window
+`~/.ssh/config` (`ssh -X` hides what the window draws with). On a Mac it is
+a dialog with an OK button in the session you are logged in to. If no window
 shows, the text goes out as a notice.
 
 ### The shell

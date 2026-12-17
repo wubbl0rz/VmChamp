@@ -63,16 +63,6 @@ func TestDarwinNoticeTimeout(t *testing.T) {
 	}
 }
 
-// No buttons on macOS: NoticeNone, so the server shows a notice instead.
-func TestDarwinPopup(t *testing.T) {
-	d := fakeOsascript(t, "exit 0")
-	called := false
-	way, why := d.Popup("m", "", "b", func(string) { called = true })
-	if way != NoticeNone || why == "" || called {
-		t.Errorf("way %q why %q done called %v", way, why, called)
-	}
-}
-
 // Security: the real osascript gets hostile text as argv and hands it
 // back unchanged: it never became script. (Echoes instead of showing, so
 // no notice per test run.)
