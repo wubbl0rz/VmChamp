@@ -63,7 +63,7 @@ func recordEngine(ctx context.Context, p *project.Project, s *settings.Settings,
 		return nil
 	}
 	if s.EngineHost == "" {
-		ep, ok := chooseEngine(ctx, p)
+		ep, fresh, ok := chooseEngine(ctx, p)
 		if !ok {
 			return nil // no engine answers: start says so
 		}
@@ -71,23 +71,51 @@ func recordEngine(ctx context.Context, p *project.Project, s *settings.Settings,
 		if err := s.Save(path, where); err != nil {
 			return err
 		}
+		if fresh && engine.OnMac() {
+			newEngineNote(os.Stderr, ep, engine.OtherEngines(ctx, ep), engine.SwitchCommand, setupCommand(p))
+		}
 	}
 	useEngine(p, s, os.Stderr)
 	return nil
 }
 
-func chooseEngine(ctx context.Context, p *project.Project) (engine.Endpoint, bool) {
+// chooseEngine is the engine of p's machine, else the one for a new
+// machine (fresh).
+func chooseEngine(ctx context.Context, p *project.Project) (ep engine.Endpoint, fresh, ok bool) {
 	registerSavedEngines()
 	cs, _ := engine.DockerMachines(ctx)
 	if ep, ok := machineEngine(p, cs); ok {
 		ep.Kind = engine.EngineKind(ctx, ep)
-		return ep, true
+		return ep, false, true
 	}
 	cands, _ := engine.EngineCandidates(ctx)
 	if len(cands) == 0 {
-		return engine.Endpoint{}, false
+		return engine.Endpoint{}, false, false
 	}
-	return cands[0].Endpoint, true
+	return cands[0].Endpoint, true, true
+}
+
+// newEngineNote names the engine a new machine goes to, once, when others
+// answer too (a Mac's Colima, OrbStack, Docker Desktop), with how to
+// switch: the docker context decides, which an install may have changed.
+func newEngineNote(w io.Writer, ep engine.Endpoint, others []engine.Candidate, switchCmd func(engine.Endpoint) string, setup string) {
+	if len(others) == 0 {
+		return
+	}
+	what := "the new machine goes to " + cmp.Or(engine.Product(ep.Host), engine.Describe(ep))
+	if ep.Named() {
+		what += ", named by " + ep.Source
+	}
+	var names []string
+	for _, c := range others {
+		names = append(names, cmp.Or(engine.Product(c.Host), engine.Describe(c.Endpoint)))
+	}
+	what += "; " + strings.Join(names, ", ") + " answer"
+	if len(others) == 1 {
+		what += "s"
+	}
+	what += " too"
+	ui.Problem(w, ui.KindNote, what, switchCmd(others[0].Endpoint)+" · for the next new machines; "+setup+" moves this one")
 }
 
 func machineEngine(p *project.Project, ms []engine.Machine) (engine.Endpoint, bool) {

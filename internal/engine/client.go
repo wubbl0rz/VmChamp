@@ -204,10 +204,7 @@ func ResolveEndpoint(getenv func(string) string, exists func(string) bool) (Endp
 		}
 		return Endpoint{Host: h, Source: "$DOCKER_HOST"}, nil
 	}
-	configDir := getenv("DOCKER_CONFIG")
-	if configDir == "" {
-		configDir = expandHome("~/.docker", getenv)
-	}
+	configDir := dockerConfigDir(getenv)
 	name := getenv("DOCKER_CONTEXT")
 	if name == "" {
 		name = currentContext(configDir)

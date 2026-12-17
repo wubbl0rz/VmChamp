@@ -1,6 +1,7 @@
 package check
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -147,14 +148,10 @@ func engineItems(e *Env, b builder) (items []Item, built bool) {
 	if err != nil {
 		return unusableItems(ep, err, e.Backend, b)
 	}
-	brief := engine.EngineVersion(ctx, cli) // "podman 5.4.2"
-	if brief == "" {
-		brief = "engine"
+	items = append(items, Item{Status: OK, Label: "container engine", Brief: engineBrief(engine.EngineVersion(ctx, cli), ep)})
+	if e.Verbose && engine.OnMac() {
+		items = append(items, otherEngineItems(engine.OtherEngines(ctx, ep), engine.SwitchCommand)...)
 	}
-	if p := engine.Product(ep.Host); p != "" {
-		brief += " in " + p
-	}
-	items = append(items, Item{Status: OK, Label: "container engine", Brief: brief})
 	if r, elsewhere := engine.EngineRefusal(cli); e.Backend == "" || engine.CapsOf(e.Backend).HostEngine {
 		// It may still build the vm backend's bases.
 		switch {
@@ -191,6 +188,35 @@ func engineItems(e *Env, b builder) (items []Item, built bool) {
 		items = append(items, imageItems(imgs, ownBases(cli, e.Machines), time.Now())...)
 	}
 	return items, false
+}
+
+// engineBrief is the engine's line: "docker 29.9.3 in Docker Desktop ·
+// docker context desktop-linux", with where vmchamp took it from unless
+// that is a default socket.
+func engineBrief(version string, ep engine.Endpoint) string {
+	brief := version // "podman 5.4.2"
+	if brief == "" {
+		brief = "engine"
+	}
+	if p := engine.Product(ep.Host); p != "" {
+		brief += " in " + p
+	}
+	if ep.Named() || ep.Source == engine.SettingsSource {
+		brief += " · " + ep.Source
+	}
+	return brief
+}
+
+// otherEngineItems are the other engines that answer (engine.OtherEngines),
+// one line each with how to make it the engine of new machines.
+func otherEngineItems(cs []engine.Candidate, switchCmd func(engine.Endpoint) string) []Item {
+	var items []Item
+	for _, c := range cs {
+		label := cmp.Or(engine.Product(c.Host), c.Host)
+		items = append(items, Item{Status: Info, Label: label,
+			Brief: cmp.Or(c.Version, engine.KindOf(c.Endpoint), "an engine") + " answers too · " + switchCmd(c.Endpoint) + " for new machines"})
+	}
+	return items
 }
 
 // unusableItems are the engine when NewClient failed with err on ep,
