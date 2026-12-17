@@ -12,7 +12,7 @@ import (
 // the old one goes once no runtime dir names it.
 func TestEnsureGuestBin(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	exe := filepath.Join(t.TempDir(), "vmchamp")
 	os.WriteFile(exe, []byte("one"), 0o755)
 	old := guestBinExe

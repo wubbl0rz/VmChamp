@@ -125,16 +125,12 @@ func newTestPty(t *testing.T) *testPty {
 	}
 	t.Cleanup(func() { m.Close() })
 	rc, _ := m.SyscallConn()
-	n := 0
-	rc.Control(func(fd uintptr) {
-		if err = unix.IoctlSetPointerInt(int(fd), unix.TIOCSPTLCK, 0); err == nil {
-			n, err = unix.IoctlGetInt(int(fd), unix.TIOCGPTN)
-		}
-	})
+	var path string
+	rc.Control(func(fd uintptr) { path, err = ptsUnlock(int(fd)) })
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &testPty{master: m, path: "/dev/pts/" + strconv.Itoa(n)}
+	return &testPty{master: m, path: path}
 }
 
 func (p *testPty) read(t *testing.T) string {

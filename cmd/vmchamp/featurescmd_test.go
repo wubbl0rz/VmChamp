@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -163,16 +164,28 @@ func TestFeaturesNewEditDelete(t *testing.T) {
 	b, _ := guest.Builtin()
 	dir := filepath.Join(cfg, "vmchamp", "features")
 	ctx := t.Context()
-	if err := newFeature(ctx, dir, "jq", "", b); err != nil {
+	// new makes the template and opens no editor (with a terminal or
+	// without): it says how to change it.
+	var out bytes.Buffer
+	if err := newFeature(&out, dir, "jq", "", b); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "jq.toml")); string(got) != featureTemplate("jq") {
+		t.Errorf("jq.toml %q, want the template", got)
+	}
+	if o := out.String(); !strings.HasPrefix(o, "made feature jq · "+filepath.Join(dir, "jq.toml")+"\n") || !strings.Contains(o, "hint: change it with vmchamp features edit jq or any editor, then vmchamp features test jq tries it\n") {
+		t.Errorf("new jq said %q", o)
+	}
+	if err := editFeature(ctx, dir, "jq", b); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, "jq.toml")); !strings.HasPrefix(string(got), "# mine") {
-		t.Errorf("jq.toml %q", got)
+		t.Errorf("jq.toml after edit %q", got)
 	}
-	if err := newFeature(ctx, dir, "jq", "", b); err == nil || !strings.Contains(err.Error(), "features edit jq") {
+	if err := newFeature(io.Discard, dir, "jq", "", b); err == nil || !strings.Contains(err.Error(), "features edit jq") {
 		t.Errorf("new again: %v", err)
 	}
-	if err := newFeature(ctx, dir, "docker", "", b); err == nil || !strings.Contains(err.Error(), "built-in") {
+	if err := newFeature(io.Discard, dir, "docker", "", b); err == nil || !strings.Contains(err.Error(), "built-in") {
 		t.Errorf("new docker: %v", err)
 	}
 	if err := editFeature(ctx, dir, "build", b); err == nil || !strings.Contains(err.Error(), "cannot be edited") {
@@ -256,12 +269,11 @@ func TestFeaturesNewFrom(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfg)
 	editor := filepath.Join(t.TempDir(), "ed")
-	os.WriteFile(editor, []byte("#!/bin/sh\nexit 0\n"), 0o755) // keeps the copy
+	os.WriteFile(editor, []byte("#!/bin/sh\necho opened >> \"$1\"\n"), 0o755) // new must not run it
 	t.Setenv("VISUAL", editor)
 	b, _ := guest.Builtin()
 	dir := filepath.Join(cfg, "vmchamp", "features")
-	ctx := t.Context()
-	if err := newFeature(ctx, dir, "mydocker", "docker", b); err != nil {
+	if err := newFeature(io.Discard, dir, "mydocker", "docker", b); err != nil {
 		t.Fatal(err)
 	}
 	src, _ := guest.BuiltinSource("docker")
@@ -271,32 +283,32 @@ func TestFeaturesNewFrom(t *testing.T) {
 	}
 	// A copy with filter groups defines them twice: written, but it does
 	// not parse until they are renamed.
-	if err := newFeature(ctx, dir, "twice", "mydocker", b); err == nil || !strings.Contains(err.Error(), "does not read") {
+	if err := newFeature(io.Discard, dir, "twice", "mydocker", b); err == nil || !strings.Contains(err.Error(), "does not read") {
 		t.Errorf("new twice --from mydocker: %v", err)
 	}
-	if err := newFeature(ctx, dir, "mybuild", "build", b); err != nil {
+	if err := newFeature(io.Discard, dir, "mybuild", "build", b); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = os.ReadFile(filepath.Join(dir, "mybuild.toml"))
-	if err := newFeature(ctx, dir, "mine", "mybuild", b); err != nil {
+	if err := newFeature(io.Discard, dir, "mine", "mybuild", b); err != nil {
 		t.Fatal(err)
 	}
 	got2, _ := os.ReadFile(filepath.Join(dir, "mine.toml"))
 	if want := "# copied from mybuild (yours); change it, then vmchamp features test mine\n" + string(got); string(got2) != want {
 		t.Errorf("mine.toml %q, want %q", got2, want)
 	}
-	if err := newFeature(ctx, dir, "mine", "build", b); err == nil || !strings.Contains(err.Error(), "there already") {
+	if err := newFeature(io.Discard, dir, "mine", "build", b); err == nil || !strings.Contains(err.Error(), "there already") {
 		t.Errorf("new mine again: %v", err)
 	}
 	for _, from := range []string{"nope", "../x"} {
-		if err := newFeature(ctx, dir, "other", from, b); err == nil || !strings.Contains(err.Error(), "no feature "+from+" to copy") {
+		if err := newFeature(io.Discard, dir, "other", from, b); err == nil || !strings.Contains(err.Error(), "no feature "+from+" to copy") {
 			t.Errorf("--from %s: %v", from, err)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "other.toml")); err == nil {
 		t.Error("other.toml made from an unknown feature")
 	}
-	if err := newFeature(ctx, dir, "docker", "build", b); err == nil || !strings.Contains(err.Error(), "built-in") {
+	if err := newFeature(io.Discard, dir, "docker", "build", b); err == nil || !strings.Contains(err.Error(), "built-in") {
 		t.Errorf("new docker --from build: %v", err)
 	}
 	// Every built-in parses as a user feature once copied.

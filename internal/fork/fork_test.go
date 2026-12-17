@@ -632,6 +632,60 @@ func TestReceiveCutOff(t *testing.T) {
 	}
 }
 
+// A receive ended by a signal (SIGHUP when the source's ssh goes) removes
+// its temp dirs and journal before it exits, not the next receive.
+func TestReceiveSignal(t *testing.T) {
+	var sigs chan<- os.Signal
+	got := make(chan chan<- os.Signal, 1)
+	exited := make(chan os.Signal, 1)
+	oldN, oldS, oldE := notifySignals, stopSignals, exitOnSignal
+	t.Cleanup(func() { notifySignals, stopSignals, exitOnSignal = oldN, oldS, oldE })
+	notifySignals = func(c chan<- os.Signal) { got <- c }
+	stopSignals = func(chan<- os.Signal) {}
+	exitOnSignal = func(s os.Signal) { exited <- s }
+
+	tr := sampleTree(t)
+	var tarb bytes.Buffer
+	Pack(&tarb, tr, nil)
+	target := t.TempDir()
+	os.MkdirAll(filepath.Join(target, "src"), 0o755)
+	in, src := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- Receive(in, io.Discard, "test", func(*Manifest) (*Place, error) { return place(target), nil })
+	}()
+	writeHello(src)
+	writeLine(src, Manifest{Proto: Proto, Name: "app", Dir: "src/app", Settings: "x", Parts: []Part{{Name: PartDir}}})
+	src.Write(tarb.Bytes()[:tarb.Len()/2]) // the receive waits for the rest
+	select {
+	case sigs = <-got:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no signal handler")
+	}
+	if left := temps(t, target); len(left) != 2 {
+		t.Fatalf("temp dir and journal while it runs: %v", left)
+	}
+	sigs <- syscall.SIGHUP
+	select {
+	case s := <-exited:
+		if s != syscall.SIGHUP {
+			t.Errorf("exit on %v", s)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no exit on SIGHUP")
+	}
+	if left := temps(t, target); len(left) > 0 {
+		t.Errorf("left behind at the exit: %v", left)
+	}
+	src.CloseWithError(errors.New("source gone"))
+	if err := <-done; err == nil {
+		t.Error("no error")
+	}
+	if left := temps(t, target); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
 // A receive that was killed leaves its journal and temp dirs: the next
 // receive removes them (only what the journal names as fork's temp
 // dirs, not one a receive that runs holds).

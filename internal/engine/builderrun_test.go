@@ -16,7 +16,7 @@ import (
 // share it; the default cache dir's is the plain name's.
 func TestBuilderRunDirPerCache(t *testing.T) {
 	home := t.TempDir()
-	run := t.TempDir()
+	run := sockDir(t)
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_RUNTIME_DIR", run)
 	for _, x := range []string{project.DirEnv, "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"} {

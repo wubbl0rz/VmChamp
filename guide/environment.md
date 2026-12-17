@@ -24,7 +24,7 @@ Where the files go: [self](self.md#where-vmchamp-keeps-its-files).
 | `DOCKER_HOST` | the container engine to use, before the docker context and the default sockets. A container stays on the engine it was made on | `DOCKER_HOST=unix:///run/user/1000/podman/podman.sock` |
 | `DOCKER_CONTEXT`, `DOCKER_CONFIG` | the docker context to use, and where its config is (else `~/.docker`) | `DOCKER_CONTEXT=rootless` |
 | `DOCKER_TLS_VERIFY` | set (not `0`) with `DOCKER_HOST`: refused, an engine over TLS is on another host | |
-| `VISUAL`, `EDITOR` | the editor of `vmchamp self config edit`, `vmchamp features new` and `features edit`, and of the custom setup in `vmchamp setup`; else vi | `EDITOR="code -w"` |
+| `VISUAL`, `EDITOR` | the editor of `vmchamp self config edit` and `vmchamp features edit`, and of the custom setup in `vmchamp setup`; else vi | `EDITOR="code -w"` |
 | `PAGER`, `LESS` | the pager of `vmchamp logs` with a log option (else less); `LESS` unset gets `FRX` | `PAGER=most` |
 | `NO_COLOR` | set: no colors, and the terminal is not asked for its background | `NO_COLOR=1` |
 | `TERM` | `dumb`: no colors, no spinner, and no setup form: `vmchamp setup` then takes settings as `KEY=VALUE` only (as without a terminal) | `TERM=dumb` |
