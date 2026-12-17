@@ -43,6 +43,7 @@ func TestKrunBundle(t *testing.T) {
 	b := fakeBundle(t, map[string]string{
 		krunBin:    "#!/bin/sh\n[ \"$1\" = probe ] || exit 1\necho '{\"Libkrun\":\"1.19.8\",\"Nested\":true,\"MaxCPUs\":8}'\n",
 		"VERSIONS": "libkrun 1.19.8 commit:x\nrustc 1\n",
+		gpuViewBin: "#!/bin/sh\n",
 	}, nil)
 	if got := krunIn(bundleDir(base, b), b); got.version != "1.19.8" {
 		t.Errorf("version before it is extracted: %+v", got)
@@ -54,6 +55,9 @@ func TestKrunBundle(t *testing.T) {
 	tool := krunIn(dir, nil)
 	if tool.version != "1.19.8" {
 		t.Errorf("version: %+v", tool)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, gpuViewBin)); err != nil || fi.Mode().Perm() != 0o755 {
+		t.Errorf("the viewer is not executable: %v %v", fi, err)
 	}
 	p, err := probeKrun(context.Background(), tool.path)
 	if want := (krun.Probe{Libkrun: "1.19.8", Nested: true, MaxCPUs: 8}); err != nil || p != want {
