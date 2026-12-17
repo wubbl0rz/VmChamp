@@ -44,6 +44,10 @@ export XAUTHORITY="$auth"
 Xorg :` + strconv.Itoa(DesktopDisplay) + ` vt7 -keeptty -novtswitch -noreset -nolisten tcp -auth "$auth" -s 0 -dpms \
   -logfile "$dir/vmchamp-desktop-xorg.log" &
 x=$!
+# Xorg sits in the logind session's scope, which a stop of the unit leaves
+# running: the session takes it along when it ends.
+trap 'kill $x 2>/dev/null' EXIT
+trap 'exit 0' HUP INT TERM
 export DISPLAY=:` + strconv.Itoa(DesktopDisplay) + `
 # Until Xorg takes clients (its first start loads its modules).
 i=0

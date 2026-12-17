@@ -78,6 +78,18 @@ polkit.addRule(function(action, subject) {
 });
 END
   chmod 644 /etc/polkit-1/rules.d/50-vmchamp-desktop.rules
+  # The pointer drawn into the picture: the host's viewer gets no cursor
+  # plane, so Xorg's hardware cursor would be invisible there.
+  mkdir -p /etc/X11/xorg.conf.d
+  cat > /etc/X11/xorg.conf.d/50-vmchamp-desktop-screen.conf <<'END'
+# Installed by the vmchamp feature desktop: the desktop on the machine's
+# screen draws its pointer itself (the viewer shows no cursor plane).
+Section "Device"
+	Identifier "vmchamp-screen"
+	Driver "modesetting"
+	Option "SWcursor" "on"
+EndSection
+END
 fi
 mkdir -p /usr/share/bash-completion/completions
 cat > /usr/share/bash-completion/completions/vmchamp-desktop <<'END'
