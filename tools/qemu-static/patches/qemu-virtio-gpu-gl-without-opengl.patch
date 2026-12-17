@@ -23,12 +23,18 @@ host kernel's GPU driver. With this patch:
   "virtio-gpu: enable Venus/Vulkan without OpenGL display" (v5,
   2026-03), which tells the 2D resources apart the same way.
 - drm-rendernode=PATH (a new property): the render node of the DRM
-  native contexts, opened with qemu_open, so vmchamp opens
-  /dev/dri/renderD* and passes the fd (-add-fd, PATH /dev/fdset/N):
-  QEMU itself never opens /dev/dri. It must be a DRM render node (char
-  major 226, minor 128 and up); virglrenderer gets a copy of the fd by
-  its get_drm_fd callback. Unset: virglrenderer picks the host's first
-  render node of a supported GPU (upstream's behaviour).
+  native contexts (a path, or /dev/fdset/N with -add-fd), opened and
+  checked at realize: it must be a DRM render node (char major 226,
+  minor 128 and up). virglrenderer's get_drm_fd callback (once per
+  context) gets a NEW open of it each time: the path again, or
+  /proc/self/fd/N for an fdset. Never a dup(): amdgpu keeps one GPU VM
+  per open file description, so contexts sharing one would share one VM
+  and the guest processes' GPU addresses would collide (seen with KWin,
+  Xwayland and apps at once). Unset: virglrenderer picks the host's
+  first render node of a supported GPU (upstream's behaviour).
+- A resource flush on a console without a GL context (-display none)
+  is done without telling anyone, instead of QEMU aborting on
+  qemu_console_gl_update's assert.
 - drm-mem-limit=SIZE (a new property, QEMU size syntax, 0 = no limit):
   the GPU memory budget of all DRM native contexts of the device,
   handed to virglrenderer (virgl_renderer_set_drm_mem_limit, from
@@ -381,7 +387,22 @@ diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
      res = container_of(base, struct virtio_gpu_virgl_resource, base);
  
      if (virtio_gpu_virgl_resource_unref(g, res, &suspended)) {
-@@ -846,7 +861,7 @@
+@@ -517,7 +532,13 @@
+ static void virtio_gpu_rect_update(VirtIOGPU *g, int idx, int x, int y,
+                                 int width, int height)
+ {
+-    if (!g->parent_obj.scanout[idx].con) {
++    /*
++     * A console without a GL context (-display none; without a GL
++     * display a blob scanout still reaches here) has nobody to tell:
++     * the update is done. qemu_console_gl_update asserts the context.
++     */
++    if (!g->parent_obj.scanout[idx].con ||
++        !qemu_console_has_gl(g->parent_obj.scanout[idx].con)) {
+         return;
+     }
+ 
+@@ -846,7 +867,7 @@
          return;
      }
  
@@ -390,7 +411,7 @@ diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
          qemu_log_mask(LOG_GUEST_ERROR, "%s: resource already exists %d\n",
                        __func__, cblob.resource_id);
          cmd->error = VIRTIO_GPU_RESP_ERR_INVALID_RESOURCE_ID;
-@@ -1033,14 +1048,83 @@
+@@ -1033,14 +1054,83 @@
  }
  #endif
  
@@ -474,7 +495,7 @@ diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
      virgl_renderer_force_ctx_0();
      switch (cmd->cmd_hdr.type) {
      case VIRTIO_GPU_CMD_CTX_CREATE:
-@@ -1150,6 +1234,14 @@
+@@ -1150,6 +1240,14 @@
          }
          return;
      }
@@ -489,23 +510,36 @@ diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
  #endif
  
      /*
-@@ -1435,13 +1527,49 @@
+@@ -1435,13 +1533,62 @@
      return true;
  }
  
 +#if VIRGL_VERSION_MAJOR >= 1
 +/*
 + * The render node of drm-rendernode, for virglrenderer's DRM native
-+ * contexts. virglrenderer closes the fd it gets, so it gets a copy.
++ * contexts; virglrenderer asks once per context and closes the fd. Each
++ * call opens the node anew: a dup() would share one open file
++ * description, and the kernel's amdgpu keeps one GPU VM per open file,
++ * so all guest processes would share one VM and their addresses would
++ * collide. A path is opened again; /dev/fdset/N (opened once at
++ * realize) is reopened through /proc/self/fd, which also gives a new
++ * open file description of the same device.
 + */
 +static int virgl_get_drm_fd(void *opaque)
 +{
 +    VirtIOGPUGL *gl = VIRTIO_GPU_GL(opaque);
-+    int fd = qemu_dup(gl->drm_fd);
++    g_autofree char *proc = NULL;
++    const char *path = gl->drm_rendernode;
++    int fd;
 +
++    if (g_str_has_prefix(path, "/dev/fdset/")) {
++        proc = g_strdup_printf("/proc/self/fd/%d", gl->drm_fd);
++        path = proc;
++    }
++    fd = qemu_open_old(path, O_RDWR | O_CLOEXEC);
 +    if (fd < 0) {
-+        error_report("virtio-gpu: cannot duplicate the fd of %s: %s",
-+                     gl->drm_rendernode, strerror(errno));
++        error_report("virtio-gpu: cannot open %s (%s): %s",
++                     gl->drm_rendernode, path, strerror(errno));
 +    }
 +    return fd;
 +}
@@ -540,7 +574,7 @@ diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
      if (qemu_egl_display) {
          virtio_gpu_3d_cbs.version = 4;
          virtio_gpu_3d_cbs.get_egl_display = virgl_get_egl_display;
-@@ -1453,7 +1581,7 @@
+@@ -1453,7 +1600,7 @@
  #endif
      }
  #endif
@@ -549,7 +583,7 @@ diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
      if (qemu_egl_angle_d3d) {
          flags |= VIRGL_RENDERER_D3D11_SHARE_TEXTURE;
      }
-@@ -1483,6 +1611,10 @@
+@@ -1483,6 +1630,10 @@
      }
  #endif
  
@@ -560,7 +594,7 @@ diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
      ret = virgl_renderer_init(g, flags, &virtio_gpu_3d_cbs);
      if (ret != 0) {
          error_report("virgl could not be initialized: %d", ret);
-@@ -1513,6 +1645,31 @@
+@@ -1513,6 +1664,31 @@
      return 0;
  }
  
@@ -592,7 +626,7 @@ diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
  bool virtio_gpu_virgl_update_render_state(VirtIOGPU *g)
  {
      VirtIOGPUGL *gl = VIRTIO_GPU_GL(g);
-@@ -1549,19 +1706,22 @@
+@@ -1549,19 +1725,22 @@
  
  GArray *virtio_gpu_virgl_get_capsets(VirtIOGPU *g)
  {
