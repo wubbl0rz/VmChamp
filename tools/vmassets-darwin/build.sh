@@ -75,7 +75,7 @@ LIBCLANG_PATH=$(dirname "$(dirname "$clang")")/lib
 export LIBCLANG_PATH
 (cd "$src" && CARGO_TARGET_DIR="$tmp/target" CARGO_PROFILE_RELEASE_STRIP=none \
 	RUSTFLAGS="--remap-path-prefix=$src=/libkrun --remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$tmp=/build" \
-	cargo rustc --locked --release -p libkrun --lib --crate-type staticlib --no-default-features --features blk,net)
+	cargo rustc --locked --release -p libkrun --lib --crate-type staticlib --no-default-features --features blk,net,gpu,input)
 mkdir "$tmp/lib"
 cp "$tmp/target/release/libkrun.a" "$tmp/lib/"
 
@@ -138,7 +138,7 @@ codesign --verify --strict "$d/vmchamp-krun"
 	echo "macOS SDK $(xcrun --show-sdk-version), for macOS $MACOS_MIN and later"
 	echo
 	echo "# crates linked into vmchamp-krun"
-	(cd "$src" && cargo tree --locked --offline -p libkrun --no-default-features --features blk,net \
+	(cd "$src" && cargo tree --locked --offline -p libkrun --no-default-features --features blk,net,gpu,input \
 		--target aarch64-apple-darwin -e normal --prefix none --no-dedupe -f '{p} {l}') |
 		sed 's| (/[^)]*)||' | LC_ALL=C sort -u
 } >"$d/VERSIONS"
@@ -153,7 +153,7 @@ codesign --verify --strict "$d/vmchamp-krun"
 	echo "rebuild vmchamp-usbd with it, or with a changed libusb."
 	echo
 	cat "$tmp/libusb-$LIBUSB_VERSION/COPYING"
-	(cd "$src" && cargo tree --locked --offline -p libkrun --no-default-features --features blk,net \
+	(cd "$src" && cargo tree --locked --offline -p libkrun --no-default-features --features blk,net,gpu,input \
 		--target aarch64-apple-darwin -e normal --prefix none --no-dedupe -f '{p}') |
 		sed 's| (/[^)]*)||' | LC_ALL=C sort -u | while read -r crate ver _; do
 		dir=$(ls -d "$CARGO_HOME"/registry/src/*/"$crate-${ver#v}" 2>/dev/null | head -1)

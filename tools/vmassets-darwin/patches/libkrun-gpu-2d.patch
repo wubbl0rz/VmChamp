@@ -1,0 +1,101 @@
+diff --git a/src/devices/Cargo.toml b/src/devices/Cargo.toml
+index ffa766c..07ce404 100644
+--- a/src/devices/Cargo.toml
++++ b/src/devices/Cargo.toml
+@@ -16,6 +16,8 @@ net = []
+ blk = []
+ efi = ["blk", "net"]
+ gpu = ["rutabaga_gfx", "thiserror", "zerocopy", "krun_display"]
++# Without it the device is 2D only (Rutabaga2D): no virglrenderer to link.
++gpu-virgl = ["gpu", "rutabaga_gfx/virgl_renderer", "rutabaga_gfx/virgl_renderer_next"]
+ snd = ["pw", "thiserror"]
+ input = ["zerocopy", "krun_input"]
+ virgl_resource_map2 = []
+@@ -41,7 +43,7 @@ krun_input = { package = "krun-input", version = "0.1.0", path = "../input", fea
+ arch = { package = "krun-arch", version = "=0.1.0-1.19.8", path = "../arch" }
+ utils = { package = "krun-utils", version = "=0.1.0-1.19.8", path = "../utils" }
+ polly = { package = "krun-polly", version = "=0.1.0-1.19.8", path = "../polly" }
+-rutabaga_gfx = { package = "krun-rutabaga-gfx", version = "=0.1.0-1.19.8", path = "../rutabaga_gfx", features = ["virgl_renderer", "virgl_renderer_next"], optional = true }
++rutabaga_gfx = { package = "krun-rutabaga-gfx", version = "=0.1.0-1.19.8", path = "../rutabaga_gfx", optional = true }
+ imago = { version = "0.2.6", features = ["sync-wrappers"] }
+ 
+ [target.'cfg(target_os = "macos")'.dependencies]
+diff --git a/src/devices/src/virtio/gpu/device.rs b/src/devices/src/virtio/gpu/device.rs
+index d666cf3..c929c47 100644
+--- a/src/devices/src/virtio/gpu/device.rs
++++ b/src/devices/src/virtio/gpu/device.rs
+@@ -20,13 +20,28 @@ use krun_display::DisplayBackend;
+ use utils::worker_message::WorkerMessage;
+ 
+ // Supported features.
++#[cfg(feature = "gpu-virgl")]
++const VIRGL_FEATURE: u64 = 1u64 << uapi::VIRTIO_GPU_F_VIRGL;
++#[cfg(not(feature = "gpu-virgl"))]
++const VIRGL_FEATURE: u64 = 0;
++#[cfg(feature = "gpu-virgl")]
+ pub(crate) const AVAIL_FEATURES: u64 = (1u64 << uapi::VIRTIO_F_VERSION_1)
+-    | (1u64 << uapi::VIRTIO_GPU_F_VIRGL)
++    | VIRGL_FEATURE
+     | (1u64 << uapi::VIRTIO_GPU_F_EDID)
+     | (1u64 << uapi::VIRTIO_GPU_F_RESOURCE_UUID)
+     | (1u64 << uapi::VIRTIO_GPU_F_RESOURCE_BLOB)
+     | (1u64 << uapi::VIRTIO_GPU_F_CONTEXT_INIT)
+     | (1u64 << uapi::VIRTIO_GPU_F_BLOB_ALIGNMENT);
++// 2D only: no blobs (SET_SCANOUT_BLOB is unimplemented and panics the
++// worker; a Linux guest uses blobs for dumb buffers when offered), no
++// contexts, no capsets.
++#[cfg(not(feature = "gpu-virgl"))]
++pub(crate) const AVAIL_FEATURES: u64 =
++    (1u64 << uapi::VIRTIO_F_VERSION_1) | (1u64 << uapi::VIRTIO_GPU_F_EDID) | VIRGL_FEATURE;
++#[cfg(feature = "gpu-virgl")]
++const NUM_CAPSETS: u32 = 5;
++#[cfg(not(feature = "gpu-virgl"))]
++const NUM_CAPSETS: u32 = 0;
+ 
+ const QUEUE_SIZE: u16 = 256;
+ static QUEUE_CONFIG: [QueueConfig; defs::NUM_QUEUES] =
+@@ -172,7 +187,7 @@ impl VirtioDevice for Gpu {
+             events_read: 0,
+             events_clear: 0,
+             num_scanouts: self.displays.len() as u32,
+-            num_capsets: 5,
++            num_capsets: NUM_CAPSETS,
+             blob_alignment: self.blob_alignment,
+         };
+ 
+diff --git a/src/devices/src/virtio/gpu/virtio_gpu.rs b/src/devices/src/virtio/gpu/virtio_gpu.rs
+index 68a45f8..9ece72c 100644
+--- a/src/devices/src/virtio/gpu/virtio_gpu.rs
++++ b/src/devices/src/virtio/gpu/virtio_gpu.rs
+@@ -48,6 +48,13 @@ use crate::virtio::fs::ExportTable;
+ use crate::virtio::gpu::protocol::VIRTIO_GPU_FLAG_INFO_RING_IDX;
+ use crate::virtio::{InterruptTransport, VirtioShmRegion};
+ 
++#[cfg(feature = "gpu-virgl")]
++const GPU_COMPONENT: rutabaga_gfx::RutabagaComponentType =
++    rutabaga_gfx::RutabagaComponentType::VirglRenderer;
++#[cfg(not(feature = "gpu-virgl"))]
++const GPU_COMPONENT: rutabaga_gfx::RutabagaComponentType =
++    rutabaga_gfx::RutabagaComponentType::Rutabaga2D;
++
+ fn sglist_to_rutabaga_iovecs(
+     vecs: &[(GuestAddress, usize)],
+     mem: &GuestMemoryMmap,
+@@ -270,7 +277,7 @@ impl VirtioGpu {
+         let rutabaga_channels_opt = Some(rutabaga_channels);
+ 
+         let builder = RutabagaBuilder::new(
+-            rutabaga_gfx::RutabagaComponentType::VirglRenderer,
++            GPU_COMPONENT,
+             virgl_flags,
+             0,
+         )
+@@ -304,7 +311,7 @@ impl VirtioGpu {
+     ) -> Option<Rutabaga> {
+         const VIRGLRENDERER_NO_VIRGL: u32 = 1 << 7;
+         let builder = RutabagaBuilder::new(
+-            rutabaga_gfx::RutabagaComponentType::VirglRenderer,
++            GPU_COMPONENT,
+             VIRGLRENDERER_NO_VIRGL,
+             0,
+         );
