@@ -152,7 +152,7 @@ func setupEngine(t *testing.T, a, b string, filters *[]string) {
 // started, logged in to and removed the first one's login machine).
 func TestContainerMachinesOfOwnSetupOnly(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	t.Setenv(TestUserRunEnv, t.TempDir())
 	a := asSetup(t, home, filepath.Join(home, "a"))
 	b := asSetup(t, home, filepath.Join(home, "b"))

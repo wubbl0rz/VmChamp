@@ -20,10 +20,11 @@ func init() {
 }
 
 // sockDir is a temp dir with a short path: a socket path has a limit
-// of about 100 bytes, which t.TempDir's long names may pass.
+// of about 100 bytes, which t.TempDir's long names may pass. In /tmp,
+// not $TMPDIR, which may be long itself.
 func sockDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "vmc")
+	dir, err := os.MkdirTemp("/tmp", "vmc")
 	if err != nil {
 		t.Fatal(err)
 	}

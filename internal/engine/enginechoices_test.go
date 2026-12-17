@@ -80,7 +80,7 @@ func describe(cs []Candidate) string {
 // refused one left out; a kind without a usable one once, with why.
 // EngineCandidates (start without a record) stays the named one alone.
 func TestEngineChoices(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	freshClients(t)
 	noPrograms(t)
 	dir := sockDir(t)
