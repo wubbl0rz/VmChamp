@@ -35,6 +35,14 @@ host kernel's GPU driver. With this patch:
 - A resource flush on a console without a GL context (-display none)
   is done without telling anyone, instead of QEMU aborting on
   qemu_console_gl_update's assert.
+- Mixed 2D and blob scanouts (KWin on KMS switches between dumb
+  buffers, which take the 2D path, and blobs): a blob scanout replaces
+  and frees the console surface a 2D SET_SCANOUT made, so it clears
+  scanout->ds (upstream kept it and the next 2D SET_SCANOUT read the
+  freed surface: QEMU died with SIGSEGV). A 2D scanout, a disabled
+  scanout and a reset free the blob scanout's dmabuf
+  (virtio_gpu_drop_scanout_dmabuf), so the console and its listeners
+  never keep a stale one.
 - drm-mem-limit=SIZE (a new property, QEMU size syntax, 0 = no limit):
   the GPU memory budget of all DRM native contexts of the device,
   handed to virglrenderer (virgl_renderer_set_drm_mem_limit, from
@@ -97,7 +105,14 @@ diff -ruN a/hw/display/meson.build b/hw/display/meson.build
 diff -ruN a/hw/display/virtio-gpu.c b/hw/display/virtio-gpu.c
 --- a/hw/display/virtio-gpu.c
 +++ b/hw/display/virtio-gpu.c
-@@ -416,9 +416,9 @@
+@@ -410,15 +410,16 @@
+     }
+ 
+     qemu_console_set_surface(scanout->con, NULL);
++    virtio_gpu_drop_scanout_dmabuf(g, scanout_id);
+     scanout->resource_id = 0;
+     scanout->ds = NULL;
+     scanout->width = 0;
      scanout->height = 0;
  }
  
@@ -110,6 +125,15 @@ diff -ruN a/hw/display/virtio-gpu.c b/hw/display/virtio-gpu.c
  {
      int i;
  
+@@ -742,6 +743,8 @@
+         qemu_console_set_surface(g->parent_obj.scanout[scanout_id].con,
+                                 scanout->ds);
+     }
++    /* A blob scanout before this one: its dmabuf is not shown any more. */
++    virtio_gpu_drop_scanout_dmabuf(g, scanout_id);
+ 
+     virtio_gpu_update_scanout(g, scanout_id, res, fb, r);
+     return true;
 diff -ruN a/hw/display/virtio-gpu-gl.c b/hw/display/virtio-gpu-gl.c
 --- a/hw/display/virtio-gpu-gl.c
 +++ b/hw/display/virtio-gpu-gl.c
@@ -320,6 +344,59 @@ diff -ruN a/hw/display/virtio-gpu-pci.c b/hw/display/virtio-gpu-pci.c
          vpci_dev->msix_bar_idx = 1;
          vpci_dev->modern_mem_bar_idx = 2;
          memory_region_init(&g->hostmem, OBJECT(g), "virtio-gpu-hostmem",
+diff -ruN a/hw/display/virtio-gpu-udmabuf.c b/hw/display/virtio-gpu-udmabuf.c
+--- a/hw/display/virtio-gpu-udmabuf.c
++++ b/hw/display/virtio-gpu-udmabuf.c
+@@ -214,6 +214,21 @@
+     return dmabuf;
+ }
+ 
++/*
++ * A 2D scanout, or none, replaces a blob scanout: free its dmabuf, so
++ * neither the device nor the console's listeners keep a stale one. Call
++ * it after the console's surface was replaced.
++ */
++void virtio_gpu_drop_scanout_dmabuf(VirtIOGPU *g, uint32_t scanout_id)
++{
++    VGPUDMABuf *primary = g->dmabuf.primary[scanout_id];
++
++    if (primary) {
++        g->dmabuf.primary[scanout_id] = NULL;
++        virtio_gpu_free_dmabuf(g, primary);
++    }
++}
++
+ int virtio_gpu_update_dmabuf(VirtIOGPU *g,
+                              uint32_t scanout_id,
+                              struct virtio_gpu_simple_resource *res,
+@@ -237,6 +252,12 @@
+     height = qemu_dmabuf_get_height(new_primary->buf);
+     g->dmabuf.primary[scanout_id] = new_primary;
+     qemu_console_resize(scanout->con, width, height);
++    /*
++     * The resize may have replaced (and freed) the console surface a 2D
++     * SET_SCANOUT made: ds must not point at it any more (the next 2D
++     * SET_SCANOUT compares its data).
++     */
++    scanout->ds = NULL;
+     qemu_console_gl_scanout_dmabuf(scanout->con, new_primary->buf);
+ 
+     if (old_primary) {
+diff -ruN a/hw/display/virtio-gpu-udmabuf-stubs.c b/hw/display/virtio-gpu-udmabuf-stubs.c
+--- a/hw/display/virtio-gpu-udmabuf-stubs.c
++++ b/hw/display/virtio-gpu-udmabuf-stubs.c
+@@ -17,6 +17,11 @@
+     /* nothing (stub) */
+ }
+ 
++void virtio_gpu_drop_scanout_dmabuf(VirtIOGPU *g, uint32_t scanout_id)
++{
++    /* nothing (stub) */
++}
++
+ int virtio_gpu_update_dmabuf(VirtIOGPU *g,
+                              uint32_t scanout_id,
+                              struct virtio_gpu_simple_resource *res,
 diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
 --- a/hw/display/virtio-gpu-virgl.c
 +++ b/hw/display/virtio-gpu-virgl.c
@@ -510,7 +587,16 @@ diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
  #endif
  
      /*
-@@ -1435,13 +1533,62 @@
+@@ -1409,6 +1507,8 @@
+     for (i = 0; i < g->parent_obj.conf.max_outputs; i++) {
+         qemu_console_set_surface(g->parent_obj.scanout[i].con, NULL);
+         qemu_console_gl_scanout_disable(g->parent_obj.scanout[i].con);
++        virtio_gpu_drop_scanout_dmabuf(g, i);
++        g->parent_obj.scanout[i].ds = NULL;
+     }
+ }
+ 
+@@ -1435,13 +1535,62 @@
      return true;
  }
  
@@ -574,7 +660,7 @@ diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
      if (qemu_egl_display) {
          virtio_gpu_3d_cbs.version = 4;
          virtio_gpu_3d_cbs.get_egl_display = virgl_get_egl_display;
-@@ -1453,7 +1600,7 @@
+@@ -1453,7 +1602,7 @@
  #endif
      }
  #endif
@@ -583,7 +669,7 @@ diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
      if (qemu_egl_angle_d3d) {
          flags |= VIRGL_RENDERER_D3D11_SHARE_TEXTURE;
      }
-@@ -1483,6 +1630,10 @@
+@@ -1483,6 +1632,10 @@
      }
  #endif
  
@@ -594,7 +680,7 @@ diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
      ret = virgl_renderer_init(g, flags, &virtio_gpu_3d_cbs);
      if (ret != 0) {
          error_report("virgl could not be initialized: %d", ret);
-@@ -1513,6 +1664,31 @@
+@@ -1513,6 +1666,31 @@
      return 0;
  }
  
@@ -626,7 +712,7 @@ diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
  bool virtio_gpu_virgl_update_render_state(VirtIOGPU *g)
  {
      VirtIOGPUGL *gl = VIRTIO_GPU_GL(g);
-@@ -1549,19 +1725,22 @@
+@@ -1549,19 +1727,22 @@
  
  GArray *virtio_gpu_virgl_get_capsets(VirtIOGPU *g)
  {
@@ -689,7 +775,15 @@ diff -ruN a/include/hw/virtio/virtio-gpu.h b/include/hw/virtio/virtio-gpu.h
  void virtio_gpu_update_cursor_data(VirtIOGPU *g,
                                     struct virtio_gpu_scanout *s,
                                     uint32_t resource_id);
-@@ -415,5 +430,6 @@
+@@ -391,6 +406,7 @@
+ void virtio_gpu_init_udmabuf(struct virtio_gpu_simple_resource *res);
+ void virtio_gpu_fini_udmabuf(VirtIOGPU *g,
+                              struct virtio_gpu_simple_resource *res);
++void virtio_gpu_drop_scanout_dmabuf(VirtIOGPU *g, uint32_t scanout_id);
+ int virtio_gpu_update_dmabuf(VirtIOGPU *g,
+                              uint32_t scanout_id,
+                              struct virtio_gpu_simple_resource *res,
+@@ -415,5 +431,6 @@
                                         struct virtio_gpu_simple_resource *res,
                                         Error **errp);
  bool virtio_gpu_virgl_update_render_state(VirtIOGPU *g);

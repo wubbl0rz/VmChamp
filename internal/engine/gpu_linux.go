@@ -65,23 +65,25 @@ func gpuNode() (RenderNode, error) {
 }
 
 // CheckGPU tells whether this host can start a machine with gpu mode
-// (ParseGPU's value; "" none): an AMD render node the user may open, and
-// Landlock (QEMU runs confined then).
-func CheckGPU(mode string) error {
+// (ParseGPU's value; "" none): an AMD render node the user may open.
+// warn is set when QEMU will run without Landlock's file limit: a kernel
+// without it, or one that has it but not among its active LSMs (Proxmox:
+// lsm= without landlock); seccomp and QEMU's own sandbox stay.
+func CheckGPU(mode string) (warn string, err error) {
 	if mode == "" {
-		return nil
+		return "", nil
 	}
 	n, err := gpuNode()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := unix.Access(n.Path, unix.R_OK|unix.W_OK); err != nil {
-		return fmt.Errorf("gpu native: your user may not open %s (%v): add it to the group render, then log in again", n.Path, err)
+		return "", fmt.Errorf("gpu native: your user may not open %s (%v): add it to the group render, then log in again", n.Path, err)
 	}
 	if !landlockAvailable() {
-		return errors.New("gpu native: this kernel has no Landlock (5.13+), which a GPU machine's QEMU runs under")
+		return "gpu native: this kernel runs without Landlock (not in /sys/kernel/security/lsm): QEMU, which holds the GPU, can open any file of yours", nil
 	}
-	return nil
+	return "", nil
 }
 
 // landlockAvailable tells whether the kernel has Landlock.

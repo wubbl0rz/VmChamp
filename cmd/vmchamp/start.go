@@ -208,8 +208,12 @@ func startMachine(ctx context.Context, p *project.Project, home string, replace 
 	if err := checkDesktop(p, s, opt); err != nil {
 		return err
 	}
-	if err := engine.CheckGPU(s.GPU); err != nil {
+	gpuWarn, err := engine.CheckGPU(s.GPU)
+	if err != nil {
 		return err
+	}
+	if gpuWarn != "" {
+		ui.Warn(os.Stderr, "%s", gpuWarn)
 	}
 	started := time.Now()
 	st := &starter{ctx: ctx, p: p, home: home, replace: replace, s: s, closeEngine: func() {}}

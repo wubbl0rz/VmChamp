@@ -79,9 +79,10 @@ func TestCheckSpecGPU(t *testing.T) {
 // Landlock required (VM-F2: the render node sits in QEMU), with a rule
 // for its one render node and no other device of /dev/dri.
 func TestGPUQemuCmd(t *testing.T) {
-	old := confineExe
-	t.Cleanup(func() { confineExe = old })
+	old, oldNeed := confineExe, gpuNeedLandlock
+	t.Cleanup(func() { confineExe, gpuNeedLandlock = old, oldNeed })
 	confineExe = func() (string, error) { return "/bin/vmchamp", nil }
+	gpuNeedLandlock = func() bool { return true }
 	dir := t.TempDir()
 	spec := VMSpec{RuntimeDir: "/r", MachineDir: dir, GPU: GPUNative, GPUNode: "/dev/dri/renderD129", Disks: []VMDisk{{Path: dir + "/none.raw"}}}
 	cmd, err := gpuQemuCmd(spec, "/q/qemu", "/q/share", []string{"-name", "x"})
@@ -131,5 +132,23 @@ func TestGPUMemBudget(t *testing.T) {
 	a := strings.Join(gpuArgs("/r", "/dev/dri/renderD128", 7424), " ")
 	if !strings.Contains(a, "hostmem=8192M,drm-mem-limit=7424M,") {
 		t.Fatal(a)
+	}
+}
+
+// A kernel without Landlock (Proxmox: not among its LSMs): confine warns
+// and runs QEMU with seccomp only, instead of refusing the GPU machine.
+func TestGPUQemuCmdNoLandlock(t *testing.T) {
+	old, oldNeed := confineExe, gpuNeedLandlock
+	t.Cleanup(func() { confineExe, gpuNeedLandlock = old, oldNeed })
+	confineExe = func() (string, error) { return "/bin/vmchamp", nil }
+	gpuNeedLandlock = func() bool { return false }
+	dir := t.TempDir()
+	spec := VMSpec{RuntimeDir: "/r", MachineDir: dir, GPU: GPUNative, GPUNode: "/dev/dri/renderD128", Disks: []VMDisk{{Path: dir + "/none.raw"}}}
+	cmd, err := gpuQemuCmd(spec, "/q/qemu", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(cmd.Args, "--need-landlock") || cmd.Args[1] != "internal" || cmd.Args[2] != "confine" {
+		t.Fatalf("%q", cmd.Args)
 	}
 }

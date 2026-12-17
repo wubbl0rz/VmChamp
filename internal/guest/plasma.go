@@ -34,9 +34,9 @@ const PlasmaUnitFile = "/etc/systemd/system/vmchamp-plasma@.service"
 // PlasmaLogName is the session's log in the user's runtime dir.
 const PlasmaLogName = "vmchamp-plasma.log"
 
-// plasmaWayland is KWin's Wayland socket in the user's runtime dir:
-// start waits until it takes connections.
-const plasmaWayland = "wayland-0"
+// plasmaWayland is the prefix of KWin's Wayland socket in the user's
+// runtime dir (wayland-N): start waits until one takes connections.
+const plasmaWayland = "wayland-"
 
 // plasmaStartWait is how long start waits for KWin.
 const plasmaStartWait = 90
@@ -66,7 +66,8 @@ viewer keeps it.
   status   say whether it runs (exit 3 if not)
 
 The user sees it from the host with: vmchamp start --desktop
-Wayland programs started with WAYLAND_DISPLAY=wayland-0 show up on it.
+Wayland programs started with WAYLAND_DISPLAY set to KWin's socket
+(wayland-N in $XDG_RUNTIME_DIR) show up on it.
 `
 
 // userRE: names a unit instance takes as they are (no escaping).

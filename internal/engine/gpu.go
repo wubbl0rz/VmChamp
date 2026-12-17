@@ -149,10 +149,18 @@ func gpuQemuCmd(spec VMSpec, bin, data string, args []string) (*exec.Cmd, error)
 		backing = append(backing, fs...)
 	}
 	p := QemuConfine(spec.RuntimeDir, spec.MachineDir, spec.GPUNode, backing, data)
+	// Without Landlock in the kernel confine warns and goes on (seccomp
+	// stays); CheckGPU told the user before the start.
+	p.NeedLandlock = gpuNeedLandlock()
 	cmd := exec.Command(exe, qemuConfineArgs(p, bin, args)...)
 	cmd.Dir = "/"
 	return cmd, nil
 }
+
+// gpuNeedLandlock: QEMU refuses to run unconfined where the kernel has
+// Landlock (a failure there is a bug, not a host without it); tests
+// replace it.
+var gpuNeedLandlock = landlockAvailable
 
 // GPURenderNode is the render node a GPU machine gets (gpuNode; tests
 // replace it).

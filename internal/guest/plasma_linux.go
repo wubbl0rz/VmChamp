@@ -117,13 +117,23 @@ func plasmaState(unit string) map[string]string {
 
 // plasmaUp tells whether KWin's socket takes connections (a socket left
 // by a KWin that died does not).
-func plasmaUp() bool {
-	c, err := net.DialTimeout("unix", filepath.Join(runtimeDir(), plasmaWayland), time.Second)
-	if err != nil {
-		return false
+func plasmaUp() bool { return waylandUp(runtimeDir()) }
+
+// waylandUp tells whether a Wayland socket (wayland-N) in dir takes
+// connections. KWin takes the first free name, not always wayland-0
+// (live test 2026-12-17: wayland-1).
+func waylandUp(dir string) bool {
+	socks, _ := filepath.Glob(filepath.Join(dir, plasmaWayland+"[0-9]*"))
+	for _, s := range socks {
+		if strings.HasSuffix(s, ".lock") {
+			continue
+		}
+		if c, err := net.DialTimeout("unix", s, time.Second); err == nil {
+			c.Close()
+			return true
+		}
 	}
-	c.Close()
-	return true
+	return false
 }
 
 // runtimeDir is the user's runtime dir (pam_systemd's).
