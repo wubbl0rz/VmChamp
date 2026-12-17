@@ -47,6 +47,9 @@ type Spec struct {
 	// PidFile and Control are written and listened on once the vm is about
 	// to start.
 	PidFile, Control string
+	// Display: a screen, keyboard and tablet for vmchamp-gpuview (display.go);
+	// nil: none.
+	Display *Display `json:",omitempty"`
 }
 
 // Disk is a disk image.
@@ -120,6 +123,14 @@ func (s Spec) Check() error {
 		}
 	} else if err := checkPath("console", s.ConsoleFile); err != nil {
 		return err
+	}
+	if d := s.Display; d != nil {
+		if err := checkSocket("display", d.Socket); err != nil {
+			return err
+		}
+		if d.Width < MinDisplayW || d.Width > MaxDisplayW || d.Height < MinDisplayH || d.Height > MaxDisplayH {
+			return fmt.Errorf("display %dx%d: %dx%d to %dx%d", d.Width, d.Height, MinDisplayW, MinDisplayH, MaxDisplayW, MaxDisplayH)
+		}
 	}
 	if strings.ContainsRune(s.Cmdline, 0) {
 		return errors.New("the kernel command line has a NUL")

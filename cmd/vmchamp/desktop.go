@@ -43,7 +43,7 @@ import (
 var startDesktop, startNoViewer bool
 
 // desktopFeature is the feature that gives a machine its desktop.
-const desktopFeature = "desktop"
+const desktopFeature = engine.DesktopFeature
 
 // desktopViewerArgs are vncviewer's options. The host's selected text
 // (PRIMARY) stays on the host, only what is copied goes into the machine;
@@ -99,6 +99,13 @@ func checkDesktop(p *project.Project, s *settings.Settings, opt string) error {
 	}
 	if startNoViewer {
 		return nil
+	}
+	if engine.ScreenMachine(s.Backend) {
+		// Its desktop is on its own screen (desktopscreen.go); a Linux
+		// without Xorg for it falls back to Xvnc and the VNC viewer.
+		if _, err := desktopGPUView(); err != nil {
+			return err
+		}
 	}
 	if !hostHasDisplay() {
 		return fmt.Errorf("no display on this host for the viewer (DISPLAY and WAYLAND_DISPLAY are unset): %s forwards the desktop for a viewer elsewhere",
@@ -307,6 +314,15 @@ func (f *desktopForward) stop() {
 // desktopHold then holds until Ctrl+C.
 func openDesktop(ctx context.Context, conf string, p *project.Project) error {
 	alias := thisSetup().Alias(p.Name)
+	if sock := engine.DisplaySocket(p.Name); sock != "" {
+		on, err := startScreenDesktop(ctx, conf, alias)
+		if err != nil {
+			return err
+		}
+		if on {
+			return openScreenDesktop(ctx, conf, alias, sock, p)
+		}
+	}
 	machineSock, err := startMachineDesktop(ctx, conf, alias)
 	if err != nil {
 		return err

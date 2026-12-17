@@ -584,6 +584,7 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 		ConsoleCap: true,
 		Balloon:    s.Balloon,
 		USB:        s.USB,
+		Display:    vmScreens && hasFeature(s.Labels, DesktopFeature),
 	}
 	if s.Balloon {
 		kv[plan.CmdlineReclaim] = ""

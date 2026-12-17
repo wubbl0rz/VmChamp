@@ -59,6 +59,12 @@ func (s Spec) Sandbox() (profile string, params []string) {
 	for _, v := range s.Vsock {
 		allow(serve, "literal", v.Socket)
 	}
+	if s.Display != nil {
+		allow(serve, "literal", s.Display.Socket)
+		// The frames' shared memory (ShmPrefix): made, sized, mapped and
+		// unlinked at once; the viewer gets it as an fd.
+		allow("ipc-posix-shm-read* ipc-posix-shm-write-create ipc-posix-shm-write-data ipc-posix-shm-write-unlink", "ipc-posix-name-prefix", ShmPrefix)
+	}
 	allow(write, "literal", s.PidFile)
 	return b.String(), params
 }
