@@ -76,13 +76,19 @@ type diskTrimmer interface {
 	trimDisk(path string) error
 }
 
-// trimDisk has the qcow2 path, which no vm has open, take no more space than
-// it needs.
+// trimDisk has the qcow2 path take no more space than it needs, holding its
+// lock (lockDisk): a vm that runs on it makes that a *diskBusyError.
 func trimDisk(path string) error {
-	if t, ok := hyper.(diskTrimmer); ok {
-		return t.trimDisk(path)
+	t, ok := hyper.(diskTrimmer)
+	if !ok {
+		return nil
 	}
-	return nil
+	f, err := lockDisk(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return t.trimDisk(path)
 }
 
 // hyper is this host's hypervisor; a var for tests.

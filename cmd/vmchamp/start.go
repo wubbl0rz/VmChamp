@@ -634,6 +634,7 @@ func (st *starter) create() error {
 	}
 	task.Phase("creating the machine")
 	st.booted, st.made = true, true
+	newEngineNoteOf(ctx, task.Print, p, s)
 	o, err := st.upOptions()
 	if err != nil {
 		return err

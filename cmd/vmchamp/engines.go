@@ -90,6 +90,48 @@ func chooseEngine(ctx context.Context, p *project.Project) (engine.Endpoint, boo
 	return cands[0].Endpoint, true
 }
 
+// otherEngines is engine.OtherEngines; tests keep off the host's engines.
+var otherEngines = engine.OtherEngines
+
+// newEngineNoteOf is newEngineNote for p's new container machine on the
+// engine its settings s record, on a Mac only.
+// It asks the other engines before print (Task.Print) holds the progress line.
+func newEngineNoteOf(ctx context.Context, print func(func(io.Writer)), p *project.Project, s *settings.Settings) {
+	if !engine.OnMac() || !s.OnEngine() || s.EngineHost == "" {
+		return
+	}
+	ep := engine.RecordedEndpoint(s.Engine, s.EngineHost)
+	if cur, err := engine.UserEndpoint(); err == nil && engine.SameHost(cur.Host, ep.Host) {
+		ep.Source = cur.Source // the docker context that named it
+	}
+	if others := otherEngines(ctx, ep); len(others) > 0 {
+		print(func(w io.Writer) { newEngineNote(w, ep, others, engine.SwitchCommand, setupCommand(p)) })
+	}
+}
+
+// newEngineNote names the engine a new machine goes to, once, when others
+// answer too (a Mac's Colima, OrbStack, Docker Desktop), with how to
+// switch: the docker context decides, which an install may have changed.
+func newEngineNote(w io.Writer, ep engine.Endpoint, others []engine.Candidate, switchCmd func(engine.Endpoint) string, setup string) {
+	if len(others) == 0 {
+		return
+	}
+	what := "the new machine goes to " + cmp.Or(engine.Product(ep.Host), engine.Describe(ep))
+	if ep.Named() {
+		what += ", named by " + ep.Source
+	}
+	var names []string
+	for _, c := range others {
+		names = append(names, cmp.Or(engine.Product(c.Host), engine.Describe(c.Endpoint)))
+	}
+	what += "; " + strings.Join(names, ", ") + " answer"
+	if len(others) == 1 {
+		what += "s"
+	}
+	what += " too"
+	ui.Problem(w, ui.KindNote, what, switchCmd(others[0].Endpoint)+" · for the next new machines; "+setup+" moves this one")
+}
+
 func machineEngine(p *project.Project, ms []engine.Machine) (engine.Endpoint, bool) {
 	for _, m := range ms {
 		if m.Name == p.VM() && m.Caps().HostEngine && takenBy(p, &m) == "" && m.Engine.Host != "" {

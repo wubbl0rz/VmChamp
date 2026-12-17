@@ -170,7 +170,7 @@ func TestRowNotes(t *testing.T) {
 		d     int
 		want  string
 	}{
-		{"backend", 1, "shares the host's kernel"},
+		{"backend", 1, containerNote(engine.OnMac())},
 		{"backend", -1, "own VM, own kernel"},
 		{"network", -1, "everything allowed"},
 		{"network", 1, "internet only, no LAN or host"},
@@ -197,6 +197,9 @@ func TestRowNotes(t *testing.T) {
 		if got := r.Note(); got != st.want || len([]rune(got)) > 30 {
 			t.Errorf("%s %+d: note %q, want %q (at most 30)", st.label, st.d, got, st.want)
 		}
+	}
+	if n := containerNote(true); len([]rune(n)) > 30 || n == containerNote(false) {
+		t.Errorf("container note on a Mac: %q", n)
 	}
 }
 

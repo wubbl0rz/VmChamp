@@ -475,6 +475,11 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 	if pid, ok := vmAlive(run); ok {
 		return fmt.Errorf("vm %s: already running (pid %d)", s.Name, pid)
 	}
+	// A vm process of another runtime dir (another $XDG_RUNTIME_DIR or
+	// $TMPDIR), which vmAlive does not see: before s.save changes its port.
+	if err := diskFree(machineRoot(dir).Path); err != nil {
+		return fmt.Errorf("vm %s: %w", s.Name, err)
+	}
 	killHelpers(run)
 	var vols []string
 	for _, m := range s.Mounts {
@@ -737,7 +742,9 @@ func (VMBackend) Stop(ctx context.Context, log io.Writer, name string) error {
 	}
 	// Only space: the machine did stop.
 	if dir, err := vmDir(name); err == nil {
-		if err := trimDisk(filepath.Join(dir, vmOverlayFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		// A vm process still ending holds its disk: the next start trims.
+		var busy *diskBusyError
+		if err := trimDisk(filepath.Join(dir, vmOverlayFile)); err != nil && !errors.Is(err, os.ErrNotExist) && !errors.As(err, &busy) {
 			ui.Sub(log, "giving back the disk's free space: %v", err)
 		}
 	}
@@ -1004,8 +1011,13 @@ func machineRoot(dir string) VMDisk {
 }
 
 // setDiskSize sets d's virtual size; qcow2 shrinks only right after a grow
-// with nothing written since.
+// with nothing written since. Not while a vm process holds d (lockDisk).
 func setDiskSize(d VMDisk, size int64, shrink bool) error {
+	f, err := lockDisk(d.Path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
 	if shrink {
 		return qcow2SetSize(d.Path, size)
 	}

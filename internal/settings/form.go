@@ -721,7 +721,16 @@ func yesNoValues() []string { return []string{"yes", "no"} }
 // backendNotes say beside the backend what it is.
 var backendNotes = map[string]string{
 	engine.BackendVM:        "own VM, own kernel",
-	engine.BackendContainer: "shares " + engine.CapsOf(engine.BackendContainer).Aside,
+	engine.BackendContainer: containerNote(engine.OnMac()),
+}
+
+// containerNote is the container backend's note: on a Mac its kernel is the
+// engine VM's, said in the 30 columns a note has.
+func containerNote(mac bool) string {
+	if mac {
+		return "shares the engine VM kernel"
+	}
+	return "shares " + engine.CapsOf(engine.BackendContainer).Aside
 }
 
 // networkRow is the form's network row: the backend's modes, and while
