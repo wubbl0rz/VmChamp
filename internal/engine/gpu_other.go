@@ -2,10 +2,7 @@
 
 package engine
 
-import (
-	"errors"
-	"os"
-)
+import "errors"
 
 var errGPULinux = errors.New("gpu native: only on Linux hosts (DRM native context of an AMD GPU)")
 
@@ -17,4 +14,4 @@ func CheckGPU(mode string) error {
 	return errGPULinux
 }
 
-func openGPU() (*os.File, error) { return nil, errGPULinux }
+func gpuNode() (struct{ Path string }, error) { return struct{ Path string }{}, errGPULinux }

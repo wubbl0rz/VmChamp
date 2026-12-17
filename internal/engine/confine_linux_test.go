@@ -99,21 +99,21 @@ func TestConfineHelper(t *testing.T) {
 		os.Exit(0)
 	case "qemu":
 		// Confined as a GPU machine's qemu (QemuConfine), then this
-		// binary again as "qemucage". VMCHAMP_CONFINE_RW: run:dir:backing:data.
+		// binary again as "qemucage". VMCHAMP_CONFINE_RW: run:dir:backing:data:home:node.
 		f := strings.Split(os.Getenv("VMCHAMP_CONFINE_RW"), ":")
 		os.Setenv("VMCHAMP_CONFINE_TEST", "qemucage")
 		self, _ := os.Executable()
-		err := Confine(QemuConfine(f[0], f[1], []string{f[2]}, f[3]), self, []string{self, "-test.run=^TestConfineHelper$"})
+		err := Confine(QemuConfine(f[0], f[1], f[5], []string{f[2]}, f[3]), self, []string{self, "-test.run=^TestConfineHelper$"})
 		fmt.Println(err)
 		os.Exit(3)
 	case "qemucage":
 		f := strings.Split(os.Getenv("VMCHAMP_CONFINE_RW"), ":")
-		run, dir, backing, data, home := f[0], f[1], f[2], f[3], f[4]
+		run, dir, backing, data, home, node := f[0], f[1], f[2], f[3], f[4], f[5]
 		for _, p := range []string{backing, filepath.Join(data, "rom"), filepath.Join(home, "secret"), "/etc/passwd"} {
 			b, err := os.ReadFile(p)
 			fmt.Printf("read %s: %d %v\n", filepath.Base(p), len(b), unwrapOp(err))
 		}
-		for _, p := range []string{filepath.Join(run, "qemu.pid"), filepath.Join(dir, "root.qcow2"), backing, filepath.Join(home, "new")} {
+		for _, p := range []string{filepath.Join(run, "qemu.pid"), filepath.Join(dir, "root.qcow2"), node, filepath.Join(filepath.Dir(node), "renderD129"), backing, filepath.Join(home, "new")} {
 			f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE, 0o600)
 			if err == nil {
 				f.Close()

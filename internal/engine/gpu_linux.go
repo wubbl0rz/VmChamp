@@ -84,24 +84,6 @@ func CheckGPU(mode string) error {
 	return nil
 }
 
-// openGPU opens the render node of a GPU machine for QEMU (gpuRenderFd).
-func openGPU() (*os.File, error) {
-	n, err := gpuNode()
-	if err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(n.Path, os.O_RDWR|unix.O_CLOEXEC|unix.O_NOCTTY, 0)
-	if err != nil {
-		return nil, fmt.Errorf("gpu native: %w", err)
-	}
-	var st unix.Stat_t
-	if err := unix.Fstat(int(f.Fd()), &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFCHR {
-		f.Close()
-		return nil, fmt.Errorf("gpu native: %s is no device", n.Path)
-	}
-	return f, nil
-}
-
 // landlockAvailable tells whether the kernel has Landlock.
 func landlockAvailable() bool {
 	_, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, unix.LANDLOCK_CREATE_RULESET_VERSION)

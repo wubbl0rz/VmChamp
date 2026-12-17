@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -24,11 +23,10 @@ func TestParseGPU(t *testing.T) {
 // path QEMU opens), native context only, the D-Bus display (p2p, no GL in
 // QEMU) and its own QMP socket, and keeps QEMU's sandbox.
 func TestQemuArgsGPU(t *testing.T) {
-	s := VMSpec{Disks: []VMDisk{{Path: "d"}}, RuntimeDir: "/r", GPU: GPUNative, MachineDir: "/m", GPUMemMiB: 6000}
+	s := VMSpec{Disks: []VMDisk{{Path: "d"}}, RuntimeDir: "/r", GPU: GPUNative, MachineDir: "/m", GPUMemMiB: 6000, GPUNode: "/dev/dri/renderD128"}
 	a := strings.Join(qemuArgs(s, "AuthenticAMD"), "\n")
 	for _, w := range []string{
-		"-add-fd\nfd=3,set=1,opaque=rendernode",
-		"-device\nvirtio-gpu-gl-pci,id=gpu,drm_native_context=on,blob=on,hostmem=8192M,drm-mem-limit=6000M,xres=1920,yres=1080,drm-rendernode=/dev/fdset/1",
+		"-device\nvirtio-gpu-gl-pci,id=gpu,drm_native_context=on,blob=on,hostmem=8192M,drm-mem-limit=6000M,xres=1920,yres=1080,drm-rendernode=/dev/dri/renderD128",
 		"-device\nvirtio-keyboard-pci",
 		"-device\nvirtio-tablet-pci",
 		"-display\ndbus,p2p=on,gl=off,dmabuf=on",
@@ -39,7 +37,7 @@ func TestQemuArgsGPU(t *testing.T) {
 			t.Errorf("want %q in\n%s", w, a)
 		}
 	}
-	for _, no := range []string{"-display\nnone", "/dev/dri", "venus", "gl=on", "egl"} {
+	for _, no := range []string{"-display\nnone", "-add-fd", "fdset", "venus", "gl=on", "egl"} {
 		if strings.Contains(a, no) {
 			t.Errorf("%q in\n%s", no, a)
 		}
@@ -51,7 +49,7 @@ func TestQemuArgsGPU(t *testing.T) {
 }
 
 func TestCheckSpecGPU(t *testing.T) {
-	ok := VMSpec{Name: "a", CPUs: 1, MemMiB: 512, Kernel: "k", Initrd: "i", Disks: []VMDisk{{Path: "d"}}, RuntimeDir: "/r", ConsoleLog: "/c", GPU: GPUNative, MachineDir: "/m", GPUMemMiB: 512}
+	ok := VMSpec{Name: "a", CPUs: 1, MemMiB: 512, Kernel: "k", Initrd: "i", Disks: []VMDisk{{Path: "d"}}, RuntimeDir: "/r", ConsoleLog: "/c", GPU: GPUNative, MachineDir: "/m", GPUMemMiB: 512, GPUNode: "/dev/dri/renderD128"}
 	if err := checkSpec(ok); err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +57,11 @@ func TestCheckSpecGPU(t *testing.T) {
 	bad.MachineDir = ""
 	if checkSpec(bad) == nil {
 		t.Fatal("no machine dir accepted")
+	}
+	bad = ok
+	bad.GPUNode = ""
+	if checkSpec(bad) == nil {
+		t.Fatal("no render node accepted")
 	}
 	bad = ok
 	bad.GPUMemMiB = 0
@@ -73,38 +76,30 @@ func TestCheckSpecGPU(t *testing.T) {
 }
 
 // TestGPUQemuCmd: a GPU machine's qemu runs under vmchamp's confine,
-// Landlock required (VM-F2: the render node sits in QEMU), with the
-// render node as fd 3 and no rule for /dev/dri.
+// Landlock required (VM-F2: the render node sits in QEMU), with a rule
+// for its one render node and no other device of /dev/dri.
 func TestGPUQemuCmd(t *testing.T) {
-	f, err := os.Open(os.DevNull)
-	if err != nil {
-		t.Fatal(err)
-	}
-	old, oldExe := gpuOpen, confineExe
-	t.Cleanup(func() { gpuOpen, confineExe = old, oldExe })
-	gpuOpen = func() (*os.File, error) { return f, nil }
+	old := confineExe
+	t.Cleanup(func() { confineExe = old })
 	confineExe = func() (string, error) { return "/bin/vmchamp", nil }
 	dir := t.TempDir()
-	spec := VMSpec{RuntimeDir: "/r", MachineDir: dir, GPU: GPUNative, Disks: []VMDisk{{Path: dir + "/none.raw"}}}
+	spec := VMSpec{RuntimeDir: "/r", MachineDir: dir, GPU: GPUNative, GPUNode: "/dev/dri/renderD129", Disks: []VMDisk{{Path: dir + "/none.raw"}}}
 	cmd, err := gpuQemuCmd(spec, "/q/qemu", "/q/share", []string{"-name", "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"/bin/vmchamp", "internal", "confine", "--need-landlock", "--rw", "/r", "--rw", dir, "--rw", "/dev/kvm",
+	want := []string{"/bin/vmchamp", "internal", "confine", "--need-landlock", "--rw", "/r", "--rw", dir, "--rw", "/dev/kvm", "--rw", "/dev/dri/renderD129",
 		"--ro", "/q/share", "--ro", "/sys/dev/char", "--ro", "/sys/devices", "--ro", "/sys/bus/pci", "--", "/q/qemu", "-name", "x"}
 	if !slices.Equal(cmd.Args, want) {
 		t.Fatalf("argv\n%q\nwant\n%q", cmd.Args, want)
 	}
-	if len(cmd.ExtraFiles) != 1 || cmd.ExtraFiles[0] != f || gpuRenderFd != 3 {
-		t.Fatalf("extra files %v", cmd.ExtraFiles)
-	}
-	if strings.Contains(strings.Join(cmd.Args, " "), "/dev/dri") {
-		t.Fatal("a rule for /dev/dri")
+	if len(cmd.ExtraFiles) != 0 || strings.Contains(strings.Join(cmd.Args, " "), "--rw /dev/dri ") {
+		t.Fatalf("more than the render node: %q %v", cmd.Args, cmd.ExtraFiles)
 	}
 }
 
 func TestQemuConfineBacking(t *testing.T) {
-	p := QemuConfine("/r", "/m", []string{"/m/layer.qcow2", "/b/root.raw", "/b/root.raw", ""}, "")
+	p := QemuConfine("/r", "/m", "/dev/dri/renderD128", []string{"/m/layer.qcow2", "/b/root.raw", "/b/root.raw", ""}, "")
 	if !slices.Equal(p.RO, append([]string{"/b/root.raw"}, gpuSysfs...)) || !p.NeedLandlock || p.NoConnect {
 		t.Fatalf("%+v", p)
 	}
@@ -133,7 +128,7 @@ func TestGPUMemBudget(t *testing.T) {
 			t.Errorf("hostmem(%d) = %d, want %d", mib, got, want)
 		}
 	}
-	a := strings.Join(gpuArgs("/r", 7424), " ")
+	a := strings.Join(gpuArgs("/r", "/dev/dri/renderD128", 7424), " ")
 	if !strings.Contains(a, "hostmem=8192M,drm-mem-limit=7424M,") {
 		t.Fatal(a)
 	}

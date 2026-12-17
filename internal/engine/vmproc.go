@@ -682,11 +682,6 @@ func startQemu(ctx context.Context, spec VMSpec) (int, error) {
 		if cmd, err = gpuQemuCmd(spec, bin, data, args); err != nil {
 			return 0, fmt.Errorf("qemu: %w", err)
 		}
-		defer func() {
-			for _, f := range cmd.ExtraFiles {
-				f.Close()
-			}
-		}()
 	}
 	cmd.Stdout, cmd.Stderr = errf, errf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

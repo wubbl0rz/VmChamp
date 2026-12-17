@@ -62,7 +62,8 @@ type VMSpec struct {
 	// MachineDir, the machine's dir.
 	GPU        string
 	MachineDir string
-	GPUMemMiB  int // the GPU memory budget (GPUMemMiB)
+	GPUMemMiB  int    // the GPU memory budget (GPUMemMiB)
+	GPUNode    string // the host's render node (GPURenderNode)
 }
 
 // VMDisk is a raw disk image. Serial is its virtio serial: the guest's
@@ -194,7 +195,7 @@ func qemuArgs(s VMSpec, vendor string) []string {
 	// Without a GPU, -display none (machines without one keep this argv).
 	display := []string{"-display", "none"}
 	if s.GPU != "" {
-		display = gpuArgs(s.RuntimeDir, s.GPUMemMiB)
+		display = gpuArgs(s.RuntimeDir, s.GPUNode, s.GPUMemMiB)
 	}
 	a = append(a,
 		"-device", "pvpanic-pci",
@@ -223,6 +224,8 @@ func checkSpec(s VMSpec) error {
 		return fmt.Errorf("vm %s: gpu %q is no gpu mode", s.Name, s.GPU)
 	case s.GPU != "" && s.GPUMemMiB < 1:
 		return fmt.Errorf("vm %s: a GPU machine needs a GPU memory budget", s.Name)
+	case s.GPU != "" && (s.GPUNode == "" || strings.Contains(s.GPUNode, ",")):
+		return fmt.Errorf("vm %s: a GPU machine needs its render node", s.Name)
 	case s.GPU != "" && s.MachineDir == "":
 		return fmt.Errorf("vm %s: a GPU machine needs its machine dir (confined qemu)", s.Name)
 	}

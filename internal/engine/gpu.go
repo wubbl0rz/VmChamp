@@ -2,7 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -41,13 +40,6 @@ const (
 	displayQMPFile = "qmp-display.sock"
 )
 
-// gpuRenderFd is the render node's fd in QEMU (its first ExtraFile, kept
-// across confine's exec); -add-fd puts it in gpuFdset.
-const (
-	gpuRenderFd = 3
-	gpuFdset    = 1
-)
-
 // GPU memory: what a native-context guest allocates on the host's GPU
 // (VRAM and GTT, i.e. host RAM) is bounded neither by the guest's memory
 // nor by QEMU's cgroup (docs/notes/gpuhang-2026-12-17.md: an 8 GiB guest
@@ -84,19 +76,20 @@ func gpuHostmemMiB(mib int) int {
 	return h
 }
 
-// gpuArgs are qemu's arguments of a GPU machine: the render node vmchamp
-// opened (fd gpuRenderFd), the virtio-gpu with DRM native context only
+// gpuArgs are qemu's arguments of a GPU machine: the render node (node,
+// a path: QEMU opens it anew for each guest GPU context, as each needs an
+// open file of its own, i.e. its own GPU address space on the host;
+// gpudesk 2026-12-17: one shared fd made two guest processes' buffers
+// clash), the virtio-gpu with DRM native context only
 // (no virgl/OpenGL on the host, no Venus), keyboard and tablet for the
 // viewer, the D-Bus display for one viewer at a time over a socket
 // vmchamp hands it (p2p; dmabufs passed as they are, no EGL in QEMU) and
 // the QMP socket of that hand-off.
-func gpuArgs(run string, memMiB int) []string {
-	set := strconv.Itoa(gpuFdset)
+func gpuArgs(run, node string, memMiB int) []string {
 	mem := strconv.Itoa(memMiB) + "M"
 	hostmem := strconv.Itoa(gpuHostmemMiB(memMiB)) + "M"
 	return []string{
-		"-add-fd", "fd=" + strconv.Itoa(gpuRenderFd) + ",set=" + set + ",opaque=rendernode",
-		"-device", "virtio-gpu-gl-pci,id=gpu,drm_native_context=on,blob=on,hostmem=" + hostmem + ",drm-mem-limit=" + mem + ",xres=1920,yres=1080,drm-rendernode=/dev/fdset/" + set,
+		"-device", "virtio-gpu-gl-pci,id=gpu,drm_native_context=on,blob=on,hostmem=" + hostmem + ",drm-mem-limit=" + mem + ",xres=1920,yres=1080,drm-rendernode=" + qemuOpt(node),
 		"-device", "virtio-keyboard-pci",
 		"-device", "virtio-tablet-pci",
 		"-display", "dbus,p2p=on,gl=off,dmabuf=on",
@@ -107,13 +100,12 @@ func gpuArgs(run string, memMiB int) []string {
 // QemuConfine is the Landlock profile of a confined qemu (a GPU machine:
 // the render node sits in QEMU, security audit VM-F2): rw only its
 // runtime dir (sockets, pidfile, the host key disk), its machine dir
-// (root overlay, kernel, initrd) and /dev/kvm; read only the overlay's
-// backing files (base, feature layers), the ROMs (data) and the sysfs
-// libdrm reads about the GPU. It refuses to run without Landlock. The
-// render node itself comes as an fd (gpuRenderFd), so no rule names
-// /dev/dri.
-func QemuConfine(run, dir string, backing []string, data string) ConfineProfile {
-	p := ConfineProfile{RW: []string{run, dir, "/dev/kvm"}, NeedLandlock: true}
+// (root overlay, kernel, initrd), /dev/kvm and the one render node
+// (node; no other device of /dev/dri); read only the overlay's backing
+// files (base, feature layers), the ROMs (data) and the sysfs libdrm
+// reads about the GPU. It refuses to run without Landlock.
+func QemuConfine(run, dir, node string, backing []string, data string) ConfineProfile {
+	p := ConfineProfile{RW: []string{run, dir, "/dev/kvm", node}, NeedLandlock: true}
 	for _, b := range backing {
 		if b != "" && !strings.HasPrefix(b, dir+"/") && !slices.Contains(p.RO, b) {
 			p.RO = append(p.RO, b)
@@ -138,8 +130,8 @@ func qemuConfineArgs(p ConfineProfile, bin string, args []string) []string {
 }
 
 // gpuQemuCmd is qemu (bin, args) of the GPU machine spec: under
-// vmchamp's confine (QemuConfine; Landlock required), the render node
-// as fd gpuRenderFd. The caller closes cmd.ExtraFiles after Start.
+// vmchamp's confine (QemuConfine; Landlock required), with its render
+// node spec.GPUNode.
 func gpuQemuCmd(spec VMSpec, bin, data string, args []string) (*exec.Cmd, error) {
 	exe, err := confineExe()
 	if err != nil {
@@ -156,19 +148,18 @@ func gpuQemuCmd(spec VMSpec, bin, data string, args []string) (*exec.Cmd, error)
 		}
 		backing = append(backing, fs...)
 	}
-	gpu, err := gpuOpen()
-	if err != nil {
-		return nil, err
-	}
-	p := QemuConfine(spec.RuntimeDir, spec.MachineDir, backing, data)
+	p := QemuConfine(spec.RuntimeDir, spec.MachineDir, spec.GPUNode, backing, data)
 	cmd := exec.Command(exe, qemuConfineArgs(p, bin, args)...)
-	cmd.ExtraFiles = []*os.File{gpu} // gpuRenderFd
 	cmd.Dir = "/"
 	return cmd, nil
 }
 
-// gpuOpen opens the render node (openGPU); tests replace it.
-var gpuOpen = openGPU
+// GPURenderNode is the render node a GPU machine gets (gpuNode; tests
+// replace it).
+var GPURenderNode = func() (string, error) {
+	n, err := gpuNode()
+	return n.Path, err
+}
 
 // backingFiles are the files below the machine's root overlay (its
 // qcow2 chain without the overlay itself), as absolute paths.

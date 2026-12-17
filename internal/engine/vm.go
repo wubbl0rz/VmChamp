@@ -596,6 +596,11 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 	if s.GPU != "" {
 		spec.MachineDir = dir // its qemu is confined to it (QemuConfine)
 		spec.GPUMemMiB = GPUMemMiB(s.GPUMem)
+		node, err := GPURenderNode()
+		if err != nil {
+			return VMSpec{}, fmt.Errorf("vm %s: %w", s.Name, err)
+		}
+		spec.GPUNode = node
 	}
 	if s.Balloon {
 		kv[plan.CmdlineReclaim] = ""
