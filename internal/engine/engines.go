@@ -130,6 +130,10 @@ func RecordedEndpoint(kind, host string) Endpoint {
 	return Endpoint{Host: host, Source: SettingsSource, Kind: kind}
 }
 
+// UserEndpoint is the engine the user's environment names (ResolveEndpoint),
+// whatever a project records.
+func UserEndpoint() (Endpoint, error) { return ResolveEndpoint(os.Getenv, fileExists) }
+
 // NamedConflict is the engine the user names ($DOCKER_HOST, docker context)
 // if it differs from the recorded rec.
 func NamedConflict(rec Endpoint) (named Endpoint, ok bool) {

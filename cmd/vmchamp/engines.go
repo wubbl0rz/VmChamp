@@ -63,7 +63,7 @@ func recordEngine(ctx context.Context, p *project.Project, s *settings.Settings,
 		return nil
 	}
 	if s.EngineHost == "" {
-		ep, fresh, ok := chooseEngine(ctx, p)
+		ep, ok := chooseEngine(ctx, p)
 		if !ok {
 			return nil // no engine answers: start says so
 		}
@@ -71,28 +71,39 @@ func recordEngine(ctx context.Context, p *project.Project, s *settings.Settings,
 		if err := s.Save(path, where); err != nil {
 			return err
 		}
-		if fresh && engine.OnMac() {
-			newEngineNote(os.Stderr, ep, engine.OtherEngines(ctx, ep), engine.SwitchCommand, setupCommand(p))
-		}
 	}
 	useEngine(p, s, os.Stderr)
 	return nil
 }
 
-// chooseEngine is the engine of p's machine, else the one for a new
-// machine (fresh).
-func chooseEngine(ctx context.Context, p *project.Project) (ep engine.Endpoint, fresh, ok bool) {
+func chooseEngine(ctx context.Context, p *project.Project) (engine.Endpoint, bool) {
 	registerSavedEngines()
 	cs, _ := engine.DockerMachines(ctx)
 	if ep, ok := machineEngine(p, cs); ok {
 		ep.Kind = engine.EngineKind(ctx, ep)
-		return ep, false, true
+		return ep, true
 	}
 	cands, _ := engine.EngineCandidates(ctx)
 	if len(cands) == 0 {
-		return engine.Endpoint{}, false, false
+		return engine.Endpoint{}, false
 	}
-	return cands[0].Endpoint, true, true
+	return cands[0].Endpoint, true
+}
+
+// newEngineNoteOf is newEngineNote for p's new container machine on the
+// engine its settings s record, on a Mac only.
+// It asks the other engines before print (Task.Print) holds the progress line.
+func newEngineNoteOf(ctx context.Context, print func(func(io.Writer)), p *project.Project, s *settings.Settings) {
+	if !engine.OnMac() || !s.OnEngine() || s.EngineHost == "" {
+		return
+	}
+	ep := engine.RecordedEndpoint(s.Engine, s.EngineHost)
+	if cur, err := engine.UserEndpoint(); err == nil && engine.SameHost(cur.Host, ep.Host) {
+		ep.Source = cur.Source // the docker context that named it
+	}
+	if others := engine.OtherEngines(ctx, ep); len(others) > 0 {
+		print(func(w io.Writer) { newEngineNote(w, ep, others, engine.SwitchCommand, setupCommand(p)) })
+	}
 }
 
 // newEngineNote names the engine a new machine goes to, once, when others
