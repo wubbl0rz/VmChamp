@@ -354,6 +354,8 @@ static void kd_wheel(int32_t dy, int32_t dx)
 		kd_push(&kd_tab, e, n);
 }
 
+static int kd_wake_fd(void) { return kd_wake[0]; }
+
 static int32_t kd_setup(uint32_t ctx, uint32_t w, uint32_t h, const char *prefix)
 {
 	snprintf(kd_prefix, sizeof(kd_prefix), "%s", prefix);
@@ -408,7 +410,7 @@ func addDisplay(ctx C.uint32_t, d *krun.Display) (*screen, error) {
 	if err := check("display", C.kd_setup(ctx, C.uint32_t(d.Width), C.uint32_t(d.Height), p)); err != nil {
 		return nil, err
 	}
-	return &screen{ctx: ctx, changed: os.NewFile(uintptr(C.kd_wake[0]), "display")}, nil
+	return &screen{ctx: ctx, changed: os.NewFile(uintptr(C.kd_wake_fd()), "display")}, nil
 }
 
 // serve serves the display socket at path.
