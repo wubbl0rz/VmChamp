@@ -179,7 +179,6 @@ Possible, but missing so far:
 | a full Mac disk pauses the machine until there is space, as QEMU does | the guest gets I/O errors: keep space free (`vmchamp self status` warns) |
 | `vmchamp-notify --popup` | a notice in the Notification Center |
 | `vmchamp mounts open` (sshfs) | refused; it would need macFUSE |
-| theme `auto` | `vmchamp self config theme=light`, or `VMCHAMP_THEME` |
 | a viewer for `start --desktop` built in | `brew install tiger-vnc`, or `--no-viewer` |
 | `vmchamp fork` to another host | not tested yet |
 | bash completion with macOS's bash 3.2 | zsh, or a newer bash ([install](install.md#macos)) |

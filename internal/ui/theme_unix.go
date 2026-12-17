@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 package ui
 
 import (
@@ -9,7 +11,7 @@ import (
 // isTerminal tells whether fd is a terminal (not only a character
 // device: /dev/null is one too).
 func isTerminal(fd int) bool {
-	_, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+	_, err := unix.IoctlGetTermios(fd, getTermios)
 	return err == nil
 }
 
@@ -18,17 +20,17 @@ func isTerminal(fd int) bool {
 // raw mode meanwhile (no echo, no line editing) and gets its mode back
 // in any case.
 func queryTerminal(in, out int, timeout time.Duration) []byte {
-	old, err := unix.IoctlGetTermios(in, unix.TCGETS)
+	old, err := unix.IoctlGetTermios(in, getTermios)
 	if err != nil {
 		return nil
 	}
 	raw := *old
 	raw.Lflag &^= unix.ICANON | unix.ECHO
 	raw.Cc[unix.VMIN], raw.Cc[unix.VTIME] = 0, 0
-	if err := unix.IoctlSetTermios(in, unix.TCSETS, &raw); err != nil {
+	if err := unix.IoctlSetTermios(in, setTermios, &raw); err != nil {
 		return nil
 	}
-	defer unix.IoctlSetTermios(in, unix.TCSETS, old)
+	defer unix.IoctlSetTermios(in, setTermios, old)
 	if _, err := unix.Write(out, []byte(bgQuery)); err != nil {
 		return nil
 	}

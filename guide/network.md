@@ -101,7 +101,8 @@ embeds.
 
 Each mode has a color in the vmchamp output, the machine prompt and
 `vmchamp-info`, with a set for dark and one for light terminals. vmchamp asks
-the terminal for its background; no answer means dark.
+the terminal for its background; without an answer a Mac goes by its dark
+mode setting, Linux takes dark.
 `vmchamp self config theme=dark` (or `light`) fixes it. The machine uses the
 set of the last `vmchamp start`.
 

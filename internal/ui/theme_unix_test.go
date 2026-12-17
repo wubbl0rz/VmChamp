@@ -1,8 +1,9 @@
+//go:build linux || darwin
+
 package ui
 
 import (
 	"os"
-	"strconv"
 	"testing"
 	"time"
 
@@ -17,14 +18,11 @@ func openPTY(t *testing.T) (master, slave *os.File) {
 		t.Skipf("no pty: %v", err)
 	}
 	t.Cleanup(func() { m.Close() })
-	if err := unix.IoctlSetPointerInt(int(m.Fd()), unix.TIOCSPTLCK, 0); err != nil {
-		t.Skipf("no pty: %v", err)
-	}
-	n, err := unix.IoctlGetInt(int(m.Fd()), unix.TIOCGPTN)
+	name, err := ptsUnlock(int(m.Fd()))
 	if err != nil {
 		t.Skipf("no pty: %v", err)
 	}
-	s, err := os.OpenFile("/dev/pts/"+strconv.Itoa(n), os.O_RDWR|unix.O_NOCTTY, 0)
+	s, err := os.OpenFile(name, os.O_RDWR|unix.O_NOCTTY, 0)
 	if err != nil {
 		t.Skipf("no pty: %v", err)
 	}
@@ -38,7 +36,7 @@ func openPTY(t *testing.T) (master, slave *os.File) {
 func TestQueryTerminal(t *testing.T) {
 	m, s := openPTY(t)
 	fd := int(s.Fd())
-	before, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+	before, err := unix.IoctlGetTermios(fd, getTermios)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +62,7 @@ func TestQueryTerminal(t *testing.T) {
 		t.Errorf("light %v ok %v", l, ok)
 	}
 	restored := func(what string) {
-		after, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+		after, err := unix.IoctlGetTermios(fd, getTermios)
 		if err != nil {
 			t.Fatal(err)
 		}
