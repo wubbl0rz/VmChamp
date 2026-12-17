@@ -121,7 +121,12 @@ another. An engine that is installed but not running gets its start command
   network). vmchamp does not need that helper: it takes OrbStack's own
   socket in your home, so you can cancel the prompt.
 - **Docker Desktop:** found by its socket; vmchamp does not install or set
-  it up. Its licence asks larger companies for a paid plan.
+  it up. Its licence asks larger companies for a paid plan. Its install
+  makes its docker context the current one, so new machines go there even
+  with Colima running: `docker context use colima` switches back. A new
+  machine names its engine when others answer too, and
+  `vmchamp self status --verbose` names them all; a machine stays on its
+  engine until `vmchamp setup` moves it.
 
 All container machines share the engine VM and its kernel, as on Linux they
 share the host's; files in `/work` belong to you on the Mac, whatever user
@@ -171,6 +176,7 @@ Possible, but missing so far:
 | what | instead |
 |---|---|
 | a machine's disk file shrinks while it runs | it shrinks at `stop` and before a start |
+| a full Mac disk pauses the machine until there is space, as QEMU does | the guest gets I/O errors: keep space free (`vmchamp self status` warns) |
 | `vmchamp-notify --popup` | a notice in the Notification Center |
 | `vmchamp mounts open` (sshfs) | refused; it would need macFUSE |
 | theme `auto` | `vmchamp self config theme=light`, or `VMCHAMP_THEME` |

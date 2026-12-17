@@ -36,6 +36,12 @@ section after the version it tags).
 - On an arm64 host, `distro=arch` and `distro=cachyos` say that they
   have no arm64 image, instead of an unknown name.
 
+- On a Mac, `self status --verbose` says where the engine comes from (a
+  docker context) and names other engines that answer, with the switch.
+
+- On a Mac, a new container machine names its engine when other engines
+  answer too (Docker Desktop's install makes its context current).
+
 ### Fixed
 
 - `start --desktop` on a Mac: a viewer that ends at once is an error with
@@ -43,6 +49,12 @@ section after the version it tags).
 
 - On a Mac, a docker context whose engine is not running at all (Docker
   Desktop quit, its context still current) no longer stops vm builds.
+
+- On a Mac, a vm machine can no longer boot twice: its vm process holds a
+  lock on the disk while it runs (libkrun locks none, unlike QEMU).
+
+- A container machine whose network helper fails to start is stopped,
+  not left running without it.
 
 ### Internal
 
