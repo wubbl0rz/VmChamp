@@ -196,12 +196,13 @@ var claudeUpdateTried time.Time
 // claudeUpdateIfDue updates Claude Code in the running login machine when
 // the daily update is due (claudeUpdateDue) and this process did not just
 // fail at it (claudeUpdateRetry). line is what changed, "" when none ran.
-func claudeUpdateIfDue(ctx context.Context, run claudeRun) (line string, err error) {
+func claudeUpdateIfDue(ctx context.Context, run claudeRun, phase sayPhase) (line string, err error) {
 	now := time.Now()
 	if !claudeUpdateDue(now) || now.Sub(claudeUpdateTried) < claudeUpdateRetry {
 		return "", nil
 	}
 	claudeUpdateTried = now
+	phase.say("updating Claude Code in %s", authName)
 	return claudeUpdateNow(ctx, authProject(), run)
 }
 
@@ -210,7 +211,7 @@ func claudeUpdateIfDue(ctx context.Context, run claudeRun) (line string, err err
 // version noted, then it stops. err is what failed of it. It is loginDone
 // (authcodexrenew.go), which also does what is due for a Codex login.
 func claudeDone(ctx context.Context, run claudeRun) (updated string, err error) {
-	n, err := loginDone(ctx, run, true)
+	n, err := loginDone(ctx, run, true, nil)
 	return n.claude, err
 }
 
@@ -487,7 +488,7 @@ func (w *claudeWatch) renew(ctx context.Context, l claudeauth.Login) {
 		w.ready = l.Stamp()
 		claudeFailClear() // a start that failed before works now
 		w.o.err("renewing the login", nil)
-		switch line, err := claudeUpdateIfDue(ctx, run); {
+		switch line, err := claudeUpdateIfDue(ctx, run, nil); {
 		case err != nil:
 			w.say("auth claude: updating Claude Code: %v", err)
 		case line != "":
@@ -534,7 +535,7 @@ func (w *claudeWatch) renew(ctx context.Context, l claudeauth.Login) {
 
 // stop ends this bridge's use of the login machine (loginDone).
 func (w *claudeWatch) stop(ctx context.Context, run claudeRun) {
-	n, err := loginDone(ctx, run, true)
+	n, err := loginDone(ctx, run, true, nil)
 	if n.claude != "" {
 		w.say("auth claude: Claude Code %s", n.claude)
 	}

@@ -445,6 +445,7 @@ func (o *sayOnce) err(what string, err error) {
 type startOut interface {
 	Warn(f string, a ...any)
 	Hint(f string, a ...any)
+	Phase(f string, a ...any)
 	Pause() (resume func())
 }
 
@@ -534,17 +535,23 @@ func claudeStart(ctx context.Context, out startOut, run claudeRun, vm string) {
 func claudeStartRenew(ctx context.Context, out startOut, vm string) (claudeauth.Login, error) {
 	wctx, cancel := context.WithTimeout(ctx, claudeStartWait)
 	defer cancel()
-	resume := out.Pause() // the login machine's start shows its own lines
-	defer resume()
-	unlock, err := claudeLock(wctx, claudeStartWait)
+	s := newStartSteps(out)
+	renewed := func() bool {
+		l, err := claudeHostLogin()
+		return err == nil && l.Valid(time.Now(), claudeRefreshBefore)
+	}
+	unlock, err := s.lock(wctx, claudeStartWait, renewed)
+	if errors.Is(err, errRenewedMeanwhile) {
+		return claudeHostLogin()
+	}
 	if err != nil {
-		return claudeauth.Login{}, err
+		return claudeauth.Login{}, s.gaveUp(wctx, err)
 	}
 	defer unlock()
-	if l, err := claudeHostLogin(); err == nil && l.Valid(time.Now(), claudeRefreshBefore) {
-		return l, nil
+	if renewed() {
+		return claudeHostLogin()
 	}
-	run, _, err := claudeLoginRun(wctx)
+	run, _, err := s.loginRun(wctx)
 	if err == nil && run == nil {
 		err = errNoLoginMachine
 	}
@@ -552,21 +559,22 @@ func claudeStartRenew(ctx context.Context, out startOut, vm string) (claudeauth.
 		if wctx.Err() == nil {
 			claudeFailNote(fmt.Errorf("starting the login machine: %w", err), time.Now())
 		}
-		return claudeauth.Login{}, err
+		return claudeauth.Login{}, s.gaveUp(wctx, err)
 	}
 	defer func() {
 		// What an update changed is the status's; a failure is said.
-		if _, err := claudeDone(ctx, run); err != nil {
+		if _, err := loginDone(ctx, run, true, s.phase); err != nil {
 			out.Warn("auth claude: %v", err)
 		}
 	}()
+	s.phase("renewing the Claude login in %s", authName)
 	l, err := claudeRenew(wctx, run)
 	switch {
 	case errors.Is(err, errNoLogin):
 		return l, errNotLoggedIn
 	case err != nil:
 		claudeFailNote(err, time.Now())
-		return l, err
+		return l, s.gaveUp(wctx, err)
 	}
 	if !l.Valid(time.Now(), claudeRefreshBefore) {
 		// Not renewed: noted as a bridge does, the next start waits.
@@ -576,6 +584,7 @@ func claudeStartRenew(ctx context.Context, out startOut, vm string) (claudeauth.
 	claudeFailClear()
 	if l.Valid(time.Now(), claudeRenewBefore) {
 		// New: the other running machines get it now, before the stop.
+		s.phase("handing the new login to the running machines")
 		if _, err := claudeSpread(wctx, l.Token, vm); err != nil {
 			out.Warn("auth claude: %v", err)
 		}
