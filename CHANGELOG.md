@@ -8,6 +8,18 @@ section after the version it tags).
 
 ### Fixed
 
+- `vmchamp fork` works with a target whose ~/.bashrc prints something,
+  and with a RemoteCommand or forwards in your ssh config for it.
+
+- `vmchamp fork --vmchamp ~/path` finds vmchamp in the home on the
+  target; the progress moves during a big file too.
+
+- `vmchamp fork` leaves the Claude Code and Codex logins in the home
+  out: one login in two machines logged one of them out.
+
+- `vmchamp fork` names the ssh keys that stay here, and says how to
+  make a missing parent directory on the target.
+
 - `vmchamp start` shows each step while the login machine renews the
   Claude Code or Codex login, and goes on as soon as the new token is there.
 

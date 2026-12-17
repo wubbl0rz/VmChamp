@@ -429,7 +429,9 @@ func TestCheck(t *testing.T) {
 	refused("--no-dir, none", m, pl, noFree, "has no "+pl.Dir, "must be there")
 	q = *pl
 	q.Dir = filepath.Join(dir, "nope/app")
-	refused("no parent", base(), &q, noFree, "has no "+filepath.Join(dir, "nope"), "to put app in")
+	if re := refused("no parent", base(), &q, noFree, "has no "+filepath.Join(dir, "nope"), "to put app in"); re.Fix != "mkdir -p "+filepath.Join(dir, "nope") {
+		t.Errorf("no parent: fix %q", re.Fix)
+	}
 	m = base()
 	m.Parts = m.Parts[1:]
 	refused("dir not sent", m, pl, noFree, "not sent")
@@ -730,6 +732,79 @@ func TestProtoMismatch(t *testing.T) {
 		if err := Receive(&in, &out, "t", func(*Manifest) (*Place, error) { t.Fatal("place asked"); return nil, nil }); err == nil {
 			t.Errorf("parts %v taken", parts)
 		}
+	}
+}
+
+// The logins of Claude Code and Codex in the home stay here (a refresh
+// token in two machines logs one out); the rest of their dirs goes.
+func TestSendLeavesOutLogins(t *testing.T) {
+	home := t.TempDir()
+	for rel, s := range map[string]string{".claude/.credentials.json": "secret", ".claude/settings.json": "{}", ".codex/auth.json": "secret", ".bashrc": "x"} {
+		os.MkdirAll(filepath.Join(home, filepath.Dir(rel)), 0o700)
+		os.WriteFile(filepath.Join(home, rel), []byte(s), 0o600)
+	}
+	hs, err := MeasurePart(PartHome, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(hs.Left)
+	if !slices.Equal(hs.Left, []string{".claude/.credentials.json", ".codex/auth.json"}) || hs.Files != 4 || hs.Bytes != 3 {
+		t.Errorf("measured %+v", hs)
+	}
+	target := t.TempDir()
+	pl := place(target)
+	writable(t, pl.HomeDir)
+	m := Manifest{Name: "app", Scratch: true, From: "laptop", Settings: "x",
+		Parts: []Part{{Name: PartHome, Bytes: hs.Bytes, Files: hs.Files}}}
+	pl.Dir = ""
+	if _, _, err := run(t, m, map[string]string{PartHome: home}, pl); err != nil {
+		t.Fatal(err)
+	}
+	for rel, there := range map[string]bool{".claude/.credentials.json": false, ".codex/auth.json": false, ".claude/settings.json": true, ".bashrc": true} {
+		if _, err := os.Stat(filepath.Join(pl.HomeDir, rel)); (err == nil) != there {
+			t.Errorf("%s there: %v", rel, err == nil)
+		}
+	}
+}
+
+// Pack tells the bytes sent within a big file too, not only after it.
+func TestPackProgressInFile(t *testing.T) {
+	dir := t.TempDir()
+	const size = 4 << 20
+	os.WriteFile(filepath.Join(dir, "big"), make([]byte, size), 0o644)
+	var seen []int64
+	if _, err := Pack(io.Discard, dir, func(n int64) { seen = append(seen, n) }); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) < 8 || seen[len(seen)-1] != size || !slices.IsSorted(seen) {
+		t.Errorf("progress %d calls, last %v", len(seen), seen[len(seen)-1:])
+	}
+}
+
+// A target whose shell prints something before vmchamp runs (a greeting
+// in ~/.bashrc, which bash reads for ssh's commands too): Send skips it.
+func TestSendSkipsShellNoise(t *testing.T) {
+	toT, fromS := io.Pipe()
+	toS, fromT := io.Pipe()
+	go func() {
+		br := bufio.NewReader(toT)
+		readHello(br)
+		var m Manifest
+		readLine(br, &m)
+		// (After the manifest: a pipe has no buffer, ssh has.)
+		io.WriteString(fromT, "welcome to the target\n\x1b[1mbold\x1b[0m\n")
+		writeLine(fromT, Reply{OK: true, Proto: Proto, Notes: []string{"n"}})
+		writeLine(fromT, Reply{OK: true, Proto: Proto, Dir: "/d"})
+	}()
+	var notes []string
+	r, err := Send(toS, fromS, &Manifest{}, "target", nil, func(r Reply) { notes = r.Notes }, nil)
+	if err != nil || r.Dir != "/d" || len(notes) != 1 {
+		t.Errorf("reply %+v, notes %v, err %v", r, notes, err)
+	}
+	// Endless noise and no answer: no receiver, not read on and on.
+	noise := strings.NewReader(strings.Repeat("motd line\n", 64<<10))
+	if _, err := Send(noise, io.Discard, &Manifest{}, "target", nil, nil, nil); !errors.Is(err, ErrNoReceiver) {
+		t.Errorf("endless noise: %v", err)
 	}
 }
 

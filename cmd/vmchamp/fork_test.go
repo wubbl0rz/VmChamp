@@ -339,7 +339,7 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.WriteString("mounts = [\"~/data:rw\", \"/srv/shared\"]\ndevices = [\"1050:0407\"]\nauth = [\"ssh\"]\nclipboard = \"quiet\"\n")
+	f.WriteString("mounts = [\"~/data:rw\", \"/srv/shared\"]\ndevices = [\"1050:0407\"]\nauth = [\"ssh\"]\nssh_keys = [\"gh\"]\nclipboard = \"quiet\"\n")
 	f.Close()
 	src, err := forkSource(p, "src/app", false)
 	if err != nil {
@@ -351,12 +351,12 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	src.show(&shown, "target:src/app")
 	words := strings.Join(strings.Fields(shown.String()), " ")
 	for _, want := range []string{"mounts ~/data:rw, /srv/shared · left out: set them up there again", "usb devices 1050:0407 · left out: set them up there again",
-		"ssh agent forwarded · the target's", "clipboard quiet · the target's"} {
+		"ssh agent forwarded · the target's", "ssh keys gh · left out: add them there again", "clipboard quiet · the target's"} {
 		if !strings.Contains(words, want) {
 			t.Errorf("the question lacks %q:\n%s", want, shown.String())
 		}
 	}
-	if l := src.leftOut(); l != "mounts and usb devices" {
+	if l := src.leftOut(); l != "mounts, usb devices and ssh keys" {
 		t.Errorf("leftOut %q", l)
 	}
 	if strings.Contains(src.m.Settings, "mounts =") || strings.Contains(src.m.Settings, "devices =") || !strings.Contains(src.m.Settings, "auth = [\"ssh\"]") {
@@ -387,6 +387,44 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	se.use(t)
 	if b, _ := os.ReadFile(conf); !strings.Contains(string(b), "/srv/shared") || !strings.Contains(string(b), "1050:0407") {
 		t.Errorf("the source's settings changed:\n%s", b)
+	}
+}
+
+// The logins in the home stay here: the question names them, and the end
+// says to set them up on the target once (vmchamp auth for auth = codex).
+func TestForkShowLogins(t *testing.T) {
+	se := newForkEnv(t, "source")
+	se.use(t)
+	p := sourceProject(t, se)
+	home, _ := p.HomeDir()
+	mkfiles(t, home, map[string]string{".claude/.credentials.json": "secret"})
+	conf, _ := p.SettingsFile()
+	f, _ := os.OpenFile(conf, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString("auth = [\"codex\"]\n")
+	f.Close()
+	src, err := forkSource(p, "src/app", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := ui.SetColor(false)
+	defer ui.SetColor(old)
+	var shown, end bytes.Buffer
+	src.show(&shown, "target:src/app")
+	src.loginsHint(&end, "target")
+	if words := strings.Join(strings.Fields(shown.String()), " "); !strings.Contains(words, "logins Claude Code, Codex · left out: set up there once") {
+		t.Errorf("question:\n%s", shown.String())
+	}
+	if got, want := end.String(), "hint: the Claude Code and Codex logins stay here: set them up on target once\n  vmchamp auth · on target\n"; got != want {
+		t.Errorf("end %q, want %q", got, want)
+	}
+	if pt := src.m.Part(fork.PartHome); pt == nil || pt.Bytes != int64(len("export A=1\n")+len("secret")) {
+		t.Errorf("home part %+v: the login is not counted", pt)
+	}
+	// None: nothing said.
+	end.Reset()
+	(&forkSrc{s: &settings.Settings{}, stats: map[string]fork.Stats{}}).loginsHint(&end, "target")
+	if end.Len() > 0 {
+		t.Errorf("no logins: %q", end.String())
 	}
 }
 

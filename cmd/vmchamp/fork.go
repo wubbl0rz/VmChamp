@@ -23,7 +23,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
-	"github.com/wubbl0rz/VmChamp/internal/shq"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
@@ -166,14 +165,14 @@ func forkCmd(ctx context.Context, args []string) error {
 	if left := src.leftOut(); left != "" {
 		ui.Hint(os.Stdout, "%s left out: set them up on %s again", left, host)
 	}
+	src.loginsHint(os.Stdout, host)
 	return nil
 }
 
 // forkSend streams src to vmchamp on host over one ssh connection
 // (stdin/stdout); ssh's own prompts go to the terminal, its messages to stderr.
 func forkSend(ctx context.Context, host, vmchamp string, p *project.Project, src *forkSrc, start time.Time) (fork.Reply, error) {
-	remote := shq.Quote(vmchamp) + " internal fork-receive"
-	cmd := exec.CommandContext(ctx, "ssh", "-T", "-o", "ServerAliveInterval=15", "--", host, remote)
+	cmd := exec.CommandContext(ctx, "ssh", forkSSHArgs(host, forkRemoteCmd(vmchamp, "internal fork-receive"))...)
 	stderr := &notFoundFilter{w: os.Stderr}
 	cmd.Stderr = stderr
 	in, err := cmd.StdoutPipe()
@@ -353,7 +352,7 @@ func forkSource(p *project.Project, dirRaw string, noDir bool) (*forkSrc, error)
 		}
 	}
 	add := func(name, dir, fix string) error {
-		st, err := fork.Measure(dir)
+		st, err := fork.MeasurePart(name, dir)
 		if err != nil {
 			return err
 		}
@@ -378,6 +377,40 @@ func forkSource(p *project.Project, dirRaw string, noDir bool) (*forkSrc, error)
 	return f, nil
 }
 
+// logins are the tools whose login in the home fork leaves out (the
+// files are there, or the machine gets the tool's login from vmchamp
+// auth): "Claude Code", "Codex".
+func (f *forkSrc) logins() []string {
+	left := f.stats[fork.PartHome].Left
+	var out []string
+	if f.s.AuthClaude() || slices.Contains(left, ".claude/.credentials.json") {
+		out = append(out, "Claude Code")
+	}
+	if f.s.AuthCodex() || slices.Contains(left, ".codex/auth.json") {
+		out = append(out, "Codex")
+	}
+	return out
+}
+
+// loginsHint says after a fork that the logins left out are set up on
+// host once again (with vmchamp auth, if the settings ask for its
+// logins); nothing if none.
+func (f *forkSrc) loginsHint(w io.Writer, host string) {
+	l := f.logins()
+	if len(l) == 0 {
+		return
+	}
+	what := "the " + l[0] + " login stays here: set it up"
+	if len(l) == 2 {
+		what = "the " + l[0] + " and " + l[1] + " logins stay here: set them up"
+	}
+	fix := ""
+	if f.s.AuthClaude() || f.s.AuthCodex() {
+		fix = ui.Cyan("vmchamp auth") + ui.Aside("on "+host)
+	}
+	ui.Problem(w, ui.KindHint, what+" on "+host+" once", fix)
+}
+
 // leftOut names what of the settings fork leaves out ("mounts", "usb
 // devices", both, or ""), for the line after it.
 func (f *forkSrc) leftOut() string {
@@ -387,6 +420,12 @@ func (f *forkSrc) leftOut() string {
 	}
 	if f.s.Devices != "" {
 		w = append(w, "usb devices")
+	}
+	if f.s.AuthSSH() && len(f.s.SSHKeys) > 0 {
+		w = append(w, "ssh keys")
+	}
+	if len(w) > 2 {
+		return strings.Join(w[:len(w)-1], ", ") + " and " + w[len(w)-1]
 	}
 	return strings.Join(w, " and ")
 }
@@ -429,6 +468,17 @@ func (f *forkSrc) show(w io.Writer, to string) {
 	}
 	if f.s.AuthSSH() {
 		kv.Add("ssh agent", "%s", "forwarded"+ui.Aside("the target's, in the machine there"))
+		var keys []string
+		for _, k := range f.s.Keys() {
+			keys = append(keys, k.Name)
+		}
+		if len(keys) > 0 {
+			// The keys stay in this host's vmchamp agent.
+			kv.Add("ssh keys", "%s", strings.Join(keys, ", ")+ui.Aside("left out: add them there again"))
+		}
+	}
+	if l := f.logins(); len(l) > 0 {
+		kv.Add("logins", "%s", strings.Join(l, ", ")+ui.Aside("left out: set up there once"))
 	}
 	if f.s.Clipboard != settings.ClipboardYes {
 		kv.Add("clipboard", "%s", f.s.Clipboard.String()+ui.Aside("the target's"))

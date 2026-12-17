@@ -33,6 +33,11 @@ groups and own
 features they use. Not the machine (`vmchamp start` on the target builds a new
 one), the blocked record or logs.
 
+The logins of Claude Code and Codex in the home (`~/.claude/.credentials.json`,
+`~/.codex/auth.json`) stay here: two machines with one login log each other
+out when the tool renews it. Set them up on the target once (`vmchamp auth`
+there, or log in in the machine).
+
 Mounts and USB devices (settings `mounts` and `devices`) stay here: they are
 this host's paths and devices. Set them up on the target again
 (`vmchamp mounts add`, `vmchamp setup devices=...`). Global mounts and open
