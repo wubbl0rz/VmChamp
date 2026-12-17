@@ -65,7 +65,7 @@ checked against `tools/viewer-static/viewer-amd64.sha256`.
 Our patches (`tools/qemu-static/patches/`) are under the license of the
 files they change, not vmchamp's GPLv3: the QEMU patches under
 GPL-2.0-or-later (the parts in `ui/dbus*.c` under those files' MIT
-license), the virglrenderer patch under MIT, the vhost-device-vsock
+license), the virglrenderer patches under MIT, the vhost-device-vsock
 patches under Apache-2.0 OR BSD-3-Clause.
 
 ## Libraries linked statically into QEMU, virtiofsd and vhost-device-vsock

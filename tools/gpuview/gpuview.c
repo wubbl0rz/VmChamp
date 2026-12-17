@@ -14,7 +14,8 @@
  * in the message), Listener.Unix.Map (a shared memfd) and
  * Listener.Unix.ScanoutDMABUF2 (the guest GPU buffer as a dmabuf, imported
  * with GdkDmabufTextureBuilder, so the host's Mesa does the work: no copy
- * through the CPU). Keys and mouse go back as Keyboard/Mouse calls, the
+ * through the CPU; a buffer without a modifier, as a native context GPU
+ * gives, through EGL as a GL texture, see egl_init). Keys and mouse go back as Keyboard/Mouse calls, the
  * window size as Console.SetUIInfo. No QMP, no network, no files of its
  * own; the interface is QEMU's ui/dbus-display1.xml (QEMU 11.1).
  *
@@ -34,6 +35,7 @@
  * at most every 200 ms), for tests without a screen grabber.
  */
 #define _GNU_SOURCE
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -119,6 +121,7 @@ static struct {
 	int px_stride;
 	guint32 px_fmt;
 	Dmabuf *dmabuf;
+	struct GlImage_ *glimg; /* the dmabuf imported implicitly (modifier INVALID) */
 	guint32 fourcc, offset[MAX_PLANES], stride[MAX_PLANES];
 	int planes, bw, bh, sx, sy;
 	guint64 modifier;
@@ -211,11 +214,241 @@ static void dmabuf_unref(gpointer data)
 
 static void frame_changed(void);
 
+/* ---- implicit dmabufs through EGL ----
+ *
+ * QEMU sends DRM_FORMAT_MOD_INVALID for the guest scanouts of a native
+ * context GPU (virtio-gpu's SET_SCANOUT_BLOB carries no modifier): the
+ * layout (tiling) is only in the host kernel's buffer metadata. Only an
+ * implicit import reads it: EGL_LINUX_DMA_BUF_EXT without the modifier
+ * attributes, as QEMU's own GTK UI does, bound to a GL texture of a GDK GL
+ * context (shared with GTK's, so both GTK renderers take it). EGL and GL
+ * come from eglGetProcAddress: no link to libEGL, the viewer starts where
+ * there is none and falls back to reading the buffer as linear. */
+
+#define EGL_NONE_ 0x3038
+#define EGL_HEIGHT_ 0x3056
+#define EGL_WIDTH_ 0x3057
+#define EGL_EXTENSIONS_ 0x3055
+#define EGL_LINUX_DMA_BUF_EXT_ 0x3270
+#define EGL_LINUX_DRM_FOURCC_EXT_ 0x3271
+#define GL_TEXTURE_2D_ 0x0DE1
+#define GL_TEXTURE_MAG_FILTER_ 0x2800
+#define GL_TEXTURE_MIN_FILTER_ 0x2801
+#define GL_TEXTURE_WRAP_S_ 0x2802
+#define GL_TEXTURE_WRAP_T_ 0x2803
+#define GL_LINEAR_ 0x2601
+#define GL_CLAMP_TO_EDGE_ 0x812F
+
+/* EGL_DMA_BUF_PLANE<i>_FD_EXT, _OFFSET_EXT, _PITCH_EXT */
+static const gint32 egl_plane_attr[MAX_PLANES][3] = {
+	{ 0x3272, 0x3273, 0x3274 },
+	{ 0x3275, 0x3276, 0x3277 },
+	{ 0x3278, 0x3279, 0x327A },
+	{ 0x3440, 0x3441, 0x3442 },
+};
+
+static struct {
+	gboolean tried, ok, warned;
+	GdkGLContext *ctx;
+	void *dpy;
+	void *(*GetCurrentDisplay)(void);
+	const char *(*QueryString)(void *dpy, gint32 name);
+	void *(*CreateImageKHR)(void *dpy, void *ctx, guint32 target, void *buf, const gint32 *attrs);
+	guint32 (*DestroyImageKHR)(void *dpy, void *img);
+	gint32 (*GetError)(void);
+	void (*ImageTargetTexture2DOES)(guint32 target, void *img);
+	void (*GenTextures)(int n, guint32 *ids);
+	void (*DeleteTextures)(int n, const guint32 *ids);
+	void (*BindTexture)(guint32 target, guint32 id);
+	void (*TexParameteri)(guint32 target, guint32 name, int value);
+	guint32 (*GlGetError)(void);
+	void (*Flush)(void);
+} E;
+
+/* A dmabuf scanout as a GL texture: every GdkGLTexture of the scanout
+ * (one per update) holds a reference; the last one deletes it. */
+typedef struct GlImage_ {
+	gatomicrefcount ref;
+	guint32 tex;
+	void *img;
+	Dmabuf *d;
+} GlImage;
+
+/* The fallback, said once. */
+static void egl_warn(const char *why)
+{
+	if (E.warned)
+		return;
+	E.warned = TRUE;
+	fprintf(stderr, "warning: GPU frames without a modifier are read as linear and may look garbled · %s\n", why);
+}
+
+static gboolean egl_init(void)
+{
+	if (E.tried)
+		return E.ok;
+	E.tried = TRUE;
+	GError *err = NULL;
+	void *h = dlopen("libEGL.so.1", RTLD_NOW | RTLD_LOCAL);
+	void *(*gpa)(const char *) = h ? (void *(*)(const char *))dlsym(h, "eglGetProcAddress") : NULL;
+	if (!gpa) {
+		egl_warn("no libEGL.so.1");
+		return FALSE;
+	}
+#define RESOLVE(field, name) (E.field = (__typeof__(E.field))(dlsym(h, name) ? dlsym(h, name) : gpa(name)))
+	RESOLVE(GetCurrentDisplay, "eglGetCurrentDisplay");
+	RESOLVE(QueryString, "eglQueryString");
+	RESOLVE(CreateImageKHR, "eglCreateImageKHR");
+	RESOLVE(DestroyImageKHR, "eglDestroyImageKHR");
+	RESOLVE(GetError, "eglGetError");
+	RESOLVE(ImageTargetTexture2DOES, "glEGLImageTargetTexture2DOES");
+	RESOLVE(GenTextures, "glGenTextures");
+	RESOLVE(DeleteTextures, "glDeleteTextures");
+	RESOLVE(BindTexture, "glBindTexture");
+	RESOLVE(TexParameteri, "glTexParameteri");
+	RESOLVE(GlGetError, "glGetError");
+	RESOLVE(Flush, "glFlush");
+#undef RESOLVE
+	if (!E.GetCurrentDisplay || !E.QueryString || !E.CreateImageKHR || !E.DestroyImageKHR || !E.GetError ||
+		!E.ImageTargetTexture2DOES || !E.GenTextures || !E.DeleteTextures || !E.BindTexture || !E.TexParameteri ||
+		!E.GlGetError || !E.Flush) {
+		egl_warn("EGL or GL lacks dmabuf import");
+		return FALSE;
+	}
+	E.ctx = gdk_display_create_gl_context(gtk_widget_get_display(V.display), &err);
+	if (!E.ctx || !gdk_gl_context_realize(E.ctx, &err)) {
+		char *why = g_strdup_printf("no GL in GTK, %s", err ? err->message : "unknown error");
+		egl_warn(why);
+		g_free(why);
+		g_clear_error(&err);
+		g_clear_object(&E.ctx);
+		return FALSE;
+	}
+	gdk_gl_context_make_current(E.ctx);
+	/* GTK on X11 may use GLX: then there is no current EGL display. */
+	E.dpy = E.GetCurrentDisplay();
+	const char *ext = E.dpy ? E.QueryString(E.dpy, EGL_EXTENSIONS_) : NULL;
+	if (!E.dpy || !ext || !strstr(ext, "EGL_EXT_image_dma_buf_import")) {
+		egl_warn(E.dpy ? "EGL lacks EGL_EXT_image_dma_buf_import" : "GTK uses GLX, not EGL");
+		gdk_gl_context_clear_current();
+		g_clear_object(&E.ctx);
+		return FALSE;
+	}
+	E.ok = TRUE;
+	return TRUE;
+}
+
+/* Runs from the main loop: GTK may release a texture while it renders
+ * with its own GL context current. */
+static gboolean gl_image_free(gpointer data)
+{
+	GlImage *g = data;
+	gdk_gl_context_make_current(E.ctx);
+	E.DeleteTextures(1, &g->tex);
+	E.DestroyImageKHR(E.dpy, g->img);
+	dmabuf_unref(g->d);
+	g_free(g);
+	return G_SOURCE_REMOVE;
+}
+
+static void gl_image_unref(gpointer data)
+{
+	GlImage *g = data;
+	if (g && g_atomic_ref_count_dec(&g->ref))
+		g_idle_add(gl_image_free, g);
+}
+
+/* The current dmabuf scanout imported implicitly, or NULL (after one
+ * warning). */
+static GlImage *gl_image_new(void)
+{
+	if (!egl_init())
+		return NULL;
+	gint32 at[8 + 6 * MAX_PLANES + 1];
+	int n = 0;
+	at[n++] = EGL_WIDTH_;
+	at[n++] = V.bw;
+	at[n++] = EGL_HEIGHT_;
+	at[n++] = V.bh;
+	at[n++] = EGL_LINUX_DRM_FOURCC_EXT_;
+	at[n++] = (gint32)V.fourcc;
+	for (int i = 0; i < V.planes; i++) {
+		at[n++] = egl_plane_attr[i][0];
+		at[n++] = V.dmabuf->fd[i < V.dmabuf->n ? i : 0];
+		at[n++] = egl_plane_attr[i][1];
+		at[n++] = (gint32)V.offset[i];
+		at[n++] = egl_plane_attr[i][2];
+		at[n++] = (gint32)V.stride[i];
+	}
+	at[n++] = EGL_NONE_;
+	gdk_gl_context_make_current(E.ctx);
+	void *img = E.CreateImageKHR(E.dpy, NULL, EGL_LINUX_DMA_BUF_EXT_, NULL, at);
+	if (!img) {
+		char *why = g_strdup_printf("EGL refused the buffer, error 0x%x", (unsigned)E.GetError());
+		egl_warn(why);
+		g_free(why);
+		return NULL;
+	}
+	while (E.GlGetError() != 0)
+		; /* earlier errors are not ours (GL_NO_ERROR ends the queue) */
+	guint32 tex = 0;
+	E.GenTextures(1, &tex);
+	E.BindTexture(GL_TEXTURE_2D_, tex);
+	E.TexParameteri(GL_TEXTURE_2D_, GL_TEXTURE_MIN_FILTER_, GL_LINEAR_);
+	E.TexParameteri(GL_TEXTURE_2D_, GL_TEXTURE_MAG_FILTER_, GL_LINEAR_);
+	E.TexParameteri(GL_TEXTURE_2D_, GL_TEXTURE_WRAP_S_, GL_CLAMP_TO_EDGE_);
+	E.TexParameteri(GL_TEXTURE_2D_, GL_TEXTURE_WRAP_T_, GL_CLAMP_TO_EDGE_);
+	E.ImageTargetTexture2DOES(GL_TEXTURE_2D_, img);
+	guint32 gerr = E.GlGetError();
+	E.BindTexture(GL_TEXTURE_2D_, 0);
+	if (gerr) {
+		E.DeleteTextures(1, &tex);
+		E.DestroyImageKHR(E.dpy, img);
+		char *why = g_strdup_printf("GL refused the EGL image, error 0x%x", gerr);
+		egl_warn(why);
+		g_free(why);
+		return NULL;
+	}
+	/* The texture is made here and used in GTK's contexts. */
+	E.Flush();
+	g_debug("scanout imported through EGL (implicit modifier)");
+	GlImage *g = g_new0(GlImage, 1);
+	g_atomic_ref_count_init(&g->ref);
+	g->tex = tex;
+	g->img = img;
+	g_atomic_ref_count_inc(&V.dmabuf->ref);
+	g->d = V.dmabuf;
+	return g;
+}
+
+/* A new texture of the GL image per update: GTK sees the change (a
+ * texture is immutable for it) and redraws only the region. */
+static GdkTexture *gl_texture(GdkTexture *prev, int x, int y, int w, int h)
+{
+	GdkGLTextureBuilder *b = gdk_gl_texture_builder_new();
+	gdk_gl_texture_builder_set_context(b, E.ctx);
+	gdk_gl_texture_builder_set_id(b, V.glimg->tex);
+	gdk_gl_texture_builder_set_width(b, V.bw);
+	gdk_gl_texture_builder_set_height(b, V.bh);
+	if (prev) {
+		cairo_rectangle_int_t r = { x, y, w, h };
+		cairo_region_t *reg = cairo_region_create_rectangle(&r);
+		gdk_gl_texture_builder_set_update_texture(b, prev);
+		gdk_gl_texture_builder_set_update_region(b, reg);
+		cairo_region_destroy(reg);
+	}
+	g_atomic_ref_count_inc(&V.glimg->ref);
+	GdkTexture *t = gdk_gl_texture_builder_build(b, gl_image_unref, V.glimg);
+	g_object_unref(b);
+	return t;
+}
+
 static void clear_frame(void)
 {
 	g_clear_pointer(&V.px, pixels_unref);
-	g_clear_pointer(&V.dmabuf, dmabuf_unref);
 	g_clear_object(&V.tex);
+	g_clear_pointer(&V.glimg, gl_image_unref);
+	g_clear_pointer(&V.dmabuf, dmabuf_unref);
 	V.kind = SRC_NONE;
 	V.dirty = FALSE;
 	V.disabled = FALSE;
@@ -290,7 +523,8 @@ static GdkTexture *dmabuf_texture(GdkTexture *prev, int x, int y, int w, int h)
 	gdk_dmabuf_texture_builder_set_width(b, V.bw);
 	gdk_dmabuf_texture_builder_set_height(b, V.bh);
 	gdk_dmabuf_texture_builder_set_fourcc(b, V.fourcc);
-	/* INVALID is "implicit": QEMU's udmabuf and dumb buffers, linear. */
+	/* INVALID is "implicit", here only when EGL cannot import it: read
+	 * as linear (right for QEMU's udmabuf and dumb buffers). */
 	gdk_dmabuf_texture_builder_set_modifier(b, V.modifier == DRM_MOD_INVALID ? DRM_MOD_LINEAR : V.modifier);
 	gdk_dmabuf_texture_builder_set_premultiplied(b, TRUE);
 	gdk_dmabuf_texture_builder_set_n_planes(b, V.planes);
@@ -320,6 +554,15 @@ static GdkTexture *dmabuf_texture(GdkTexture *prev, int x, int y, int w, int h)
 		g_clear_error(&err);
 	}
 	return t;
+}
+
+/* The texture of the dmabuf scanout, the region (x, y, w, h) changed
+ * since prev, or all of it (prev NULL). */
+static GdkTexture *scanout_texture(GdkTexture *prev, int x, int y, int w, int h)
+{
+	if (V.glimg)
+		return gl_texture(prev, x, y, w, h);
+	return dmabuf_texture(prev, x, y, w, h);
 }
 
 static GdkTexture *current_texture(void)
@@ -746,7 +989,11 @@ static void scanout_dmabuf(int *fds, int nfds, int x, int y, int w, int h, const
 	 * false): false is an ordinary top-down buffer, as virtio-gpu's. */
 	V.flip = y0_top;
 	V.warned = FALSE;
-	V.tex = dmabuf_texture(NULL, 0, 0, 0, 0);
+	/* An explicit modifier goes to GTK as a dmabuf; INVALID (the layout
+	 * is in the kernel's buffer metadata) only EGL can import. */
+	if (mod == DRM_MOD_INVALID)
+		V.glimg = gl_image_new();
+	V.tex = scanout_texture(NULL, 0, 0, 0, 0);
 	frame_changed();
 	show_window();
 }
@@ -857,7 +1104,7 @@ static void on_listener_call(GDBusConnection *c, const char *sender, const char 
 		gint32 x, y, w, h;
 		g_variant_get(p, "(iiii)", &x, &y, &w, &h);
 		if (V.kind == SRC_DMABUF) {
-			GdkTexture *t = dmabuf_texture(V.tex, x, y, w, h);
+			GdkTexture *t = scanout_texture(V.tex, x, y, w, h);
 			if (t) {
 				g_clear_object(&V.tex);
 				V.tex = t;

@@ -300,9 +300,10 @@ shows in vmchamp's viewer ([start --desktop](start.md#the-desktop-of-a-gpu-machi
   fails in the machine, the host keeps its memory.
 
 - **Host:** an AMD render node (`/dev/dri/renderD*`, driver `amdgpu`) your
-  user may open (group `render`), and Landlock (Linux 5.13+). QEMU then runs
-  confined: files only in the machine's own dirs, its base, `/dev/kvm` and
-  that one render node.
+  user may open (group `render`). With Landlock (Linux 5.13+, active in
+  `/sys/kernel/security/lsm`) QEMU runs confined: files only in the
+  machine's own dirs, its base, `/dev/kvm` and that one render node.
+  Without it `start` warns and QEMU runs with seccomp only.
 - **Machine:** CachyOS or Arch for now (their Mesa has `amdgpu-virtio`);
   the feature `plasma` brings the desktop.
 - **Trust:** the machine's programs send command buffers to the host's GPU
