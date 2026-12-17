@@ -95,7 +95,7 @@ func features(ctx context.Context, args []string) error {
 	}
 	switch sub {
 	case "new":
-		return newFeature(ctx, dir, name, *o.from, b)
+		return newFeature(os.Stdout, dir, name, *o.from, b)
 	case "edit":
 		return editFeature(ctx, dir, name, b)
 	case "delete":
@@ -225,8 +225,9 @@ func ownFeature(name, verb string, builtin map[string]*guest.Feature) error {
 }
 
 // newFeature creates the user's feature from featureTemplate, or as a copy
-// of from, and opens it in the editor.
-func newFeature(ctx context.Context, dir, name, from string, builtin map[string]*guest.Feature) error {
+// of from, and checks it. It opens no editor, terminal or not: features
+// edit does.
+func newFeature(w io.Writer, dir, name, from string, builtin map[string]*guest.Feature) error {
 	if err := ownFeature(name, "made anew", builtin); err != nil {
 		return err
 	}
@@ -258,7 +259,18 @@ func newFeature(ctx context.Context, dir, name, from string, builtin map[string]
 	if err != nil {
 		return err
 	}
-	return editFeatureFile(ctx, os.Stdout, path, name, builtin)
+	groupsFile, err := project.GroupsFile()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "made feature %s %s\n", name, ui.Dim("· "+tildeHome(path, homeDir())))
+	edit := ui.Cyan("vmchamp features edit " + name)
+	// No project has it yet: what a broken one costs does not matter.
+	if _, err := readFeature(w, path, name, nil, []byte(text), builtin, groupsFile); err != nil {
+		return fmt.Errorf("%s does not read: %v; change it: %s", path, err, edit)
+	}
+	ui.Hint(w, "change it with %s or any editor, then %s tries it", edit, ui.Cyan("vmchamp features test "+name))
+	return nil
 }
 
 // featureCopy is from's manifest (built-in first) with a first line saying
@@ -322,24 +334,8 @@ func editFeatureFile(ctx context.Context, w io.Writer, path, name string, builti
 				return err
 			}
 		}
-		cost := "projects with " + name + " fail to start until it does"
-		warns, err := checkFeature(name, b, builtin)
-		var hides []string
+		cost, err := readFeature(w, path, name, old, b, builtin, groupsFile)
 		if err == nil {
-			if hides, err = checkFeatureFilter(name, b, builtin, filepath.Dir(path), groupsFile); err != nil {
-				cost = "a running machine keeps the features' groups of the last time all read; one started now has none of its groups (rules with them are broken) until it does"
-			}
-		}
-		if err == nil {
-			for _, m := range warns {
-				ui.Warn(w, "%s", m)
-			}
-			for _, h := range hides {
-				ui.Warn(w, "%s", h)
-			}
-			for _, l := range groupChangeInfo(changedGroups(name, old, b), "changed") {
-				ui.Hint(w, "%s", l)
-			}
 			fmt.Fprintf(w, "%s saved: %s tries it, %s gives it to the project\n", name, ui.Cyan("vmchamp features test "+name), ui.Cyan("vmchamp features add "+name))
 			return nil
 		}
@@ -355,6 +351,33 @@ func editFeatureFile(ctx context.Context, w io.Writer, path, name string, builti
 			return fmt.Errorf("%s does not read: %s (%s)", path, cost, ui.Cyan("vmchamp features edit "+name))
 		}
 	}
+}
+
+// readFeature checks the feature name in path (its text b, old before) and
+// its filter. If it reads, it shows the warnings and what a change of its
+// groups means; else it returns the error and what it costs.
+func readFeature(w io.Writer, path, name string, old, b []byte, builtin map[string]*guest.Feature, groupsFile string) (cost string, err error) {
+	cost = "projects with " + name + " fail to start until it does"
+	warns, err := checkFeature(name, b, builtin)
+	var hides []string
+	if err == nil {
+		if hides, err = checkFeatureFilter(name, b, builtin, filepath.Dir(path), groupsFile); err != nil {
+			cost = "a running machine keeps the features' groups of the last time all read; one started now has none of its groups (rules with them are broken) until it does"
+		}
+	}
+	if err != nil {
+		return cost, err
+	}
+	for _, m := range warns {
+		ui.Warn(w, "%s", m)
+	}
+	for _, h := range hides {
+		ui.Warn(w, "%s", h)
+	}
+	for _, l := range groupChangeInfo(changedGroups(name, old, b), "changed") {
+		ui.Hint(w, "%s", l)
+	}
+	return "", nil
 }
 
 // checkFeature errors if the manifest does not parse or is too large; else it

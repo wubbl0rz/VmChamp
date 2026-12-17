@@ -299,8 +299,8 @@ which keeps the project from starting.
 ```text
 Usage: vmchamp features new NAME [--from FEATURE]
 
-Make your own feature in ~/.config/vmchamp/features/NAME.toml and
-open it in the editor; vmchamp checks it when the editor closes.
+Make your own feature in ~/.config/vmchamp/features/NAME.toml from
+a template and check it. No editor opens: vmchamp features edit NAME.
 
 Options:
   --from FEATURE  start from a copy of FEATURE, not the template
@@ -311,9 +311,11 @@ Examples:
   vmchamp features new mydocker --from docker
 ```
 
-Create `~/.config/vmchamp/features/NAME.toml` from a short template and open it
-in `$VISUAL` or `$EDITOR`, else vi. The template installs `tree` on every
-family and has commented-out lines for a script and services.
+Create `~/.config/vmchamp/features/NAME.toml` from a short template and check
+it, as `features edit` does when the editor closes. No editor opens, with a
+terminal or without: change the file with `vmchamp features edit NAME` or any
+editor. The template installs `tree` on every family and has commented-out
+lines for a script and services.
 
 `--from FEATURE` starts from a copy of another feature, built-in or yours,
 comments and all. FEATURE stays unchanged. A copy of a built-in hides its
