@@ -53,8 +53,12 @@ var plasmaEnv = []string{"XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=KDE", 
 // ErrPlasmaStopped: vmchamp-plasma status found no Plasma (exit 3).
 var ErrPlasmaStopped = errors.New("Plasma does not run")
 
+// PlasmaPasteMax is the most bytes paste takes: the host's viewer sends
+// no more either.
+const PlasmaPasteMax = 1 << 20
+
 // PlasmaUsage is vmchamp-plasma's help.
-const PlasmaUsage = `usage: vmchamp-plasma start|stop|status
+const PlasmaUsage = `usage: vmchamp-plasma start|stop|status|paste
 
 KDE Plasma (Wayland) on this machine GPU screen (feature plasma, setting
 gpu): a session of yours on seat0, as after a login there. It runs until
@@ -64,6 +68,8 @@ viewer keeps it.
   start    start it (nothing if it runs); returns once KWin is up
   stop     stop it, and every program on it
   status   say whether it runs (exit 3 if not)
+  paste    put stdin (UTF-8 text, at most 1 MiB) into its clipboard; the
+           host's viewer runs it on a paste key (Ctrl+V)
 
 The user sees it from the host with: vmchamp start --desktop
 Wayland programs started with WAYLAND_DISPLAY set to KWin's socket

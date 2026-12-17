@@ -1,6 +1,7 @@
 package guest
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
+
+	"github.com/godbus/dbus/v5"
 )
 
 // plasmaSystemctl runs systemctl (a seam for tests, which never run it).
@@ -34,6 +38,8 @@ func Plasma(w io.Writer, args []string) error {
 		return ErrHelp
 	case "session":
 		return plasmaSessionExec()
+	case "paste":
+		return plasmaPaste(plasmaStdin)
 	case "start", "stop", "status":
 	default:
 		return ErrUsage
@@ -176,4 +182,50 @@ func plasmaSessionExec() error {
 		argv = argv[1:]
 	}
 	return syscall.Exec(argv[0], argv, os.Environ())
+}
+
+// plasmaStdin is what paste reads (a seam for tests).
+var plasmaStdin io.Reader = os.Stdin
+
+// plasmaClipboard sets Plasma's clipboard (a seam for tests).
+var plasmaClipboard = klipperSet
+
+// plasmaPaste is vmchamp-plasma paste: stdin, valid UTF-8 of at most
+// PlasmaPasteMax bytes, into Plasma's clipboard. Through Klipper (the
+// clipboard of plasmashell), on the session bus: no wl-copy whose
+// process would have to serve the text, nothing to install.
+func plasmaPaste(in io.Reader) error {
+	b, err := io.ReadAll(io.LimitReader(in, PlasmaPasteMax+1))
+	if err != nil {
+		return err
+	}
+	switch {
+	case len(b) > PlasmaPasteMax:
+		return fmt.Errorf("paste: more than %d bytes", PlasmaPasteMax)
+	case !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0:
+		return errors.New("paste: only text (UTF-8, no NUL)")
+	}
+	return plasmaClipboard(string(b))
+}
+
+// klipperSet puts text into Klipper's clipboard on the user's session
+// bus ($XDG_RUNTIME_DIR/bus, also over ssh without a session's env).
+func klipperSet(text string) error {
+	conn, err := dbus.Dial("unix:path=" + filepath.Join(runtimeDir(), "bus"))
+	if err != nil {
+		return fmt.Errorf("paste: the session bus: %w", err)
+	}
+	defer conn.Close()
+	if err := conn.Auth(nil); err != nil {
+		return fmt.Errorf("paste: the session bus: %w", err)
+	}
+	if err := conn.Hello(); err != nil {
+		return fmt.Errorf("paste: the session bus: %w", err)
+	}
+	obj := conn.Object("org.kde.klipper", "/klipper")
+	call := obj.Call("org.kde.klipper.klipper.setClipboardContents", 0, text)
+	if call.Err != nil {
+		return fmt.Errorf("paste: Plasma's clipboard (Klipper; does Plasma run? vmchamp-plasma status): %w", call.Err)
+	}
+	return nil
 }

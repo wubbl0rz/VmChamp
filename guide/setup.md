@@ -113,7 +113,7 @@ Under advanced (Enter opens it):
 | `git` | take over the host's git identity; default yes |
 | `nested` | vm only: VMs inside the machine (nested KVM); the user joins group `kvm` |
 | `clone` | `/work` is a git repo of the machine itself (below) |
-| `clipboard` | `yes`: `vmchamp-copy` sets the host clipboard with a notification; `quiet`: without; `no`: refused; applies at once |
+| `clipboard` | `yes`: `vmchamp-copy` sets the host clipboard with a notification; `quiet`: without; `no`: refused, and the GPU desktop's viewer pastes nothing from the host; applies at once |
 | `notify` | `yes` (default): `vmchamp-notify` shows its notices on this host's desktop, or in your ssh terminal; `no`: nothing; applies at once |
 
 `max` is all host CPUs but one and 2/3 of its memory. Containers have no size,

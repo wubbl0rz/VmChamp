@@ -142,6 +142,13 @@ hold.
 - Closing the window ends only the viewer; the machine and its desktop keep
   running, and the next `start --desktop` attaches again.
 - `--no-viewer` is refused: the frames are buffers on this host's GPU.
+- Paste from the host: Ctrl+V, Ctrl+Shift+V or Shift+Insert in the viewer
+  first puts the host's clipboard text (up to 1 MiB) into Plasma's
+  clipboard, then the key goes on. Only on these keys in the focused
+  window, never in the background; the same text is not sent twice, so a
+  copy made in the machine in between stays its paste. Off with
+  [clipboard](setup.md#settings) `no`. Copying out of the machine:
+  `vmchamp-copy`.
 - The viewer: `VMCHAMP_GPUVIEW`, else the vmchamp one. It needs GTK 4.14 or
   newer and the host's Mesa (X11 or Wayland).
 

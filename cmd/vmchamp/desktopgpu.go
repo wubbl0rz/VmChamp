@@ -10,6 +10,7 @@ package main
 // attaches again.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
@@ -40,10 +42,77 @@ var gpuViewer = func() (string, error) {
 	return path, err
 }
 
-// gpuViewerArgs are the viewer's arguments: the display socket's fd and
-// the window title (the machine's name).
-func gpuViewerArgs(title string) []string {
-	return []string{"--fd", strconv.Itoa(gpuViewerFd), "--title", title}
+// gpuViewerArgs are the viewer's arguments: the display socket's fd, the
+// window title (the machine's name) and paste, the command that puts its
+// stdin into the machine's clipboard (one --paste per word; none: the
+// viewer pastes nothing from the host).
+func gpuViewerArgs(title string, paste []string) []string {
+	args := []string{"--fd", strconv.Itoa(gpuViewerFd), "--title", title}
+	for _, a := range paste {
+		args = append(args, "--paste", a)
+	}
+	return args
+}
+
+// gpuPasteCommand is the viewer's paste command for p (internal
+// gpu-paste), none with clipboard=no.
+func gpuPasteCommand(p *project.Project, conf, alias string) []string {
+	if desktopClipOff(p) {
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	path, err := p.SettingsFile()
+	if err != nil {
+		return nil
+	}
+	return []string{exe, "internal", "gpu-paste", path, conf, alias}
+}
+
+// gpuPasteWait is how long a paste may take to reach the machine.
+const gpuPasteWait = 10 * time.Second
+
+// gpuPasteSSH runs the paste in the machine (sshMachine), with the text
+// from gpuPasteStdin; tests replace both.
+var (
+	gpuPasteSSH             = sshMachine
+	gpuPasteStdin io.Reader = os.Stdin
+)
+
+// runGPUPaste is internal gpu-paste SETTINGS CONF ALIAS, which the GPU
+// viewer runs when the user pastes into its window (Ctrl+V, its own
+// keys, never in the background): stdin, UTF-8 text of at most
+// guest.PlasmaPasteMax bytes, into the machine's clipboard (Plasma's).
+// The settings are read again each time: clipboard=no set since the
+// viewer started refuses it.
+func runGPUPaste(ctx context.Context, args []string) error {
+	fl := newFlags("internal gpu-paste")
+	parseFlags(fl, args)
+	if fl.NArg() != 3 {
+		commandError(fl.Name(), "want SETTINGS CONF ALIAS")
+	}
+	// Settings gone (the machine removed): refused too.
+	if _, err := os.Stat(fl.Arg(0)); err != nil {
+		return fmt.Errorf("paste: the machine's settings: %w", err)
+	}
+	if clipOffAt(fl.Arg(0)) {
+		return errors.New("paste: the machine's setting clipboard is no")
+	}
+	b, err := io.ReadAll(io.LimitReader(gpuPasteStdin, guest.PlasmaPasteMax+1))
+	if err != nil {
+		return err
+	}
+	if len(b) > guest.PlasmaPasteMax {
+		return fmt.Errorf("paste: more than %d bytes", guest.PlasmaPasteMax)
+	}
+	if !utf8.Valid(b) {
+		return errors.New("paste: only UTF-8 text")
+	}
+	ctx, cancel := context.WithTimeout(ctx, gpuPasteWait)
+	defer cancel()
+	return gpuPasteSSH(ctx, fl.Arg(1), fl.Arg(2), guest.PlasmaCommand+" paste", bytes.NewReader(b), io.Discard)
 }
 
 // checkGPUDesktop is checkDesktop for a GPU machine: the feature that
@@ -102,7 +171,8 @@ func openGPUDesktop(ctx context.Context, conf string, p *project.Project) error 
 		return err
 	}
 	defer log.Close()
-	c := exec.Command(viewer, gpuViewerArgs(p.Name)...)
+	alias := thisSetup().Alias(p.Name)
+	c := exec.Command(viewer, gpuViewerArgs(p.Name, gpuPasteCommand(p, conf, alias))...)
 	c.ExtraFiles = []*os.File{sock} // gpuViewerFd
 	c.Stdout, c.Stderr = log, log
 	c.SysProcAttr = detachedProc()

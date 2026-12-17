@@ -10,7 +10,7 @@ defaults and the settings of `vmchamp self config` (`~/.config/vmchamp/config.to
 | `VMCHAMP_DIR` | keep config, cache and data under this absolute directory instead of the XDG directories; vmchamp then sees only the projects and machines kept there, also on a Docker or Podman it shares with other setups (see [start](start.md)) | `VMCHAMP_DIR=/srv/vmchamp` |
 | `VMCHAMP_ENGINE` | `vm` (its only value) ignores the host's Docker or Podman: vm bases build in the builder vm, containers cannot run | `VMCHAMP_ENGINE=vm` |
 | `VMCHAMP_EDITOR` | the editor `vmchamp-open` opens in: `zed`, `vscode`, `cursor` or `jetbrains`; unset, the first of them on the host. Set it where `vmchamp start` runs | `VMCHAMP_EDITOR=zed` |
-| `VMCHAMP_GPUVIEW` | the viewer `vmchamp start --desktop` opens for a GPU machine (setting `gpu`), instead of the vmchamp one; it gets `--fd 3 --title NAME` | `VMCHAMP_GPUVIEW=~/src/gpuview` |
+| `VMCHAMP_GPUVIEW` | the viewer `vmchamp start --desktop` opens for a GPU machine (setting `gpu`), instead of the vmchamp one; it gets `--fd 3 --title NAME` and, unless clipboard=no, `--paste ARG`… (the command that sets the machine's clipboard from stdin) | `VMCHAMP_GPUVIEW=~/src/gpuview` |
 | `VMCHAMP_VNCVIEWER` | the VNC viewer `vmchamp start --desktop` opens, instead of the vmchamp one (built in) or the host's `vncviewer`; it gets `-SendPrimary=0` and the socket path | `VMCHAMP_VNCVIEWER=/usr/bin/vncviewer` |
 | `VMCHAMP_THEME` | `dark` or `light`: the colors when the config's `theme` is `auto`, without asking the terminal | `VMCHAMP_THEME=light` |
 

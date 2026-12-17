@@ -64,6 +64,11 @@ func desktopClipOff(p *project.Project) bool {
 	if err != nil {
 		return true
 	}
+	return clipOffAt(path)
+}
+
+// clipOffAt is desktopClipOff of the settings file at path.
+func clipOffAt(path string) bool {
 	s, err := settings.Load(path)
 	return err != nil || (s != nil && s.Clipboard == settings.ClipboardNo)
 }

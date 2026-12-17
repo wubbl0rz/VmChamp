@@ -233,7 +233,7 @@ hint = "take podman"
 - `plasma`: KDE Plasma (Wayland) on the GPU screen of a vm (setting `gpu`),
   not in a VNC server: `vmchamp start --desktop` shows it. Arch and CachyOS
   only (their Mesa has the amdgpu-virtio driver the GPU needs). In the
-  machine, `vmchamp-plasma start|stop|status` runs it as your user, a logind
+  machine, `vmchamp-plasma start|stop|status|paste` runs it as your user, a logind
   session on seat0 without a display manager (unit `vmchamp-plasma@USER`,
   its log in `$XDG_RUNTIME_DIR/vmchamp-plasma.log`). Lean: Konsole, no file
   manager; `eglinfo`, `vulkaninfo`, `glmark2` and `vkmark` to measure the

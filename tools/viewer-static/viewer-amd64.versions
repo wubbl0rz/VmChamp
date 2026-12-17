@@ -10,7 +10,7 @@ libXinerama 1.1.6 sha256:d00fc1599c303dc5cbc122b8068bdc7405d6fcb19060f4597fc51bd
 libXrandr 1.5.5 sha256:72b922c2e765434e9e9f0960148070bd4504b288263e2868a4ccce1b7cf2767a
 libXdamage 1.1.7 sha256:127067f521d3ee467b97bcb145aeba1078e2454d448e8748eb984d5b397bde24
 image alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc (viewer, pack)
-gpuview-src gpuview.c sha256:653cd56b360cfb48263887ff14cc0cceea0e8cc91086bd5b447be9bf219496dd
+gpuview-src gpuview.c sha256:6a6e40fa450206ca9962afe5c6615abdc00bd992d99b81b4ffe1c1644a1075e4
 gpuview-src keymap.h sha256:3528f5b890a18a42c8d6c5769502fa9722fea2d845e3736a2c102929976222b2
 gpuview needs glibc >= 2.34, gtk >= 4.14 (built with 4.14.5)
 gpuview links libgtk-4.so.1 libcairo.so.2 libgio-2.0.so.0 libgobject-2.0.so.0 libglib-2.0.so.0 libc.so.6

@@ -31,6 +31,9 @@
  * X8 memory formats). Built in tools/release/Dockerfile (stage gpuview),
  * shipped in the viewer bundle; docs/dev/viewer-static.md.
  *
+ * --paste ARG (repeated) is the command that sets the guest's clipboard
+ * from stdin, run on a paste key (see "paste" below); none: no paste.
+ *
  * Debug: --dump-frame FILE writes the frame shown as PNG (after changes,
  * at most every 200 ms), for tests without a screen grabber.
  */
@@ -57,7 +60,7 @@
 #include "keymap.h"
 
 #define PROG "vmchamp-gpuview"
-#define USAGE "  " PROG " --fd N --title TEXT\n"
+#define USAGE "  " PROG " --fd N --title TEXT [--paste ARG]...\n"
 
 #define CONSOLE_PATH "/org/qemu/Display1/Console_0"
 #define LISTENER_PATH "/org/qemu/Display1/Listener"
@@ -953,21 +956,172 @@ static void key(guint keycode, gboolean down)
 	call(IF_KEYBOARD, down ? "Press" : "Release", g_variant_new("(u)", q));
 }
 
+/* ---- paste: the host's clipboard into the guest ----
+ *
+ * Only on a paste key (Ctrl+V, Ctrl+Shift+V, Shift+Insert) in this
+ * window, which has the keyboard then: the host's clipboard text goes to
+ * the guest's clipboard first (the --paste command, vmchamp's: over ssh
+ * into Plasma's Klipper; no --paste with clipboard=no), then the key.
+ * Nothing goes in the background. Keys typed meanwhile wait, in order.
+ * The same text again is not sent again: what the guest copied itself
+ * in between then stays its paste. */
+
+#define PASTE_MAX (1 << 20) /* bytes; vmchamp's helper refuses more too */
+#define PASTE_WAIT 5000     /* ms: then the key goes on without the text */
+
+static char **paste_argv;   /* NULL: no paste from the host */
+static char *paste_last;    /* the text the guest got last */
+static guint paste_gen;     /* the paste in flight; 0 none */
+static guint paste_timer;
+static struct {
+	guint keycode;
+	gboolean down;
+} paste_q[64];
+static int paste_n;
+
+static gboolean is_paste_key(guint keyval, GdkModifierType st)
+{
+	st &= GDK_CONTROL_MASK | GDK_SHIFT_MASK | GDK_ALT_MASK | GDK_SUPER_MASK | GDK_META_MASK;
+	if ((keyval == GDK_KEY_v || keyval == GDK_KEY_V) &&
+		(st == GDK_CONTROL_MASK || st == (GDK_CONTROL_MASK | GDK_SHIFT_MASK)))
+		return TRUE;
+	return (keyval == GDK_KEY_Insert || keyval == GDK_KEY_KP_Insert) && st == GDK_SHIFT_MASK;
+}
+
+/* The waiting keys go to the guest; the paste in flight is over. */
+static void paste_flush(void)
+{
+	paste_gen = 0;
+	if (paste_timer) {
+		g_source_remove(paste_timer);
+		paste_timer = 0;
+	}
+	for (int i = 0; i < paste_n; i++)
+		key(paste_q[i].keycode, paste_q[i].down);
+	paste_n = 0;
+}
+
+static void paste_queue(guint keycode, gboolean down)
+{
+	if (paste_n == G_N_ELEMENTS(paste_q))
+		paste_flush();
+	paste_q[paste_n].keycode = keycode;
+	paste_q[paste_n].down = down;
+	paste_n++;
+}
+
+static gboolean paste_timeout(gpointer d)
+{
+	paste_timer = 0;
+	fprintf(stderr, "warning: paste: the guest's clipboard took longer than %d ms, the key goes on\n", PASTE_WAIT);
+	paste_flush();
+	return G_SOURCE_REMOVE;
+}
+
+typedef struct {
+	guint gen;
+	char *text;
+} PasteJob;
+
+static void paste_sent(GObject *o, GAsyncResult *res, gpointer d)
+{
+	PasteJob *j = d;
+	GError *err = NULL;
+	char *err_out = NULL;
+	GSubprocess *sp = G_SUBPROCESS(o);
+	if (!g_subprocess_communicate_utf8_finish(sp, res, NULL, &err_out, &err)) {
+		fprintf(stderr, "warning: paste: %s\n", err->message);
+		g_error_free(err);
+	} else if (!g_subprocess_get_successful(sp)) {
+		fprintf(stderr, "warning: paste: the guest's clipboard was not set: %s\n", err_out ? g_strstrip(err_out) : "");
+	} else {
+		g_free(paste_last);
+		paste_last = j->text;
+		j->text = NULL;
+	}
+	if (j->gen == paste_gen)
+		paste_flush();
+	g_free(err_out);
+	g_free(j->text);
+	g_free(j);
+	g_object_unref(sp);
+}
+
+static void paste_got_text(GObject *o, GAsyncResult *res, gpointer d)
+{
+	guint gen = GPOINTER_TO_UINT(d);
+	char *text = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(o), res, NULL);
+	if (gen != paste_gen) {
+		g_free(text);
+		return;
+	}
+	/* No text (an image, nothing): the guest pastes what it has. */
+	if (!text || !*text || (paste_last && g_str_equal(text, paste_last))) {
+		g_free(text);
+		paste_flush();
+		return;
+	}
+	if (strlen(text) > PASTE_MAX) {
+		fprintf(stderr, "warning: paste: the clipboard has %zu bytes, at most %d go into the guest\n", strlen(text), PASTE_MAX);
+		g_free(text);
+		paste_flush();
+		return;
+	}
+	GError *err = NULL;
+	GSubprocess *sp = g_subprocess_newv((const char *const *)paste_argv,
+		G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_PIPE, &err);
+	if (!sp) {
+		fprintf(stderr, "warning: paste: %s\n", err->message);
+		g_error_free(err);
+		g_free(text);
+		paste_flush();
+		return;
+	}
+	PasteJob *j = g_new0(PasteJob, 1);
+	j->gen = gen;
+	j->text = text;
+	g_subprocess_communicate_utf8_async(sp, text, NULL, paste_sent, j);
+}
+
+static void paste_start(void)
+{
+	static guint gens;
+	paste_gen = ++gens ? gens : ++gens;
+	paste_timer = g_timeout_add(PASTE_WAIT, paste_timeout, NULL);
+	gdk_clipboard_read_text_async(gtk_widget_get_clipboard(V.display), NULL, paste_got_text,
+		GUINT_TO_POINTER(paste_gen));
+}
+
 static gboolean on_key_pressed(GtkEventControllerKey *c, guint keyval, guint keycode, GdkModifierType st, gpointer d)
 {
+	if (paste_gen) {
+		paste_queue(keycode, TRUE);
+		return TRUE;
+	}
+	if (paste_argv && is_paste_key(keyval, st)) {
+		paste_queue(keycode, TRUE);
+		paste_start();
+		return TRUE;
+	}
 	key(keycode, TRUE);
 	return TRUE;
 }
 
 static void on_key_released(GtkEventControllerKey *c, guint keyval, guint keycode, GdkModifierType st, gpointer d)
 {
+	if (paste_gen) {
+		paste_queue(keycode, FALSE);
+		return;
+	}
 	key(keycode, FALSE);
 }
 
 static void on_active(GObject *o, GParamSpec *p, gpointer d)
 {
-	if (!gtk_window_is_active(GTK_WINDOW(V.window)))
+	if (!gtk_window_is_active(GTK_WINDOW(V.window))) {
+		paste_flush();
 		release_all();
+	}
 }
 
 /* ---- mouse ---- */
@@ -1621,11 +1775,12 @@ static int usage_error(const char *fmt, const char *arg)
 int main(int argc, char **argv)
 {
 	const char *title = "vmchamp", *fdarg = NULL;
+	GPtrArray *paste = g_ptr_array_new();
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i], *v = NULL;
-		const char *opts[] = { "--fd", "--title", "--dump-frame" };
+		const char *opts[] = { "--fd", "--title", "--dump-frame", "--paste" };
 		int which = -1;
-		for (int o = 0; o < 3; o++) {
+		for (int o = 0; o < 4; o++) {
 			size_t l = strlen(opts[o]);
 			if (!strncmp(a, opts[o], l) && (a[l] == 0 || a[l] == '=')) {
 				which = o;
@@ -1649,8 +1804,16 @@ int main(int argc, char **argv)
 			fdarg = v;
 		else if (which == 1)
 			title = v;
-		else
+		else if (which == 2)
 			V.dump = v;
+		else
+			g_ptr_array_add(paste, (gpointer)v);
+	}
+	if (paste->len) {
+		g_ptr_array_add(paste, NULL);
+		paste_argv = (char **)g_ptr_array_free(paste, FALSE);
+	} else {
+		g_ptr_array_free(paste, TRUE);
 	}
 	if (!fdarg)
 		return usage_error("%s is missing", "--fd");
