@@ -6,6 +6,11 @@ section after the version it tags).
 
 ## Unreleased
 
+### Fixed
+
+- `vmchamp start` shows each step while the login machine renews the
+  Claude Code or Codex login, and goes on as soon as the new token is there.
+
 ## v0.1.0-beta.3 — 2026-12-16
 
 ### New

@@ -247,13 +247,14 @@ func countRefresh(t *testing.T, do func()) *atomic.Int32 {
 
 // fakeStartOut is a machine start's task.
 type fakeStartOut struct {
-	warns, hints []string
-	paused       int
+	warns, hints, phases []string
+	paused               int
 }
 
-func (o *fakeStartOut) Warn(f string, a ...any) { o.warns = append(o.warns, fmt.Sprintf(f, a...)) }
-func (o *fakeStartOut) Hint(f string, a ...any) { o.hints = append(o.hints, fmt.Sprintf(f, a...)) }
-func (o *fakeStartOut) Pause() func()           { o.paused++; return func() {} }
+func (o *fakeStartOut) Warn(f string, a ...any)  { o.warns = append(o.warns, fmt.Sprintf(f, a...)) }
+func (o *fakeStartOut) Hint(f string, a ...any)  { o.hints = append(o.hints, fmt.Sprintf(f, a...)) }
+func (o *fakeStartOut) Pause() func()            { o.paused++; return func() {} }
+func (o *fakeStartOut) Phase(f string, a ...any) { o.phases = append(o.phases, fmt.Sprintf(f, a...)) }
 
 // A machine's start says when the sign-in ends within 3 days (a hint)
 // or has ended (a warning), naming the login on the host; not before.

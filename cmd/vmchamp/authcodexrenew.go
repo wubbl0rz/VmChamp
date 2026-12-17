@@ -125,6 +125,11 @@ func (n codexNews) lines() []string {
 // ended, or when the login machine does not run. Its errors are for a
 // warning: they never fail what the caller came for.
 func codexRide(ctx context.Context, force bool) (n codexNews, err error) {
+	return codexRideSay(ctx, force, nil)
+}
+
+// codexRideSay is codexRide that shows its steps (phase).
+func codexRideSay(ctx context.Context, force bool, phase sayPhase) (n codexNews, err error) {
 	l, lerr := codexHostLogin()
 	if lerr != nil {
 		if force {
@@ -148,15 +153,18 @@ func codexRide(ctx context.Context, force bool) (n codexNews, err error) {
 		return n, err
 	}
 	if due {
+		phase.say("renewing the Codex login in %s", authName)
 		nl, rerr := codexRenewIn(ctx, run, l)
 		if rerr != nil {
 			err = fmt.Errorf("renewing the Codex login: %w", rerr)
 		} else {
 			n.l, n.renewed = nl, true
+			phase.say("handing the new Codex login to the running machines")
 			n.spread(ctx, nl.Token)
 		}
 	}
 	if update && ctx.Err() == nil {
+		phase.say("updating Codex in %s", authName)
 		line, uerr := codexUpdateNow(ctx, run)
 		if uerr != nil {
 			err = errors.Join(err, fmt.Errorf("updating Codex in the login machine: %w", uerr))
@@ -234,10 +242,10 @@ type loginNews struct {
 // and renewals; else only when Claude Code was seen there) and its version
 // noted, the renewal of the Codex login and Codex's update (codexRide).
 // Then it stops. err is what failed of it: a warning for the caller.
-func loginDone(ctx context.Context, run claudeRun, claudeToo bool) (n loginNews, err error) {
+func loginDone(ctx context.Context, run claudeRun, claudeToo bool, phase sayPhase) (n loginNews, err error) {
 	if ctx.Err() == nil {
 		if claudeToo || claudeThere() {
-			line, uerr := claudeUpdateIfDue(ctx, run)
+			line, uerr := claudeUpdateIfDue(ctx, run, phase)
 			if uerr != nil {
 				err = fmt.Errorf("updating Claude Code in the login machine: %w", uerr)
 			}
@@ -245,10 +253,11 @@ func loginDone(ctx context.Context, run claudeRun, claudeToo bool) (n loginNews,
 			claudeVersionNote(ctx, run)
 		}
 		var cerr error
-		if n.codex, cerr = codexRide(ctx, false); cerr != nil {
+		if n.codex, cerr = codexRideSay(ctx, false, phase); cerr != nil {
 			err = errors.Join(err, cerr)
 		}
 	}
+	phase.say("stopping the login machine %s", authName)
 	if serr := claudeLoginStop(ctx); serr != nil {
 		err = errors.Join(err, fmt.Errorf("stopping the login machine: %w", serr))
 	}
@@ -258,7 +267,7 @@ func loginDone(ctx context.Context, run claudeRun, claudeToo bool) (n loginNews,
 // sayLoginDone ends a command's use of the login machine (loginDone) and
 // says on stderr what it did there and what failed.
 func sayLoginDone(ctx context.Context, run claudeRun, claudeToo bool) {
-	n, err := loginDone(ctx, run, claudeToo)
+	n, err := loginDone(ctx, run, claudeToo, nil)
 	if n.claude != "" {
 		fmt.Fprintf(os.Stderr, "Claude Code %s%s\n", n.claude, ui.Aside("in the login machine"))
 	}
@@ -511,7 +520,7 @@ func (w *codexWatch) renew(ctx context.Context, l codexauth.Login) {
 	var n loginNews
 	if started {
 		w.say("auth codex: %s, due for its renewal: login machine started", l.Token)
-		n, err = loginDone(ctx, run, false)
+		n, err = loginDone(ctx, run, false, nil)
 	} else {
 		n.codex, err = codexRide(ctx, false)
 	}

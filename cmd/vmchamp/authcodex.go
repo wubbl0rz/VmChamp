@@ -418,21 +418,26 @@ func codexStartRenew(ctx context.Context, out startOut, l codexauth.Login) (code
 	if !l.Valid(time.Now(), time.Minute) {
 		wait = claudeStartWait
 	}
-	unlock, err := claudeLock(wctx, wait)
+	s := newStartSteps(out)
+	unlock, err := s.lock(wctx, wait, func() bool {
+		nl, err := codexHostLogin()
+		return err == nil && !codexOwnDue(nl, time.Now())
+	})
+	if errors.Is(err, errRenewedMeanwhile) {
+		return codexHostLogin()
+	}
 	if errors.Is(err, errClaudeBusy) && wait == 0 {
 		return l, nil // who has it renews what is due; this token still holds
 	}
 	if err != nil {
-		return l, err
+		return l, s.gaveUp(wctx, err)
 	}
 	defer unlock()
 	if nl, err := codexHostLogin(); err != nil || !codexOwnDue(nl, time.Now()) {
 		return nl, err
 	}
 	codexOwnTry()
-	resume := out.Pause() // the login machine's start shows its own lines
-	defer resume()
-	run, started, err := claudeLoginRun(wctx)
+	run, started, err := s.loginRun(wctx)
 	if err == nil && run == nil {
 		err = errNoCodexLoginMachine
 	}
@@ -441,20 +446,20 @@ func codexStartRenew(ctx context.Context, out startOut, l codexauth.Login) (code
 		if wctx.Err() == nil {
 			codexNotes.failNote(fmt.Errorf("starting the login machine: %w", err), time.Now())
 		}
-		return l, err
+		return l, s.gaveUp(wctx, err)
 	}
 	var rerr error
 	if started {
-		_, rerr = loginDone(wctx, run, false)
+		_, rerr = loginDone(wctx, run, false, s.phase)
 	} else {
-		_, rerr = codexRide(wctx, false)
+		_, rerr = codexRideSay(wctx, false, s.phase)
 	}
 	nl, err := codexHostLogin()
 	if err != nil {
 		return l, err
 	}
 	if rerr != nil && codexOwnDue(nl, time.Now()) {
-		return nl, rerr
+		return nl, s.gaveUp(wctx, rerr)
 	}
 	return nl, nil
 }
@@ -892,7 +897,7 @@ func codexAsk(ctx context.Context, w io.Writer, r *authReport, now time.Time) {
 	var rerr error
 	if started {
 		t.Phase("stopping the machine")
-		_, rerr = loginDone(ctx, run, false)
+		_, rerr = loginDone(ctx, run, false, nil)
 	} else {
 		// A bridge that has it up to renew keeps it.
 		_, rerr = codexRide(ctx, false)
