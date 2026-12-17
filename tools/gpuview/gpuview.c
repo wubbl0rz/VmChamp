@@ -134,6 +134,7 @@ static struct {
 	gboolean answer_at_import; /* default; VMCHAMP_GPUVIEW_ANSWER=paint: after the paint */
 	guint64 frame_seq, drawn_seq, counted_seq; /* frames made, drawn, counted */
 	guint drop_timer; /* drops the import cache after a lasting Disable */
+	guint black_timer; /* shows black after a lasting Disable */
 
 	/* the monitor of the window, its refresh rate as sent to QEMU */
 	GdkMonitor *mon;
@@ -455,7 +456,7 @@ static GdkTexture *gl_texture(GdkTexture *prev, int x, int y, int w, int h)
 
 static struct {
 	gboolean on;
-	guint scanouts, updates, painted, imports, hits, timeouts, answers, iv_n;
+	guint scanouts, updates, painted, imports, hits, timeouts, answers, iv_n, disables, black;
 	double imp_sum, imp_max, ans_sum, ans_max, iv_sum, iv_sq, iv_max;
 	gint64 last_update;
 } S;
@@ -490,10 +491,10 @@ static gboolean stats_tick(gpointer d)
 	fprintf(stderr,
 		"stats · scanouts %u · updates %u · painted %u · imports %u avg %.2f max %.2f ms"
 		" · answer avg %.2f max %.2f ms · timeouts %u · interval avg %.2f sd %.2f max %.2f ms"
-		" · cache hits %u · monitor %.2f Hz\n",
+		" · cache hits %u · disables %u · black %u · monitor %.2f Hz\n",
 		S.scanouts, S.updates, S.painted, S.imports, S.imports ? S.imp_sum / S.imports : 0, S.imp_max,
 		S.answers ? S.ans_sum / S.answers : 0, S.ans_max, S.timeouts, iv_avg, iv_sd, S.iv_max, S.hits,
-		V.refresh_mhz / 1000.0);
+		S.disables, S.black, V.refresh_mhz / 1000.0);
 	gint64 last = S.last_update;
 	gboolean on = S.on;
 	memset(&S, 0, sizeof(S));
@@ -612,6 +613,27 @@ static void cancel_drop(void)
 	}
 }
 
+/* QEMU says Disable also when it lets go of the previous buffer of a
+ * page flip, between the new scanout and its update: drawn at once, that
+ * is a black frame now and then (user report 2026-12-17). So black only
+ * when no frame follows within 100 ms (the guest really switched its
+ * screen off or changes mode). */
+static gboolean black_timeout(gpointer d)
+{
+	V.black_timer = 0;
+	V.disabled = TRUE;
+	frame_changed();
+	return G_SOURCE_REMOVE;
+}
+
+static void cancel_black(void)
+{
+	if (V.black_timer) {
+		g_source_remove(V.black_timer);
+		V.black_timer = 0;
+	}
+}
+
 static gboolean drop_timeout(gpointer d)
 {
 	V.drop_timer = 0;
@@ -628,6 +650,7 @@ static void clear_frame(void)
 	V.kind = SRC_NONE;
 	V.dirty = FALSE;
 	V.disabled = FALSE;
+	cancel_black();
 }
 
 static gboolean pixman_to_gdk(guint32 fmt, GdkMemoryFormat *out)
@@ -767,6 +790,8 @@ static void gv_display_snapshot(GtkWidget *w, GtkSnapshot *s)
 	gtk_snapshot_append_color(s, &black, &GRAPHENE_RECT_INIT(0, 0, ww, wh));
 	GdkTexture *t = V.disabled ? NULL : current_texture();
 	V.drawn_seq = V.frame_seq;
+	if (!t && V.kind != SRC_NONE)
+		S.black++;
 	if (!t || V.w <= 0 || V.h <= 0 || ww <= 0 || wh <= 0)
 		return;
 	double sc = MIN((double)ww / V.w, (double)wh / V.h);
@@ -1249,6 +1274,7 @@ static void on_listener_call(GDBusConnection *c, const char *sender, const char 
 					(size_t)w * bpp);
 			V.dirty = TRUE;
 			V.disabled = FALSE;
+			cancel_black();
 			frame_changed();
 		}
 		g_variant_unref(a);
@@ -1277,6 +1303,7 @@ static void on_listener_call(GDBusConnection *c, const char *sender, const char 
 		if (V.kind == SRC_PIXELS) {
 			V.dirty = TRUE;
 			V.disabled = FALSE;
+			cancel_black();
 			frame_changed();
 		}
 	} else if (g_str_equal(m, "ScanoutDMABUF")) {
@@ -1338,6 +1365,7 @@ static void on_listener_call(GDBusConnection *c, const char *sender, const char 
 				V.tex = t;
 			}
 			V.disabled = FALSE;
+			cancel_black();
 			frame_changed();
 			/* QEMU holds the guest until this answer. Given here, once the
 			 * frame is imported: the guest then keeps the pace of its own
@@ -1359,11 +1387,12 @@ static void on_listener_call(GDBusConnection *c, const char *sender, const char 
 			return;
 		}
 	} else if (g_str_equal(m, "Disable")) {
-		/* Black, but the frame is kept: QEMU also says Disable when it
-		 * releases the previous dmabuf, after the new scanout, and
-		 * goes on with UpdateDMABUF for the new one. */
-		V.disabled = TRUE;
-		frame_changed();
+		/* Black after 100 ms (black_timeout), the frame is kept: QEMU
+		 * also says Disable when it releases the previous dmabuf, after
+		 * the new scanout, and goes on with UpdateDMABUF for it. */
+		S.disables++;
+		if (!V.black_timer)
+			V.black_timer = g_timeout_add(100, black_timeout, NULL);
 		/* A Disable that lasts: the cached buffers are not needed. */
 		if (!V.drop_timer)
 			V.drop_timer = g_timeout_add(1000, drop_timeout, NULL);
