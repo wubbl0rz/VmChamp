@@ -100,6 +100,9 @@ type urb struct {
 	cancel context.CancelFunc
 	// unlink is the CMD_UNLINK's seq that took it back, 0 none.
 	unlink uint32
+	// running: its worker has it (else it waits behind the URBs before
+	// it on its endpoint).
+	running bool
 }
 
 type session struct {
@@ -229,6 +232,14 @@ func (s *session) work(q chan *urb) {
 }
 
 func (s *session) run(u *urb) {
+	s.mu.Lock()
+	if _, ok := s.pending[u.seq]; !ok {
+		// Unlinked while it waited: answered already.
+		s.mu.Unlock()
+		return
+	}
+	u.running = true
+	s.mu.Unlock()
 	var in []byte
 	var n int
 	var err error
@@ -283,16 +294,27 @@ func isoReply(seq uint32, n int) []byte {
 
 // unlink takes back a URB in flight: it ends with RET_UNLINK instead of
 // RET_SUBMIT. One that is done already gets a RET_UNLINK with status 0.
+// One that waits behind others on its endpoint is answered at once: the
+// guest's kernel takes back URBs one by one and waits for each
+// (usb_kill_urb), so one that waited for the URB before it, which the
+// kernel takes back next, would never be answered.
 func (s *session) unlink(h header) {
 	s.mu.Lock()
 	u, ok := s.pending[h.UnlinkSeq]
+	waiting := ok && !u.running
 	if ok && u.unlink == 0 && h.Seq != 0 {
 		u.unlink = h.Seq
 		u.cancel()
+		if waiting {
+			delete(s.pending, u.seq)
+		}
 	}
 	s.mu.Unlock()
-	if !ok {
+	switch {
+	case !ok:
 		s.reply(retUnlinkHeader(h.Seq, 0))
+	case waiting:
+		s.reply(retUnlinkHeader(h.Seq, errECONNRESET))
 	}
 }
 

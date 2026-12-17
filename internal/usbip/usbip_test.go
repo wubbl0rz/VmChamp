@@ -163,6 +163,36 @@ func TestEchoAndUnlink(t *testing.T) {
 	}
 }
 
+// TestUnlinkWaiting: a URB that waits behind a blocked one on its
+// endpoint is taken back at once (the kernel kills URBs one by one, the
+// waiting one first).
+func TestUnlinkWaiting(t *testing.T) {
+	g, done := startServe(t, NewACM())
+	if _, err := Import(g.c); err != nil {
+		t.Fatal(err)
+	}
+	first := g.submit(2, true, [8]byte{}, nil, 64)
+	second := g.submit(2, true, [8]byte{}, nil, 64)
+	time.Sleep(50 * time.Millisecond) // first runs, second waits
+	un := g.unlink(second)
+	if h, st, _ := g.ret(false); h.Command != retUnlink || h.Seq != un || st != errECONNRESET {
+		t.Fatalf("unlink of the waiting one: %+v status %d", h, st)
+	}
+	un = g.unlink(first)
+	if h, st, _ := g.ret(false); h.Command != retUnlink || h.Seq != un || st != errECONNRESET {
+		t.Fatalf("unlink of the running one: %+v status %d", h, st)
+	}
+	// Nothing else comes for either: the next reply is a new URB's.
+	w := g.submit(2, false, [8]byte{}, []byte("x"), 1)
+	if h, st, _ := g.ret(false); h.Command != retSubmit || h.Seq != w || st != 0 {
+		t.Fatalf("after the unlinks: %+v status %d", h, st)
+	}
+	g.c.Close()
+	if err := <-done; err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+}
+
 func TestBadCommandsEnd(t *testing.T) {
 	for name, h := range map[string]func(b []byte){
 		"too long":    func(b []byte) { be.PutUint32(b[24:], MaxTransfer+1) },

@@ -5,7 +5,8 @@ package engine
 // TestUSBIPLive hands a running vm machine on this Mac the software serial
 // port (usbd.Virtual) the way the bridge does: a helper in this process (no
 // root: virtual devices only), the machine's vsock, guest usbip as root in
-// it, vhci-hcd. Run with the machine's VMCHAMP_DIR and HOME:
+// it, vhci-hcd. Run with the machine's HOME, its VMCHAMP_DIR as
+// VMCHAMP_USBIP_DIR and its run dir as VMCHAMP_TEST_USER_RUN:
 //
 //	VMCHAMP_USBIP_MACHINE=<name> go test -tags usbiplive -run USBIPLive -v ./internal/engine
 //
@@ -24,19 +25,27 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/usb"
 	"github.com/wubbl0rz/VmChamp/internal/usbd"
+	"github.com/wubbl0rz/VmChamp/internal/usbip"
 )
 
 func guestSh(t *testing.T, name, script string) string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	out, err := guestTry(t, name, script)
+	if err != nil {
+		guestTry(t, name, "ps -eo pid,ppid,pgid,sid,stat,wchan:32,args | grep -v ']$'; sudo dmesg | tail -15")
+		t.Fatalf("%s: %v", script, err)
+	}
+	return out
+}
+
+func guestTry(t *testing.T, name, script string) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	var out, errOut bytes.Buffer
 	err := VMBackend{}.Exec(ctx, &out, name, ExecOptions{Command: []string{"sh", "-c", script}, Stdout: &out, Stderr: &errOut})
 	t.Logf("$ %s\n%s%s", script, out.String(), errOut.String())
-	if err != nil {
-		t.Fatalf("%s: %v", script, err)
-	}
-	return out.String()
+	return out.String(), err
 }
 
 func TestUSBIPLive(t *testing.T) {
@@ -44,6 +53,11 @@ func TestUSBIPLive(t *testing.T) {
 	if name == "" {
 		t.Skip("VMCHAMP_USBIP_MACHINE not set")
 	}
+	// The tests drop VMCHAMP_DIR (noenv_test.go): the machine's comes again.
+	t.Setenv("VMCHAMP_DIR", os.Getenv("VMCHAMP_USBIP_DIR"))
+	old := hyper
+	hyper = krunHV{} // the tests' is qemu's (hypervisor_test.go)
+	defer func() { hyper = old }()
 	run, err := vmRuntimeDirRead(name)
 	if err != nil {
 		t.Fatal(err)
@@ -76,19 +90,25 @@ func TestUSBIPLive(t *testing.T) {
 		}
 		return
 	}
-	dir, err := os.MkdirTemp("/tmp", "usbd")
-	if err != nil {
-		t.Fatal(err)
+	// VMCHAMP_USBIP_SOCK: a helper of its own (sudo vmchamp-usbd usbd --uid
+	// UID --listen PATH --virtual); else one in this process.
+	sock := os.Getenv("VMCHAMP_USBIP_SOCK")
+	if sock == "" {
+		dir, err := os.MkdirTemp("/tmp", "usbd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.RemoveAll(dir)
+		sock = filepath.Join(dir, "s")
+		l, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := &usbd.Server{B: traceBackend{usbd.NewVirtual(), t}, UID: os.Getuid(), Version: "live", Log: t.Logf}
+		go s.Serve(l)
+		defer l.Close()
 	}
-	defer os.RemoveAll(dir)
-	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(dir, "s"), Net: "unix"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &usbd.Server{B: usbd.NewVirtual(), UID: os.Getuid(), Version: "live", Log: t.Logf}
-	go s.Serve(l)
-	defer l.Close()
-	h.dialDaemon = func(ctx context.Context) (*usbd.Client, error) { return usbd.Dial(ctx, filepath.Join(dir, "s")) }
+	h.dialDaemon = func(ctx context.Context) (*usbd.Client, error) { return usbd.Dial(ctx, sock) }
 
 	sp, _ := usb.ParseSpec("1209:0001")
 	d := usb.Device{Port: usbd.LocationString(usbd.VirtualLocation), Bus: 0xfe, Addr: 1, Vendor: 0x1209, Product: 0x0001, Serial: "VMCHAMP0001"}
@@ -113,12 +133,21 @@ func TestUSBIPLive(t *testing.T) {
 		t.Fatal("no /dev/ttyACM*")
 	}
 	guestSh(t, name, "uname -r; cat /sys/devices/platform/vhci_hcd.0/status | head -3; ls -l /sys/bus/usb/devices/ | head; cat /sys/bus/usb/devices/*/idVendor /sys/bus/usb/devices/*/product 2>/dev/null")
-	out := guestSh(t, name, "stty -F "+tty+" raw -echo 115200 && (sleep 1; printf 'hello vmchamp usbip' > "+tty+") & timeout 10 head -c 19 "+tty)
-	if !strings.Contains(out, "hello vmchamp usbip") {
+	guestSh(t, name, "sudo chmod 666 "+tty+"; ls -l "+tty)
+	if d, err := time.ParseDuration(os.Getenv("VMCHAMP_USBIP_HOLD")); err == nil {
+		t.Logf("holding %s for %s", tty, d)
+		time.Sleep(d)
+		st.c.Close()
+		return
+	}
+	// One open of the port for both ways, in a subshell: ssh's shell leads
+	// a session, its open would make the port its terminal.
+	out := guestSh(t, name, "(exec 3<>"+tty+"; stty raw -echo clocal 115200 <&3; printf hello-vmchamp-usbip >&3; timeout -s KILL 10 head -c 19 <&3; echo; echo rc=$?)")
+	if !strings.Contains(out, "hello-vmchamp-usbip") {
 		t.Fatalf("echo through the serial port: %q", out)
 	}
 	// Bigger: 64 KiB through and back.
-	out = guestSh(t, name, "head -c 32768 /dev/urandom > /tmp/in && (sleep 1; cat /tmp/in > "+tty+") & timeout 20 head -c 32768 "+tty+" > /tmp/out; cmp /tmp/in /tmp/out && echo SAME")
+	out = guestSh(t, name, "head -c 32768 /dev/urandom > /tmp/in; (exec 3<>"+tty+"; stty raw -echo clocal <&3; (cat /tmp/in >&3 &); timeout -s KILL 20 head -c 32768 <&3 > /tmp/out); cmp /tmp/in /tmp/out && echo SAME")
 	if !strings.Contains(out, "SAME") {
 		t.Fatalf("32 KiB through the serial port: %q", out)
 	}
@@ -135,6 +164,44 @@ func TestUSBIPLive(t *testing.T) {
 	if !gone {
 		t.Fatalf("%s still there after the detach", tty)
 	}
-	guestSh(t, name, "dmesg | grep -i -E 'vhci|usbip|cdc_acm' | tail -12")
+	guestSh(t, name, "sudo dmesg | grep -i -E 'vhci|usbip|cdc_acm' | tail -12")
 	st.c.Close()
+}
+
+// traceBackend logs every URB of its devices.
+type traceBackend struct {
+	usbd.Backend
+	t *testing.T
+}
+
+func (b traceBackend) Capture(loc uint32) (usbd.Captured, error) {
+	c, err := b.Backend.Capture(loc)
+	if err != nil {
+		return nil, err
+	}
+	return traceDev{c, b.t}, nil
+}
+
+type traceDev struct {
+	usbd.Captured
+	t *testing.T
+}
+
+func (d traceDev) Submit(ctx context.Context, tr usbip.Transfer) ([]byte, int, error) {
+	start := time.Now()
+	if os.Getenv("VMCHAMP_USBIP_TRACE") == "1" {
+		d.t.Logf("urb ep %02x start", tr.EP)
+	}
+	in, n, err := d.Captured.Submit(ctx, tr)
+	if os.Getenv("VMCHAMP_USBIP_TRACE") == "1" {
+		d.t.Logf("urb ep %02x out %d inlen %d setup %x: %s, %d bytes in, n %d, %v", tr.EP, len(tr.Out), tr.InLen, setupOf(tr), time.Since(start), len(in), n, err)
+	}
+	return in, n, err
+}
+
+func setupOf(tr usbip.Transfer) []byte {
+	if tr.Setup == nil {
+		return nil
+	}
+	return tr.Setup[:]
 }
