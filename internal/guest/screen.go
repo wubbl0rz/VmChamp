@@ -39,7 +39,9 @@ rm -f "$auth"
 (umask 077 && : > "$auth") || exit 1
 xauth -q -f "$auth" add :` + strconv.Itoa(DesktopDisplay) + ` MIT-MAGIC-COOKIE-1 "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" || exit 1
 export XAUTHORITY="$auth"
-Xorg :` + strconv.Itoa(DesktopDisplay) + ` vt7 -keeptty -novtswitch -nolisten tcp -auth "$auth" -s 0 -dpms \
+# -noreset: Xorg forgets xhost's rule and xrdb's resources whenever its
+# last client goes (the first xhost would).
+Xorg :` + strconv.Itoa(DesktopDisplay) + ` vt7 -keeptty -novtswitch -noreset -nolisten tcp -auth "$auth" -s 0 -dpms \
   -logfile "$dir/vmchamp-desktop-xorg.log" &
 x=$!
 export DISPLAY=:` + strconv.Itoa(DesktopDisplay) + `

@@ -380,8 +380,9 @@ func viewerGrace(goos string) time.Duration {
 // well before (its window closed at once); done gets its end. One that
 // failed before is an error with the end of logPath, which v writes to.
 func startViewer(v *exec.Cmd, logPath string, grace time.Duration) (done chan error, err error) {
+	name := filepath.Base(v.Path)
 	if err := v.Start(); err != nil {
-		return nil, fmt.Errorf("vncviewer: %w", err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	done = make(chan error, 1)
 	go func() { done <- v.Wait() }()
@@ -391,7 +392,7 @@ func startViewer(v *exec.Cmd, logPath string, grace time.Duration) (done chan er
 	select {
 	case err := <-done:
 		if err != nil {
-			return nil, fmt.Errorf("vncviewer ended at once: %w%s", err, logTail(logPath))
+			return nil, fmt.Errorf("%s ended at once: %w%s", name, err, logTail(logPath))
 		}
 		done <- nil
 	case <-time.After(grace):
