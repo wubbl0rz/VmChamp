@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/testguard"
 )
 
 // TestMain runs main instead of the tests when runMain asks for it.
@@ -43,12 +44,12 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 		os.Setenv(engine.TestUserRunEnv, dir)
-		code := newUserConfigGuard().run(m)
+		code := testguard.New(testguard.UserDirs()).Run(m, os.Stderr)
 		os.RemoveAll(dir)
 		os.RemoveAll(cloneTemplate.dir)
 		os.Exit(code)
 	}
-	code := newUserConfigGuard().run(m)
+	code := testguard.New(testguard.UserDirs()).Run(m, os.Stderr)
 	os.RemoveAll(cloneTemplate.dir)
 	os.Exit(code)
 }
