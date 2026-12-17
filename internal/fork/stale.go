@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 
@@ -20,10 +23,12 @@ import (
 // A receive unpacks into temp dirs beside where the parts go (tempPrefix
 // names them) and lists each in its journal, a file in the journal dir
 // (project.ForkDir) that it holds locked while it runs, before it makes
-// the dir. A receive that ends removes its temp dirs and its journal. One
-// killed on the way (SIGKILL, power cut) leaves both: the next receive
-// (CleanStale) removes what an unlocked journal lists, and vmchamp self
-// status names it (Stale). No resume: a fork that broke off starts anew.
+// the dir. A receive that ends removes its temp dirs and its journal,
+// one ended by SIGHUP, SIGTERM or SIGINT too (the source's ssh went:
+// Ctrl-C there; cleanOnSignal). One killed on the way (SIGKILL, power
+// cut) leaves both: the next receive (CleanStale) removes what an
+// unlocked journal lists, and vmchamp self status names it (Stale). No
+// resume: a fork that broke off starts anew.
 
 // tempPrefix starts the name of a receive's temp dir.
 const tempPrefix = ".vmchamp-fork-"
@@ -37,6 +42,11 @@ var tempName = regexp.MustCompile(`^\.vmchamp-fork-[a-z0-9_-]+-[0-9a-f]{12}$`)
 type journal struct {
 	f    *os.File
 	dirs []string
+
+	// mu: close and the signal's cleanup take turns, and a commit
+	// (moving temp dirs into place) is never cut in half by one.
+	mu     sync.Mutex
+	closed bool
 }
 
 // openJournal makes and locks a new journal in dir.
@@ -76,11 +86,65 @@ func (j *journal) newTemp(parent, dest string) (string, error) {
 // close removes the journal's temp dirs that are still there (moved
 // into place ones are not) and the journal.
 func (j *journal) close() {
-	for _, d := range j.dirs {
-		project.RemoveHome(d)
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.closeLocked()
+}
+
+// closeLocked is close with mu held. A temp dir that cannot be removed
+// keeps the journal: the next receive (CleanStale) tries again.
+func (j *journal) closeLocked() {
+	if j.closed {
+		return
 	}
-	os.Remove(j.f.Name())
+	j.closed = true
+	kept := false
+	for _, d := range j.dirs {
+		if project.RemoveHome(d) != nil {
+			kept = true
+		}
+	}
+	if !kept {
+		os.Remove(j.f.Name())
+	}
 	j.f.Close()
+}
+
+// The signals that end a receive whose source went; tests replace how
+// they arrive and the exit.
+var (
+	notifySignals = func(c chan<- os.Signal) {
+		signal.Notify(c, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
+	}
+	stopSignals  = signal.Stop
+	exitOnSignal = func(s os.Signal) {
+		// Ended by the signal, as without the cleanup.
+		signal.Reset(s)
+		if sig, ok := s.(syscall.Signal); ok {
+			syscall.Kill(os.Getpid(), sig)
+		}
+		os.Exit(1)
+	}
+)
+
+// cleanOnSignal closes the journal when SIGHUP, SIGTERM or SIGINT comes,
+// then ends the process; stop ends that (before close).
+func (j *journal) cleanOnSignal() (stop func()) {
+	c := make(chan os.Signal, 1)
+	notifySignals(c)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case s := <-c:
+			j.close()
+			exitOnSignal(s)
+		case <-done:
+		}
+	}()
+	return func() {
+		stopSignals(c)
+		close(done)
+	}
 }
 
 // randHex is 12 random hex digits.
