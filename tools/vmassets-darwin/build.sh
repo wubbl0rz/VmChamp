@@ -12,6 +12,8 @@
 # <version>, then RUSTUP_TOOLCHAIN=<version>). It downloads libkrun from
 # GitHub and its crates from crates.io (the commit and Cargo.lock are the
 # checksums) into ${XDG_CACHE_HOME:-~/.cache}/vmchamp-build/darwin-src.
+# libkrun's imago (its qcow2 code) comes from its crates.io file (the sum
+# below) with patches/imago/ applied, through [patch.crates-io].
 #
 # The result must match vmassets-darwin-<goarch>.versions and .sha256, else
 # it fails into out/rejected-<goarch>/. VMASSETS_UPDATE=1 records the new
@@ -27,6 +29,8 @@ LIBKRUN_COMMIT=c4d283c233bc0ae1993c289ec2a1b4da2242f1f8
 RUST_VERSION=1.100.1
 LIBUSB_VERSION=1.0.30
 LIBUSB_SHA256=fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf
+IMAGO_VERSION=0.2.6
+IMAGO_SHA256=806cbce8c1481e696ef9edf13e8cb41fea77557607146f60f9ceba809ba36238
 MACOS_MIN=14.0
 
 die() {
@@ -65,6 +69,30 @@ git -C "$src" clean -qfdx
 for p in "$root"/tools/vmassets-darwin/patches/*.patch; do
 	git -C "$src" apply "$p" || die "$p does not apply"
 done
+
+# imago with our patches, in place of the crates.io one. Its sum is the one
+# Cargo.lock has; the lock drops source and checksum for a path crate. In
+# libkrun's tree (excluded from its workspace): cargo hashes the path of a
+# path crate outside it into the symbols, so the build would differ.
+imcrate=$dl/imago-$IMAGO_VERSION.crate
+if [ ! -f "$imcrate" ] || [ "$(sum <"$imcrate")" != "$IMAGO_SHA256" ]; then
+	curl -fsSL -o "$imcrate.part" "https://static.crates.io/crates/imago/imago-$IMAGO_VERSION.crate"
+	[ "$(sum <"$imcrate.part")" = "$IMAGO_SHA256" ] || die "imago: the crate is not $IMAGO_SHA256"
+	mv "$imcrate.part" "$imcrate"
+fi
+grep -q "^checksum = \"$IMAGO_SHA256\"" "$src/Cargo.lock" || die "imago: libkrun's Cargo.lock has another imago than $IMAGO_VERSION"
+imago=vendor/imago-$IMAGO_VERSION
+mkdir -p "$src/vendor"
+tar -xzf "$imcrate" -C "$src/vendor"
+for p in "$root"/tools/vmassets-darwin/patches/imago/*.patch; do
+	patch -s -p1 -d "$src/$imago" <"$p" || die "$p does not apply"
+done
+grep -q '^exclude = \["examples/gtk_display"\]$' "$src/Cargo.toml" || die "libkrun's Cargo.toml: no exclude line as expected"
+sed -i '' "s|^exclude = \[\"examples/gtk_display\"\]$|exclude = [\"examples/gtk_display\", \"$imago\"]|" "$src/Cargo.toml"
+printf '\n[patch.crates-io]\nimago = { path = "%s" }\n' "$imago" >>"$src/Cargo.toml"
+awk '/^name = "imago"$/ { im = 1 } /^$/ { im = 0 } !(im && /^(source|checksum) = /)' \
+	"$src/Cargo.lock" >"$tmp/Cargo.lock"
+cp "$tmp/Cargo.lock" "$src/Cargo.lock"
 
 # Without its default features: no guest init (vmchamp has its own), so no
 # Linux cross compiler. Linked in, not a dylib: the hardened runtime below
@@ -131,6 +159,7 @@ codesign --verify --strict "$d/vmchamp-krun"
 	echo "libkrun $LIBKRUN_VERSION commit:$LIBKRUN_COMMIT"
 	echo "vmchamp-krun source sha256:$(./source-sum.sh)"
 	echo "libusb $LIBUSB_VERSION sha256:$LIBUSB_SHA256"
+	echo "imago $IMAGO_VERSION sha256:$IMAGO_SHA256 with patches/imago"
 	echo "vmchamp-usbd source sha256:$(./source-sum.sh usbd)"
 	echo "$rust"
 	(cd "$root" && go version)
@@ -156,7 +185,7 @@ codesign --verify --strict "$d/vmchamp-krun"
 	(cd "$src" && cargo tree --locked --offline -p libkrun --no-default-features --features blk,net \
 		--target aarch64-apple-darwin -e normal --prefix none --no-dedupe -f '{p}') |
 		sed 's| (/[^)]*)||' | LC_ALL=C sort -u | while read -r crate ver _; do
-		dir=$(ls -d "$CARGO_HOME"/registry/src/*/"$crate-${ver#v}" 2>/dev/null | head -1)
+		dir=$(ls -d "$CARGO_HOME"/registry/src/*/"$crate-${ver#v}" "$src/vendor/$crate-${ver#v}" 2>/dev/null | head -1)
 		if [ -z "$dir" ]; then
 			# One of libkrun's own crates: its licence once.
 			[ -z "${libkrun_done:-}" ] || continue

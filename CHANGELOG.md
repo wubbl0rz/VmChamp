@@ -26,6 +26,9 @@ section after the version it tags).
 - macOS: `vmchamp-notify --popup` shows a dialog with an OK button, not a
   notice.
 
+- macOS: a vm machine's disk file shrinks while it runs, when the guest
+  frees space (not only at `stop`).
+
 - `VMCHAMP_KRUN` names another `vmchamp-krun`, the helper that runs VMs
   on macOS (for development).
 
