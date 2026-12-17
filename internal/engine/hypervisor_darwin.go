@@ -66,6 +66,19 @@ func (krunHV) leftovers() []string {
 // start runs vmchamp-krun detached. It answers on its control socket before
 // the vm starts: what fails after that ends it, with the reason in krunErrFile.
 func (k krunHV) start(ctx context.Context, s VMSpec) (int, error) {
+	// libkrun locks no disk: the vm process gets the locks (lockDisk) as
+	// files of its own and holds them until it ends.
+	var rw []string
+	for _, d := range s.Disks {
+		if !d.ReadOnly {
+			rw = append(rw, d.Path)
+		}
+	}
+	locks, err := lockDisks(rw)
+	if err != nil {
+		return 0, err
+	}
+	defer closeAll(locks)
 	bin, err := KrunTool()
 	if err != nil {
 		return 0, err
@@ -97,6 +110,7 @@ func (k krunHV) start(ctx context.Context, s VMSpec) (int, error) {
 	cmd := exec.Command(bin, krun.CmdRun)
 	cmd.Stdin = bytes.NewReader(in)
 	cmd.Stdout, cmd.Stderr = errf, errf
+	cmd.ExtraFiles = locks // fd 3 on: held, never used
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return 0, fmt.Errorf("%s: %w", krunBin, err)
