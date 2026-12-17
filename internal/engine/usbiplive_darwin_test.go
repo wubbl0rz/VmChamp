@@ -15,6 +15,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"net"
 	"os"
@@ -67,7 +68,7 @@ func TestUSBIPLive(t *testing.T) {
 	}
 	h := krunUSBHost(name, run)
 	if os.Getenv("VMCHAMP_USBIP_HELPER") == "1" {
-		c, err := usbd.Dial(context.Background(), usbd.Socket)
+		c, err := usbd.Dial(context.Background(), cmp.Or(os.Getenv("VMCHAMP_USBIP_SOCK"), usbd.Socket))
 		if err != nil {
 			t.Fatal(err)
 		}
