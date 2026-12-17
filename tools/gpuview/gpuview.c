@@ -129,8 +129,16 @@ static struct {
 	gboolean dirty;
 	gboolean disabled; /* black until the next scanout or update */
 	gboolean warned;
-	GSList *pending; /* UpdateDMABUF calls answered after the paint */
+	GSList *pending; /* UpdateDMABUF calls answered after the paint (Pend) */
 	guint pending_timer;
+	gboolean answer_at_import; /* default; VMCHAMP_GPUVIEW_ANSWER=paint: after the paint */
+	guint64 frame_seq, drawn_seq, counted_seq; /* frames made, drawn, counted */
+	guint drop_timer; /* drops the import cache after a lasting Disable */
+
+	/* the monitor of the window, its refresh rate as sent to QEMU */
+	GdkMonitor *mon;
+	gulong mon_handler;
+	int refresh_mhz, sent_mhz;
 
 	/* placement of the frame in the widget, from the last snapshot */
 	double ox, oy, scale;
@@ -443,6 +451,174 @@ static GdkTexture *gl_texture(GdkTexture *prev, int x, int y, int w, int h)
 	return t;
 }
 
+/* ---- stats (VMCHAMP_GPUVIEW_STATS=1): one line a second on stderr ---- */
+
+static struct {
+	gboolean on;
+	guint scanouts, updates, painted, imports, hits, timeouts, answers, iv_n;
+	double imp_sum, imp_max, ans_sum, ans_max, iv_sum, iv_sq, iv_max;
+	gint64 last_update;
+} S;
+
+static double ms_since(gint64 t0)
+{
+	return (g_get_monotonic_time() - t0) / 1000.0;
+}
+
+static void stat_add(double v, double *sum, double *max)
+{
+	*sum += v;
+	if (v > *max)
+		*max = v;
+}
+
+/* No libm for one square root. */
+static double sqrt_(double v)
+{
+	double x = v > 1 ? v : 1;
+	if (v <= 0)
+		return 0;
+	for (int i = 0; i < 40; i++)
+		x = 0.5 * (x + v / x);
+	return x;
+}
+
+static gboolean stats_tick(gpointer d)
+{
+	double iv_avg = S.iv_n ? S.iv_sum / S.iv_n : 0;
+	double iv_sd = S.iv_n ? sqrt_(MAX(S.iv_sq / S.iv_n - iv_avg * iv_avg, 0)) : 0;
+	fprintf(stderr,
+		"stats · scanouts %u · updates %u · painted %u · imports %u avg %.2f max %.2f ms"
+		" · answer avg %.2f max %.2f ms · timeouts %u · interval avg %.2f sd %.2f max %.2f ms"
+		" · cache hits %u · monitor %.2f Hz\n",
+		S.scanouts, S.updates, S.painted, S.imports, S.imports ? S.imp_sum / S.imports : 0, S.imp_max,
+		S.answers ? S.ans_sum / S.answers : 0, S.ans_max, S.timeouts, iv_avg, iv_sd, S.iv_max, S.hits,
+		V.refresh_mhz / 1000.0);
+	gint64 last = S.last_update;
+	gboolean on = S.on;
+	memset(&S, 0, sizeof(S));
+	S.on = on;
+	S.last_update = last;
+	return G_SOURCE_CONTINUE;
+}
+
+/* ---- the import cache ----
+ *
+ * A guest compositor flips between 2 or 3 buffers, and QEMU sends each
+ * flip as a ScanoutDMABUF2 with a new fd of the same buffer: the buffers
+ * are known by the inode of their dmabuf (one per buffer while open), so
+ * a flip back re-uses the fds and the EGL import of last time. The
+ * entries keep their buffers open: at most CACHE_N, dropped on a new size
+ * or format, a 2D scanout, a Disable that lasts (QEMU also says Disable
+ * between two scanouts) and at exit. */
+
+#define CACHE_N 4
+
+typedef struct {
+	dev_t dev[MAX_PLANES];
+	ino_t ino[MAX_PLANES];
+	int nfds, planes, bw, bh;
+	guint32 fourcc, offset[MAX_PLANES], stride[MAX_PLANES];
+	guint64 modifier;
+} BufKey;
+
+typedef struct {
+	BufKey key;
+	Dmabuf *d;
+	GlImage *g; /* NULL: not imported through EGL */
+	guint64 used;
+} CacheEntry;
+
+static CacheEntry cache[CACHE_N];
+static guint64 cache_clock;
+
+static void cache_drop(CacheEntry *e)
+{
+	g_clear_pointer(&e->g, gl_image_unref);
+	g_clear_pointer(&e->d, dmabuf_unref);
+	memset(e, 0, sizeof(*e));
+}
+
+static void cache_flush(void)
+{
+	for (int i = 0; i < CACHE_N; i++)
+		if (cache[i].d)
+			cache_drop(&cache[i]);
+}
+
+static gboolean buf_key(BufKey *k, const int *fds, int nfds, int planes, guint32 fourcc, int bw, int bh,
+	const guint32 *off, const guint32 *str, guint64 mod)
+{
+	memset(k, 0, sizeof(*k)); /* the padding too: compared with memcmp */
+	for (int i = 0; i < nfds; i++) {
+		struct stat st;
+		if (fstat(fds[i], &st) < 0)
+			return FALSE;
+		k->dev[i] = st.st_dev;
+		k->ino[i] = st.st_ino;
+	}
+	k->nfds = nfds;
+	k->planes = planes;
+	k->bw = bw;
+	k->bh = bh;
+	k->fourcc = fourcc;
+	memcpy(k->offset, off, sizeof(guint32) * planes);
+	memcpy(k->stride, str, sizeof(guint32) * planes);
+	k->modifier = mod;
+	return TRUE;
+}
+
+static CacheEntry *cache_find(const BufKey *k)
+{
+	for (int i = 0; i < CACHE_N; i++)
+		if (cache[i].d && !memcmp(&cache[i].key, k, sizeof(*k)))
+			return &cache[i];
+	return NULL;
+}
+
+static void cache_put(const BufKey *k, Dmabuf *d, GlImage *g)
+{
+	CacheEntry *e = &cache[0];
+	for (int i = 0; i < CACHE_N; i++) {
+		/* another size or format: the old buffers are gone */
+		if (cache[i].d && (cache[i].key.bw != k->bw || cache[i].key.bh != k->bh ||
+			cache[i].key.fourcc != k->fourcc || cache[i].key.modifier != k->modifier))
+			cache_drop(&cache[i]);
+	}
+	for (int i = 0; i < CACHE_N; i++) {
+		if (!cache[i].d) {
+			e = &cache[i];
+			break;
+		}
+		if (cache[i].used < e->used)
+			e = &cache[i];
+	}
+	if (e->d)
+		cache_drop(e);
+	e->key = *k;
+	g_atomic_ref_count_inc(&d->ref);
+	e->d = d;
+	if (g)
+		g_atomic_ref_count_inc(&g->ref);
+	e->g = g;
+	e->used = ++cache_clock;
+}
+
+static void cancel_drop(void)
+{
+	if (V.drop_timer) {
+		g_source_remove(V.drop_timer);
+		V.drop_timer = 0;
+	}
+}
+
+static gboolean drop_timeout(gpointer d)
+{
+	V.drop_timer = 0;
+	cache_flush();
+	return G_SOURCE_REMOVE;
+}
+
 static void clear_frame(void)
 {
 	g_clear_pointer(&V.px, pixels_unref);
@@ -590,6 +766,7 @@ static void gv_display_snapshot(GtkWidget *w, GtkSnapshot *s)
 	GdkRGBA black = { 0, 0, 0, 1 };
 	gtk_snapshot_append_color(s, &black, &GRAPHENE_RECT_INIT(0, 0, ww, wh));
 	GdkTexture *t = V.disabled ? NULL : current_texture();
+	V.drawn_seq = V.frame_seq;
 	if (!t || V.w <= 0 || V.h <= 0 || ww <= 0 || wh <= 0)
 		return;
 	double sc = MIN((double)ww / V.w, (double)wh / V.h);
@@ -631,6 +808,7 @@ static void gv_display_measure(GtkWidget *w, GtkOrientation o, int for_size, int
 }
 
 static void schedule_ui_info(void);
+static void send_refresh(void);
 
 static void gv_display_size_allocate(GtkWidget *w, int width, int height, int baseline)
 {
@@ -669,6 +847,7 @@ static void call(const char *iface, const char *method, GVariant *args)
 static gboolean send_ui_info(gpointer data)
 {
 	V.ui_timer = 0;
+	send_refresh();
 	GtkWidget *w = V.display;
 	GtkNative *n = gtk_widget_get_native(w);
 	GdkSurface *surf = n ? gtk_native_get_surface(n) : NULL;
@@ -914,6 +1093,8 @@ static void show_window(void);
 static void set_pixels(Pixels *p, size_t off, int w, int h, int stride, guint32 fmt)
 {
 	clear_frame();
+	cancel_drop();
+	cache_flush();
 	V.kind = SRC_PIXELS;
 	V.px = p;
 	V.px_off = off;
@@ -943,9 +1124,19 @@ static int take_fd(GDBusMethodInvocation *inv, gint32 idx)
 	return g_unix_fd_list_get(l, idx, NULL); /* a dup, ours to close */
 }
 
-static void answer(gpointer inv)
+/* An UpdateDMABUF waiting for its answer. */
+typedef struct {
+	GDBusMethodInvocation *inv;
+	gint64 t;
+} Pend;
+
+static void answer(gpointer data)
 {
-	g_dbus_method_invocation_return_value(inv, NULL);
+	Pend *p = data;
+	S.answers++;
+	stat_add(ms_since(p->t), &S.ans_sum, &S.ans_max);
+	g_dbus_method_invocation_return_value(p->inv, NULL);
+	g_free(p);
 }
 
 static void answer_pending(void)
@@ -960,6 +1151,8 @@ static void answer_pending(void)
 static gboolean pending_timeout(gpointer d)
 {
 	V.pending_timer = 0;
+	if (V.pending)
+		S.timeouts++;
 	answer_pending();
 	return G_SOURCE_REMOVE;
 }
@@ -968,12 +1161,30 @@ static void scanout_dmabuf(int *fds, int nfds, int x, int y, int w, int h, const
 	int planes, guint32 fourcc, int bw, int bh, guint64 mod, gboolean y0_top)
 {
 	clear_frame();
-	Dmabuf *d = g_new0(Dmabuf, 1);
-	g_atomic_ref_count_init(&d->ref);
-	d->n = nfds;
-	memcpy(d->fd, fds, sizeof(int) * nfds);
+	cancel_drop();
+	S.scanouts++;
+	BufKey key;
+	gboolean keyed = buf_key(&key, fds, nfds, planes, fourcc, bw, bh, off, str, mod);
+	CacheEntry *hit = keyed ? cache_find(&key) : NULL;
+	if (hit) {
+		for (int i = 0; i < nfds; i++)
+			close(fds[i]); /* the same buffer: the cached fds are open */
+		g_atomic_ref_count_inc(&hit->d->ref);
+		V.dmabuf = hit->d;
+		if (hit->g) {
+			g_atomic_ref_count_inc(&hit->g->ref);
+			V.glimg = hit->g;
+		}
+		hit->used = ++cache_clock;
+		S.hits++;
+	} else {
+		Dmabuf *d = g_new0(Dmabuf, 1);
+		g_atomic_ref_count_init(&d->ref);
+		d->n = nfds;
+		memcpy(d->fd, fds, sizeof(int) * nfds);
+		V.dmabuf = d;
+	}
 	V.kind = SRC_DMABUF;
-	V.dmabuf = d;
 	V.planes = planes;
 	memcpy(V.offset, off, sizeof(guint32) * planes);
 	memcpy(V.stride, str, sizeof(guint32) * planes);
@@ -991,9 +1202,16 @@ static void scanout_dmabuf(int *fds, int nfds, int x, int y, int w, int h, const
 	V.warned = FALSE;
 	/* An explicit modifier goes to GTK as a dmabuf; INVALID (the layout
 	 * is in the kernel's buffer metadata) only EGL can import. */
-	if (mod == DRM_MOD_INVALID)
+	gint64 t0 = g_get_monotonic_time();
+	if (!hit && mod == DRM_MOD_INVALID)
 		V.glimg = gl_image_new();
 	V.tex = scanout_texture(NULL, 0, 0, 0, 0);
+	if (!hit) {
+		S.imports++;
+		stat_add(ms_since(t0), &S.imp_sum, &S.imp_max);
+		if (keyed)
+			cache_put(&key, V.dmabuf, V.glimg);
+	}
 	frame_changed();
 	show_window();
 }
@@ -1103,7 +1321,17 @@ static void on_listener_call(GDBusConnection *c, const char *sender, const char 
 	} else if (g_str_equal(m, "UpdateDMABUF")) {
 		gint32 x, y, w, h;
 		g_variant_get(p, "(iiii)", &x, &y, &w, &h);
+		gint64 now = g_get_monotonic_time();
+		S.updates++;
+		if (S.last_update) {
+			double iv = (now - S.last_update) / 1000.0;
+			S.iv_n++;
+			S.iv_sq += iv * iv;
+			stat_add(iv, &S.iv_sum, &S.iv_max);
+		}
+		S.last_update = now;
 		if (V.kind == SRC_DMABUF) {
+			cancel_drop();
 			GdkTexture *t = scanout_texture(V.tex, x, y, w, h);
 			if (t) {
 				g_clear_object(&V.tex);
@@ -1111,9 +1339,21 @@ static void on_listener_call(GDBusConnection *c, const char *sender, const char 
 			}
 			V.disabled = FALSE;
 			frame_changed();
-			/* QEMU holds the guest until this answer: given after the
-			 * paint (or 50 ms), so the guest draws no faster than shown. */
-			V.pending = g_slist_prepend(V.pending, inv);
+			/* QEMU holds the guest until this answer. Given here, once the
+			 * frame is imported: the guest then keeps the pace of its own
+			 * vblank (its refresh is the monitor's, SetRefreshRate) and we
+			 * show the newest frame. VMCHAMP_GPUVIEW_ANSWER=paint answers
+			 * after the paint (or 50 ms) instead: every late host paint
+			 * then costs the guest a frame (live test 2026-12-17: 39 fps
+			 * with 25 +- 7 ms against an even 60 fps here). */
+			Pend *pd = g_new(Pend, 1);
+			pd->inv = inv;
+			pd->t = now;
+			if (V.answer_at_import) {
+				answer(pd);
+				return;
+			}
+			V.pending = g_slist_prepend(V.pending, pd);
 			if (!V.pending_timer)
 				V.pending_timer = g_timeout_add(50, pending_timeout, NULL);
 			return;
@@ -1124,6 +1364,9 @@ static void on_listener_call(GDBusConnection *c, const char *sender, const char 
 		 * goes on with UpdateDMABUF for the new one. */
 		V.disabled = TRUE;
 		frame_changed();
+		/* A Disable that lasts: the cached buffers are not needed. */
+		if (!V.drop_timer)
+			V.drop_timer = g_timeout_add(1000, drop_timeout, NULL);
 	} else if (g_str_equal(m, "MouseSet")) {
 		gint32 x, y, on;
 		g_variant_get(p, "(iii)", &x, &y, &on);
@@ -1192,6 +1435,7 @@ static gboolean dump_now(gpointer d)
 
 static void frame_changed(void)
 {
+	V.frame_seq++;
 	if (V.display)
 		gtk_widget_queue_draw(V.display);
 	if (V.dump && !V.dump_timer)
@@ -1200,8 +1444,50 @@ static void frame_changed(void)
 
 static void on_after_paint(GdkFrameClock *fc, gpointer d)
 {
+	if (V.drawn_seq != V.counted_seq) {
+		V.counted_seq = V.drawn_seq;
+		S.painted++;
+	}
 	if (V.pending)
 		answer_pending();
+}
+
+/* The refresh rate of the monitor the window is on goes to QEMU (in
+ * mHz), so the guest's display runs at it. An older QEMU has no
+ * SetRefreshRate: its error answer goes unread, as SetUIInfo's would. */
+
+static void on_refresh_changed(GObject *o, GParamSpec *ps, gpointer d)
+{
+	send_refresh();
+}
+
+static void send_refresh(void)
+{
+	GtkNative *n = gtk_widget_get_native(V.display);
+	GdkSurface *surf = n ? gtk_native_get_surface(n) : NULL;
+	if (!surf)
+		return;
+	GdkMonitor *mon = gdk_display_get_monitor_at_surface(gtk_widget_get_display(V.display), surf);
+	if (mon != V.mon) {
+		if (V.mon) {
+			g_signal_handler_disconnect(V.mon, V.mon_handler);
+			g_clear_object(&V.mon);
+		}
+		if (mon) {
+			V.mon = g_object_ref(mon);
+			V.mon_handler = g_signal_connect(mon, "notify::refresh-rate", G_CALLBACK(on_refresh_changed), NULL);
+		}
+	}
+	V.refresh_mhz = mon ? gdk_monitor_get_refresh_rate(mon) : 0;
+	if (V.refresh_mhz > 0 && V.refresh_mhz != V.sent_mhz) {
+		V.sent_mhz = V.refresh_mhz;
+		call(IF_CONSOLE, "SetRefreshRate", g_variant_new("(u)", (guint32)V.refresh_mhz));
+	}
+}
+
+static void on_enter_monitor(GdkSurface *s, GdkMonitor *m, gpointer d)
+{
+	send_refresh();
 }
 
 static void on_realize(GtkWidget *w, gpointer d)
@@ -1209,6 +1495,13 @@ static void on_realize(GtkWidget *w, gpointer d)
 	GdkFrameClock *fc = gtk_widget_get_frame_clock(w);
 	if (fc)
 		g_signal_connect(fc, "after-paint", G_CALLBACK(on_after_paint), NULL);
+	GtkNative *n = gtk_widget_get_native(w);
+	GdkSurface *surf = n ? gtk_native_get_surface(n) : NULL;
+	if (surf) {
+		g_signal_connect(surf, "enter-monitor", G_CALLBACK(on_enter_monitor), NULL);
+		g_signal_connect(surf, "leave-monitor", G_CALLBACK(on_enter_monitor), NULL);
+	}
+	send_refresh();
 }
 
 /* The window opens at the guest size: at the first frame or after 1 s. */
@@ -1422,11 +1715,23 @@ int main(int argc, char **argv)
 	g_object_unref(fdl);
 
 	g_timeout_add(1000, show_timeout, NULL);
+	const char *ans = g_getenv("VMCHAMP_GPUVIEW_ANSWER");
+	V.answer_at_import = !(ans && g_str_equal(ans, "paint"));
+	const char *stats = g_getenv("VMCHAMP_GPUVIEW_STATS");
+	if (stats && g_str_equal(stats, "1")) {
+		S.on = TRUE;
+		g_timeout_add(1000, stats_tick, NULL);
+	}
 	g_main_loop_run(V.loop);
 
 	/* Nothing stays pressed in the guest. */
 	release_all();
 	answer_pending();
+	/* The imports go (their GL part from idle callbacks). */
+	clear_frame();
+	cache_flush();
+	for (int i = 0; i < 100 && g_main_context_iteration(NULL, FALSE); i++)
+		;
 	if (!g_dbus_connection_is_closed(V.conn))
 		g_dbus_connection_flush_sync(V.conn, NULL, NULL);
 	return V.status;

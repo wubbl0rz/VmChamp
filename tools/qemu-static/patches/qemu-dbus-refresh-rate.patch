@@ -1,0 +1,106 @@
+QEMU: SetRefreshRate on the D-Bus display console.
+
+Why: the D-Bus display never sets QemuUIInfo.refresh_rate, so the EDID
+of virtio-gpu falls back to 75 Hz and the guest compositor runs at
+75 Hz, which stutters on a 144/240 Hz host monitor. GTK sets it from
+the monitor (gd_set_ui_refresh_rate); a D-Bus client had no way to.
+
+What: org.qemu.Display1.Console.SetRefreshRate(u refresh_rate), in
+millihertz, 0 = default (75 Hz), else 10000..1000000 (others: an
+Invalid error). It keeps the rest of the console's UI info (the last
+SetUIInfo, or the current size when there was none) and calls
+qemu_console_set_ui_info, so virtio-gpu regenerates the EDID and sends
+a display event to the guest. SetUIInfo keeps the stored refresh rate.
+
+--- a/ui/dbus-console.c
++++ b/ui/dbus-console.c
+@@ -212,11 +212,57 @@
+         return DBUS_METHOD_INVOCATION_HANDLED;
+     }
+ 
++    /* keep the refresh rate of SetRefreshRate */
++    info.refresh_rate =
++        qemu_console_get_ui_info(ddc->dcl.con)->refresh_rate;
++
+     qemu_console_set_ui_info(ddc->dcl.con, &info, false);
+     qemu_dbus_display1_console_complete_set_uiinfo(ddc->iface, invocation);
+     return DBUS_METHOD_INVOCATION_HANDLED;
+ }
+ 
++static gboolean
++dbus_console_set_refresh_rate(DBusDisplayConsole *ddc,
++                              GDBusMethodInvocation *invocation,
++                              guint arg_refresh_rate)
++{
++    QemuConsole *con = ddc->dcl.con;
++    QemuUIInfo info;
++
++    if (!qemu_console_ui_info_supported(con)) {
++        g_dbus_method_invocation_return_error(invocation,
++                                              DBUS_DISPLAY_ERROR,
++                                              DBUS_DISPLAY_ERROR_UNSUPPORTED,
++                                              "SetRefreshRate is not supported");
++        return DBUS_METHOD_INVOCATION_HANDLED;
++    }
++    if (arg_refresh_rate &&
++        (arg_refresh_rate < 10000 || arg_refresh_rate > 1000000)) {
++        g_dbus_method_invocation_return_error(invocation,
++                                              DBUS_DISPLAY_ERROR,
++                                              DBUS_DISPLAY_ERROR_INVALID,
++                                              "Refresh rate %u mHz out of range "
++                                              "(0 or 10000 to 1000000)",
++                                              arg_refresh_rate);
++        return DBUS_METHOD_INVOCATION_HANDLED;
++    }
++
++    /* keep everything of the last SetUIInfo, only the refresh rate changes */
++    info = *qemu_console_get_ui_info(con);
++    if (!info.width || !info.height) {
++        /* no SetUIInfo yet: keep the current size, a zero size turns the
++         * guest output off */
++        info.width = qemu_console_get_width(con, 0);
++        info.height = qemu_console_get_height(con, 0);
++    }
++    info.refresh_rate = arg_refresh_rate;
++
++    qemu_console_set_ui_info(con, &info, false);
++    qemu_dbus_display1_console_complete_set_refresh_rate(ddc->iface,
++                                                         invocation);
++    return DBUS_METHOD_INVOCATION_HANDLED;
++}
++
+ #ifdef G_OS_WIN32
+ bool
+ dbus_win32_import_socket(GDBusMethodInvocation *invocation,
+@@ -583,6 +629,8 @@
+         dbus_console_register_listener, ddc,
+         "swapped-signal::handle-set-uiinfo",
+         dbus_console_set_ui_info, ddc,
++        "swapped-signal::handle-set-refresh-rate",
++        dbus_console_set_refresh_rate, ddc,
+         NULL);
+     g_dbus_object_skeleton_add_interface(G_DBUS_OBJECT_SKELETON(ddc),
+         G_DBUS_INTERFACE_SKELETON(ddc->iface));
+--- a/ui/dbus-display1.xml
++++ b/ui/dbus-display1.xml
+@@ -101,6 +101,20 @@
+     </method>
+ 
+     <!--
++        SetRefreshRate:
++        @refresh_rate: the refresh rate of the client's monitor, in
++          millihertz (for ex: 240000 for 240 Hz), 0 for the default.
++
++        Set the refresh rate the guest display announces (EDID). Accepted
++        are 0 and 10000 to 1000000. The other settings of
++        :dbus:meth:`SetUIInfo` stay, and a later SetUIInfo keeps this
++        refresh rate.
++    -->
++    <method name="SetRefreshRate">
++      <arg name="refresh_rate" type="u" direction="in"/>
++    </method>
++
++    <!--
+         Label:
+ 
+         A user-friendly name for the console (for ex: "VGA").
