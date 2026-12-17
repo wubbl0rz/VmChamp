@@ -31,7 +31,6 @@
 #include <gio/gio.h>
 #include <gio/gunixfdlist.h>
 
-#include "keymap.h"
 #include "view.h"
 
 #define CONSOLE_PATH "/org/qemu/Display1/Console_0"

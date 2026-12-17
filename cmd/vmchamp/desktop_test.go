@@ -106,12 +106,12 @@ func TestHostDesktopSocket(t *testing.T) {
 // --desktop is checked before anything starts: the feature, then (not
 // with --no-viewer) a display and a viewer.
 func TestCheckDesktop(t *testing.T) {
-	defer func(d, n bool, v func() (string, error)) { startDesktop, startNoViewer, desktopViewer = d, n, v }(startDesktop, startNoViewer, desktopViewer)
+	defer func(d, n bool, v func() (string, bool, error)) { startDesktop, startNoViewer, desktopViewer = d, n, v }(startDesktop, startNoViewer, desktopViewer)
 	p := &project.Project{Name: "app", Dir: "/src/app"}
 	with := &settings.Settings{Features: "desktop,mise"}
 	without := &settings.Settings{Features: "mise"}
 	viewerErr := errors.New("no VNC viewer")
-	desktopViewer = func() (string, error) { return "/usr/bin/vncviewer", nil }
+	desktopViewer = func() (string, bool, error) { return "/usr/bin/vncviewer", false, nil }
 	t.Setenv("DISPLAY", ":0")
 	t.Setenv("WAYLAND_DISPLAY", "")
 
@@ -126,7 +126,7 @@ func TestCheckDesktop(t *testing.T) {
 	if err := checkDesktop(p, with, ""); err != nil {
 		t.Errorf("all there: %v", err)
 	}
-	desktopViewer = func() (string, error) { return "", viewerErr }
+	desktopViewer = func() (string, bool, error) { return "", false, viewerErr }
 	if err := checkDesktop(p, with, ""); !errors.Is(err, viewerErr) {
 		t.Errorf("no viewer: %v", err)
 	}

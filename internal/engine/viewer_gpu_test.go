@@ -51,13 +51,12 @@ func TestGPUViewOrder(t *testing.T) {
 	}
 }
 
-// The viewer bundle carries vmchamp-gpuview beside vncviewer: extracted
+// The viewer bundle carries vmchamp-gpuview: extracted
 // executable; a bundle without it is an error naming VMCHAMP_GPUVIEW.
 func TestGPUViewExtract(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	base := filepath.Join(t.TempDir(), "viewer")
-	files := viewerFiles("1.16.2")
-	files[gpuViewBin] = "\x7fELF gpuview\n"
+	files := viewerFiles("3.4.22")
 	dir, err := extractVMAssets(base, fakeBundle(t, files, nil))
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +69,9 @@ func TestGPUViewExtract(t *testing.T) {
 		t.Errorf("gpuViewIn: %+v", g)
 	}
 
-	old, err := extractVMAssets(filepath.Join(t.TempDir(), "viewer"), fakeBundle(t, viewerFiles("1.16.2"), nil))
+	none := viewerFiles("3.4.22")
+	delete(none, gpuViewBin)
+	old, err := extractVMAssets(filepath.Join(t.TempDir(), "viewer"), fakeBundle(t, none, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

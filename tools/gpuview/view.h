@@ -96,7 +96,11 @@ typedef struct {
 	const char *host; /* --vnc HOST:PORT or a socket path */
 } SourceArgs;
 
-extern const SourceOps src_dbus;
+extern const SourceOps src_dbus, src_vnc;
 extern SourceArgs source_args;
+
+/* Linux evdev key code -> QEMU key number (XT scancode), keymap.h */
+extern const unsigned short qnum_from_linux[];
+extern const unsigned int qnum_from_linux_len;
 
 #endif

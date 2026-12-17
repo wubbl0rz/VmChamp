@@ -50,12 +50,12 @@ func Host(e *Env) Section {
 }
 
 // viewerItem is the VNC viewer start --desktop runs (engine.ViewerTool):
-// where it is from; none is Info, as only --desktop needs one.
+// which, where it is from; none is Info, as only --desktop needs one.
 func viewerItem(path, source, version string, err error) Item {
 	if err != nil {
 		return Item{Status: Info, Label: "vnc viewer", Brief: "no vnc viewer", Detail: err.Error()}
 	}
-	brief := "vncviewer"
+	brief := filepath.Base(path)
 	if version != "" {
 		brief += " " + version
 	}

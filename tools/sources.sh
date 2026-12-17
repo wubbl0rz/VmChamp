@@ -5,8 +5,8 @@
 # virtiofsd with its crates and the statically linked LGPL libraries
 # (GLib from its release tarball; libseccomp, libusb, libcap-ng from
 # Alpine; LGPL-2.1 section 6: enough to
-# relink), and the viewer bundle's TigerVNC (GPLv2) and FLTK (LGPL with
-# FLTK's exceptions) with the build. Permissive parts and GCC's runtime
+# relink), and the viewer bundle's LibVNCServer (GPLv2) and GLib with the
+# build. Permissive parts and GCC's runtime
 # (exception) are left out;
 # the README in the tarball says why. A release builds it in the stage
 # "sources" of tools/release/Dockerfile.
@@ -155,13 +155,14 @@ if [ -z "$check" ] && [ -f "$vbundle" ] && [ "$(sha256sum "$vbundle" | cut -d' '
 	vversions=$work/VERSIONS.viewer
 fi
 [ -f "$vversions" ] || die "no $vversions"
-tigervnc_version=$(field tigervnc 2 "$vversions")
-tigervnc_sha256=$(field tigervnc 3 "$vversions" | sed 's/^sha256://')
-fltk_version=$(field fltk 2 "$vversions")
-fltk_sha256=$(field fltk 3 "$vversions" | sed 's/^sha256://')
-for v in tigervnc_version tigervnc_sha256 fltk_version fltk_sha256; do
-	eval "[ -n \"\$$v\" ]" || die "the viewer's VERSIONS has no $v"
+libvnc_version=$(field libvncserver 2 "$vversions")
+libvnc_sha256=$(field libvncserver 3 "$vversions" | sed 's/^sha256://')
+vglib_version=$(field glib 2 "$vversions")
+for v in libvnc_version libvnc_sha256 vglib_version; do
+	eval "[ -n \"\$v\" ]" || die "the viewer's VERSIONS has no $v"
 done
+# The viewer's GLib is the bundle's: its tarball (1c) serves both.
+[ "$vglib_version" = "$glib_version" ] || die "the viewer's GLib $vglib_version is not the bundle's $glib_version"
 
 # The statically linked LGPL libraries from Alpine, shipped as aport (at
 # the commit that built them) plus distfiles: <origin>:<package in
@@ -173,15 +174,6 @@ alpine_pkgs="libseccomp:libseccomp-static:apk libusb:libusb-dev:apk
 libseccomp:libseccomp-static:virtiofsd libcap-ng:libcap-ng-static:virtiofsd"
 alpine_named="musl:musl-dev:apk pcre2:pcre2-static:apk zlib:zlib-static:apk
 pixman:pixman-static:apk libffi:libffi-dev:apk gcc:libgcc-static:apk"
-# viewer_named: the viewer's Alpine libraries (all permissive), checked
-# against THIRD-PARTY.md in the viewer's VERSIONS (its section apk).
-viewer_named="libx11:libx11-static:apk libxcb:libxcb-static:apk
-libxext:libxext-static:apk libxi:libxi-static:apk
-fontconfig:fontconfig-static:apk expat:expat-static:apk
-freetype:freetype-static:apk libpng:libpng-static:apk
-zlib:zlib-static:apk bzip2:bzip2-static:apk brotli:brotli-static:apk
-libjpeg-turbo:libjpeg-turbo-static:apk pixman:pixman-static:apk
-musl:musl-dev:apk gcc:libstdc++-dev:apk"
 section() { # section <stage>: the lines of that VERSIONS section (of $secfile)
 	awk -v s="$1" '/^# / { w = $2; sub(/,$/, "", w); on = (w == s) } on && !/^#/' "${secfile:-$versions}"
 }
@@ -202,7 +194,7 @@ pkg_version() {
 # anything is downloaded.
 stale=
 for v in "$qemu_version" "$virtiofsd_tag" "$vsock_commit" "Rust $(awk '$1 == "rustc" { print $2; exit }' "$versions")" \
-	"TigerVNC $tigervnc_version" "FLTK $fltk_version" "GLib $glib_version" \
+	"LibVNCServer $libvnc_version" "SDL $(field sdl3 2 "$vversions")" "GLib $glib_version" \
 	${virglrenderer_version:+"virglrenderer $virglrenderer_version"} \
 	${libdrm_version:+"libdrm $libdrm_version"} ${libepoxy_version:+"libepoxy $libepoxy_version"}; do
 	grep -qF "$v" THIRD-PARTY.md 2>/dev/null || stale="$stale $v"
@@ -210,11 +202,6 @@ done
 for spec in $alpine_named $alpine_pkgs; do
 	pkg_version "$spec"
 done
-secfile=$vversions
-for spec in $viewer_named; do
-	pkg_version "$spec"
-done
-secfile=
 [ -z "$stale" ] || problem "THIRD-PARTY.md does not name:$stale" "update THIRD-PARTY.md to $versions and $vversions"
 # THIRD-PARTY-GO.txt and THIRD-PARTY.md's Go modules are those linked.
 if [ -n "$licence_check" ] && ! lic=$(go run ./tools/licences -check 2>&1); then
@@ -227,7 +214,7 @@ if [ -n "$check" ]; then
 		printf '%s' "$errs"
 		exit 1
 	fi
-	echo "qemu $qemu_version, virtiofsd $virtiofsd_tag, TigerVNC $tigervnc_version: THIRD-PARTY.md names them"
+	echo "qemu $qemu_version, virtiofsd $virtiofsd_tag, LibVNCServer $libvnc_version: THIRD-PARTY.md names them"
 	exit 0
 fi
 
@@ -299,27 +286,26 @@ awk '$1 == "patch" { print $3 "  " $2 }' "$versions" | sed 's/^sha256://' |
 cp "$versions" "$stage/VERSIONS"
 cp "$vversions" "$stage/VERSIONS.viewer"
 
-# 1b. The viewer: TigerVNC (GPLv2) and FLTK (LGPL with FLTK's
-# exceptions), the tarballs the Dockerfile builds from (its stage
-# viewer-src puts them in $vs/dl, else downloaded and checked here). Its
-# build is tools/viewer-static and the Dockerfile, copied above.
-echo "sources.sh: tigervnc $tigervnc_version, fltk $fltk_version"
+# 1b. The viewer: LibVNCServer (GPLv2, its libvncclient linked in), the
+# tarball the Dockerfile builds from (its stage viewer-src puts it in
+# $vs/dl/gpuview, else downloaded and checked here); its GLib is 1c's.
+# Its build is tools/gpuview and the Dockerfile, copied above.
+echo "sources.sh: libvncserver $libvnc_version"
 mkdir -p "$stage/viewer"
 # viewer_tarball <file> <sha256> <url>
 viewer_tarball() {
-	if echo "$2  $vs/dl/$1" | sha256sum -c --status 2>/dev/null; then
-		cp "$vs/dl/$1" "$stage/viewer/"
+	if echo "$2  $vs/dl/gpuview/$1" | sha256sum -c --status 2>/dev/null; then
+		cp "$vs/dl/gpuview/$1" "$stage/viewer/"
 	else
 		fetch "$3" "$1" sha256 "$2" || die "no $1"
 		cp "$dl/$1" "$stage/viewer/"
 	fi
 }
-viewer_tarball "tigervnc-$tigervnc_version.tar.gz" "$tigervnc_sha256" \
-	"https://github.com/TigerVNC/tigervnc/archive/refs/tags/v$tigervnc_version.tar.gz"
-viewer_tarball "fltk-$fltk_version-source.tar.gz" "$fltk_sha256" \
-	"https://github.com/fltk/fltk/releases/download/release-$fltk_version/fltk-$fltk_version-source.tar.gz"
+viewer_tarball "libvncserver-$libvnc_version.tar.gz" "$libvnc_sha256" \
+	"https://github.com/LibVNC/libvncserver/archive/refs/tags/LibVNCServer-$libvnc_version.tar.gz"
 
-# 1c. GLib (LGPL-2.1-or-later), linked statically into QEMU: its release
+# 1c. GLib (LGPL-2.1-or-later), linked statically into QEMU and the
+# viewer: its release
 # tarball, which the Dockerfile builds from (its stage qemu-src puts it
 # in $qs/dl, else downloaded and checked here); the build is
 # tools/release/Dockerfile (the qemu stage's meson options), copied above.
@@ -449,7 +435,7 @@ cat >"$stage/README" <<EOF
 vmchamp $version: the source that the licenses of the programs embedded
 in vmchamp's binary ask to come with it (the vm assets:
 qemu-system-x86_64 with its firmware, virtiofsd, vhost-device-vsock;
-the viewer bundle: TigerVNC's vncviewer).
+the viewer bundle: vmchamp-gpuview).
 THIRD-PARTY.md lists every program and library in them and its license;
 LICENSE is vmchamp's own (GPLv3); THIRD-PARTY-GO.txt has the license
 texts and NOTICE files of the Go modules linked into vmchamp. vmchamp's own source is the git tag
@@ -467,14 +453,15 @@ tools/qemu-static/    the build (GPLv2 section 3: the scripts to build):
                       build.sh, device lists, patches/ (ours, to QEMU and
                       vhost-device-vsock), QEMU's release key
 tools/release/        Dockerfile: the build's stages and pins (qemu,
-                      virtiofsd, vsock, pack; viewer, viewer-pack)
+                      virtiofsd, vsock, pack; gpuview, viewer-pack)
 glib/                 GLib's release tarball (LGPL-2.1-or-later), linked
-                      statically into QEMU; built by the Dockerfile's
-                      qemu stage (no libmount, no NLS)
-viewer/               TigerVNC's source (GPLv2: the tag's archive, of
-                      which only vncviewer is built) and FLTK's (LGPL-2.0
-                      with FLTK's exceptions, which allow static linking),
-                      linked statically into vncviewer
+                      statically into QEMU and vmchamp-gpuview; built by
+                      the Dockerfile's qemu and gpuview stages (no
+                      libmount, no NLS)
+viewer/               LibVNCServer's source (GPLv2: the tag's archive, of
+                      which only libvncclient is built), linked statically
+                      into vmchamp-gpuview
+tools/gpuview/        vmchamp-gpuview's source (GPLv3, vmchamp's own)
 tools/viewer-static/  the viewer's build.sh and its record
 virtiofsd/            virtiofsd at $virtiofsd_tag, vendor/ = its crates:
                       virtiofsd itself is Apache-2.0 AND BSD-3-Clause, but
@@ -504,11 +491,9 @@ public, at the version in VERSIONS and THIRD-PARTY.md):
 - libgcc and libatomic (GCC): GPL-3.0-or-later WITH GCC-exception-3.1.
   The exception allows conveying a program built with an unmodified GCC
   and linked with these under the program's own terms.
-- The viewer's other libraries (libX11, libxcb, libXext, libXi, libXau,
-  libXdmcp, libXrender, libXfixes, libXft, libXcursor, libXinerama,
-  libXrandr, libXdamage, fontconfig, expat, freetype (FTL), libpng, zlib,
-  bzip2, brotli, libjpeg-turbo, pixman, musl, libstdc++): MIT, BSD-like,
-  FTL, IJG, or GCC's runtime exception; credited in THIRD-PARTY.md.
+- The viewer's other libraries (SDL3 (Zlib), and from Ubuntu libffi
+  (MIT), PCRE2 (BSD-3-Clause), zlib (Zlib)): permissive; credited in
+  THIRD-PARTY.md.
 
 Building: tools/qemu-static/build.sh $arch (needs docker with buildx;
 it builds the target qemu-static of tools/release/Dockerfile), and

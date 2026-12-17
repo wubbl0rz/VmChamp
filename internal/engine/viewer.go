@@ -13,7 +13,8 @@ import (
 )
 
 // viewerBundle is the embedded viewer-<goarch>.tar.xz (tools/viewer-static:
-// TigerVNC's vncviewer, static), nil when built without the viewer tag.
+// vmchamp-gpuview, vmchamp's viewer of D-Bus and VNC desktops), nil when
+// built without the viewer tag.
 var viewerBundle []byte
 
 // SourceHost: a tool found in the host's PATH.
@@ -26,17 +27,20 @@ const ViewerInstallHint = "apt install tigervnc-viewer, dnf install tigervnc, pa
 
 var errNoViewer = errors.New("no VNC viewer: this vmchamp has none built in and vncviewer is not installed · " + ViewerInstallHint + ", or set VMCHAMP_VNCVIEWER")
 
-// ViewerTool is the vncviewer to run: $VMCHAMP_VNCVIEWER (source env),
-// else the embedded one, extracted once to the cache (embedded), else the
-// host's vncviewer in PATH (host). The embedded one has no TLS, RSA-AES or
-// H.264: it is for the user's own Unix socket of an ssh forward.
-func ViewerTool() (path, source string, err error) {
+// ViewerTool is the viewer of VNC desktops: $VMCHAMP_VNCVIEWER (source
+// env, a TigerVNC-like vncviewer), else $VMCHAMP_GPUVIEW (env, ours),
+// else vmchamp-gpuview of the embedded bundle, extracted once to the
+// cache (embedded), else the host's vncviewer in PATH (host). own: it is
+// vmchamp-gpuview (--vnc SOCKET), else a vncviewer (its options). Ours
+// takes security type None only: it is for the user's own Unix socket of
+// an ssh forward.
+func ViewerTool() (path, source string, own bool, err error) {
 	t := viewerFrom(os.Getenv, embeddedViewer, exec.LookPath)
-	return t.path, t.source, t.err
+	return t.path, t.source, t.own, t.err
 }
 
 // LookViewerTool is ViewerTool without extracting anything, plus the
-// version ("" when unknown: the host's or env's), for vmchamp self.
+// version ("" when unknown), for vmchamp self.
 func LookViewerTool() (path, source, version string, err error) {
 	t := viewerFrom(os.Getenv, lookViewer, exec.LookPath)
 	return t.path, t.source, t.version, t.err
@@ -44,18 +48,22 @@ func LookViewerTool() (path, source, version string, err error) {
 
 type viewerTool struct {
 	path, source, version string
+	own                   bool // vmchamp-gpuview
 	err                   error
 }
 
-// viewerFrom picks env → embedded (called only without env; ok false when
-// none is built in) → lookPath's vncviewer.
+// viewerFrom picks VMCHAMP_VNCVIEWER → VMCHAMP_GPUVIEW → embedded (called
+// only without env; ok false when none is built in) → lookPath's
+// vncviewer.
 func viewerFrom(getenv func(string) string, embedded func() (viewerTool, bool), lookPath func(string) (string, error)) viewerTool {
-	if p := getenv("VMCHAMP_VNCVIEWER"); p != "" {
-		t := viewerTool{path: p, source: SourceEnv}
-		if !project.IsFile(p) {
-			t.err = fmt.Errorf("VMCHAMP_VNCVIEWER=%s: no such file", p)
+	for _, e := range []string{"VMCHAMP_VNCVIEWER", "VMCHAMP_GPUVIEW"} {
+		if p := getenv(e); p != "" {
+			t := viewerTool{path: p, source: SourceEnv, own: e == "VMCHAMP_GPUVIEW"}
+			if !project.IsFile(p) {
+				t.err = fmt.Errorf("%s=%s: no such file", e, p)
+			}
+			return t
 		}
-		return t
 	}
 	if t, ok := embedded(); ok {
 		return t
@@ -96,23 +104,24 @@ func lookViewer() (viewerTool, bool) {
 	return viewerIn(bundleDir(base, viewerBundle), viewerBundle), true
 }
 
-// viewerIn is the bundle's vncviewer in dir, with its VERSIONS' tigervnc.
+// viewerIn is the bundle's vmchamp-gpuview in dir, its version that of
+// the SDL3 in it (VERSIONS' sdl3 line).
 func viewerIn(dir string, bundle []byte) viewerTool {
-	t := viewerTool{path: filepath.Join(dir, viewerBin), source: SourceEmbedded, version: unknownVersion}
+	t := viewerTool{path: filepath.Join(dir, gpuViewBin), source: SourceEmbedded, version: unknownVersion, own: true}
 	b, err := os.ReadFile(filepath.Join(dir, "VERSIONS"))
 	if err != nil {
 		b, _ = bundleFile(bundle, "VERSIONS")
 	}
 	if v := parseViewerVersion(string(b)); v != "" {
-		t.version = v
+		t.version = "SDL " + v
 	}
 	return t
 }
 
-// parseViewerVersion reads the "tigervnc 1.16.2 sha256:…" line of VERSIONS.
+// parseViewerVersion reads the "sdl3 3.4.22 sha256:…" line of VERSIONS.
 func parseViewerVersion(s string) string {
 	for line := range strings.Lines(s) {
-		if f := strings.Fields(line); len(f) >= 2 && f[0] == "tigervnc" {
+		if f := strings.Fields(line); len(f) >= 2 && f[0] == "sdl3" {
 			return strings.TrimPrefix(f[1], "v")
 		}
 	}
@@ -120,8 +129,8 @@ func parseViewerVersion(s string) string {
 }
 
 // gpuViewBin is the GPU viewer (tools/gpuview): a GPU machine's screen
-// from QEMU's D-Bus display. It is in the viewer bundle, beside vncviewer,
-// but dynamic against glibc (SDL3 inside loads the host's Wayland or X11
+// from QEMU's D-Bus display, and the viewer of VNC desktops (ViewerTool).
+// It is the viewer bundle; dynamic against glibc (SDL3 inside loads the host's Wayland or X11
 // and EGL; the host's Mesa imports the guest's dmabufs).
 const gpuViewBin = "vmchamp-gpuview"
 

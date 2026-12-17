@@ -9,7 +9,7 @@ import (
 
 // GPUViewTool is the vmchamp-gpuview to run for a GPU machine's screen:
 // $VMCHAMP_GPUVIEW (source env), else the embedded viewer bundle's,
-// extracted once to the cache with vncviewer (the same lock), else an
+// extracted once to the cache (ViewerTool's, the same lock), else an
 // error naming VMCHAMP_GPUVIEW.
 func GPUViewTool() (path, source string, err error) {
 	t := gpuViewFrom(os.Getenv, embeddedGPUView)

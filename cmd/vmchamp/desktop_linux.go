@@ -8,7 +8,7 @@ import (
 )
 
 // hostHasDisplay: an X or Wayland display the viewer can open a window
-// on (XWayland serves vncviewer on Wayland).
+// on (vmchamp-gpuview takes either; XWayland serves a host's vncviewer).
 func hostHasDisplay() bool {
 	return os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
 }

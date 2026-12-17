@@ -339,7 +339,7 @@ func TestLandlockItem(t *testing.T) {
 // viewerItem: always Info; says where the viewer is from, the path when
 // it is not the embedded one, and the error with the install hint.
 func TestViewerItem(t *testing.T) {
-	if it := viewerItem("/c/viewer/ab/vncviewer", engine.SourceEmbedded, "1.16.2", nil); it.Status != Info || it.Brief != "vncviewer 1.16.2 (embedded)" || it.Detail != "" {
+	if it := viewerItem("/c/viewer/ab/vmchamp-gpuview", engine.SourceEmbedded, "SDL 3.4.22", nil); it.Status != Info || it.Brief != "vmchamp-gpuview SDL 3.4.22 (embedded)" || it.Detail != "" {
 		t.Errorf("embedded: %+v", it)
 	}
 	if it := viewerItem("/usr/bin/vncviewer", engine.SourceHost, "", nil); it.Brief != "vncviewer (host)" || it.Detail != "vncviewer (host): /usr/bin/vncviewer" {

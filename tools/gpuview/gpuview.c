@@ -2,9 +2,14 @@
 /*
  * vmchamp-gpuview: shows the screen of a vmchamp machine, with keyboard,
  * mouse and paste. The source of the frames is QEMU's D-Bus display for
- * vm machines (src_dbus.c), vmchamp runs it as
+ * vm machines (src_dbus.c) or a VNC server (src_vnc.c: a machine's Xvnc
+ * through vmchamp's forward), vmchamp runs it as
  *
  *   vmchamp-gpuview --fd N --title TEXT [--paste ARG]...
+ *   vmchamp-gpuview --vnc SOCKET --title TEXT
+ *
+ * --no-clipboard (setting clipboard no): nothing from the host's
+ * clipboard goes in, nothing of the machine's comes out.
  *
  * This file is the core: one SDL3 window drawn with OpenGL ES 2 (EGL), the
  * keyboard (by key position: the guest's layout decides), the mouse, the
@@ -53,7 +58,9 @@
 #include "view.h"
 
 #define PROG "vmchamp-gpuview"
-#define USAGE "  " PROG " --fd N --title TEXT [--paste ARG]...\n"
+#define USAGE \
+	"  " PROG " --fd N --title TEXT [--paste ARG]... [--no-clipboard]\n" \
+	"  " PROG " --vnc SOCKET --title TEXT [--no-clipboard]\n"
 
 #define DRM_MOD_INVALID 0x00ffffffffffffffULL
 #define DRM_MOD_LINEAR 0ULL
@@ -198,7 +205,7 @@ static struct {
 	bool quit;
 	SDL_Window *win;
 	SDL_GLContext gl;
-	bool shown, wayland;
+	bool shown, wayland, no_clip;
 	const char *title, *dump;
 
 	/* the frame */
@@ -1495,6 +1502,44 @@ static unsigned evdev_of(const SDL_KeyboardEvent *k)
 	return k->raw >= 8 ? k->raw - 8u : 0;
 }
 
+/* The X11 keysym of an SDL key code (what the host's layout gives), for
+ * VNC servers without QEMU's key events; 0 none. */
+static uint32_t keysym_of(SDL_Keycode k)
+{
+	static const struct {
+		SDL_Keycode k;
+		uint16_t s;
+	} t[] = {
+		{ SDLK_RETURN, 0xff0d }, { SDLK_ESCAPE, 0xff1b }, { SDLK_BACKSPACE, 0xff08 }, { SDLK_TAB, 0xff09 },
+		{ SDLK_DELETE, 0xffff }, { SDLK_LEFT, 0xff51 }, { SDLK_UP, 0xff52 }, { SDLK_RIGHT, 0xff53 },
+		{ SDLK_DOWN, 0xff54 }, { SDLK_HOME, 0xff50 }, { SDLK_END, 0xff57 }, { SDLK_PAGEUP, 0xff55 },
+		{ SDLK_PAGEDOWN, 0xff56 }, { SDLK_INSERT, 0xff63 }, { SDLK_CAPSLOCK, 0xffe5 }, { SDLK_LCTRL, 0xffe3 },
+		{ SDLK_RCTRL, 0xffe4 }, { SDLK_LSHIFT, 0xffe1 }, { SDLK_RSHIFT, 0xffe2 }, { SDLK_LALT, 0xffe9 },
+		{ SDLK_RALT, 0xffea }, { SDLK_LGUI, 0xffeb }, { SDLK_RGUI, 0xffec }, { SDLK_MODE, 0xfe03 },
+		{ SDLK_PRINTSCREEN, 0xff61 }, { SDLK_SCROLLLOCK, 0xff14 }, { SDLK_PAUSE, 0xff13 },
+		{ SDLK_NUMLOCKCLEAR, 0xff7f }, { SDLK_APPLICATION, 0xff67 }, { SDLK_KP_DIVIDE, 0xffaf },
+		{ SDLK_KP_MULTIPLY, 0xffaa }, { SDLK_KP_MINUS, 0xffad }, { SDLK_KP_PLUS, 0xffab }, { SDLK_KP_ENTER, 0xff8d },
+		{ SDLK_KP_PERIOD, 0xffae }, { SDLK_KP_0, 0xffb0 }, { SDLK_KP_1, 0xffb1 }, { SDLK_KP_2, 0xffb2 },
+		{ SDLK_KP_3, 0xffb3 }, { SDLK_KP_4, 0xffb4 }, { SDLK_KP_5, 0xffb5 }, { SDLK_KP_6, 0xffb6 },
+		{ SDLK_KP_7, 0xffb7 }, { SDLK_KP_8, 0xffb8 }, { SDLK_KP_9, 0xffb9 },
+	};
+	for (size_t i = 0; i < SDL_arraysize(t); i++)
+		if (t[i].k == k)
+			return t[i].s;
+	if (k >= SDLK_F1 && k <= SDLK_F12)
+		return 0xffbe + (k - SDLK_F1);
+	if (k >= SDLK_F13 && k <= SDLK_F24)
+		return 0xffca + (k - SDLK_F13);
+	if (k & SDLK_SCANCODE_MASK)
+		return 0;
+	/* a character: Latin-1 as itself, the rest as Unicode keysyms */
+	if ((k >= 0x20 && k <= 0x7e) || (k >= 0xa0 && k <= 0xff))
+		return k;
+	if (k > 0xff && k <= 0x10ffff)
+		return 0x01000000 | k;
+	return 0;
+}
+
 /* window pixels of an SDL position */
 static void to_pixels(float x, float y, double *px, double *py)
 {
@@ -1702,12 +1747,12 @@ static void on_key(const SDL_KeyboardEvent *k)
 	if (k->repeat)
 		return; /* the guest repeats itself */
 	unsigned ev = evdev_of(k);
-	uint32_t sym = (uint32_t)k->key;
+	uint32_t sym = keysym_of(k->key);
 	if (paste_gen) {
 		paste_queue(ev, sym, k->down);
 		return;
 	}
-	if (k->down && (paste_argv || src->clipboard) && is_paste_key(k)) {
+	if (k->down && !V.no_clip && (paste_argv || src->clipboard) && is_paste_key(k)) {
 		paste_queue(ev, sym, true);
 		paste_start();
 		return;
@@ -1749,6 +1794,8 @@ static void handle_cmd(Cmd *c)
 	case C_CURSOR: cursor_define(c); break;
 	case C_ABS: set_abs(c->flag); break;
 	case C_CLIPBOARD: {
+		if (V.no_clip)
+			break;
 		char *t = SDL_strndup((const char *)c->data, c->len);
 		if (t) {
 			SDL_free(paste_last); /* the guest's own copy: pasted there as is */
@@ -1888,15 +1935,19 @@ static int usage_error(const char *fmt, const char *arg)
 
 int main(int argc, char **argv)
 {
-	const char *fdarg = NULL;
+	const char *fdarg = NULL, *vnc = NULL;
 	V.title = "vmchamp";
 	static const char *paste[64];
 	int npaste = 0;
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i], *v = NULL;
-		const char *opts[] = { "--fd", "--title", "--dump-frame", "--paste" };
+		if (!strcmp(a, "--no-clipboard")) {
+			V.no_clip = true;
+			continue;
+		}
+		const char *opts[] = { "--fd", "--title", "--dump-frame", "--paste", "--vnc" };
 		int which = -1;
-		for (int o = 0; o < 4; o++) {
+		for (int o = 0; o < 5; o++) {
 			size_t l = strlen(opts[o]);
 			if (!strncmp(a, opts[o], l) && (a[l] == 0 || a[l] == '=')) {
 				which = o;
@@ -1904,8 +1955,9 @@ int main(int argc, char **argv)
 			}
 		}
 		if (!strcmp(a, "--help") || !strcmp(a, "-h")) {
-			printf("Shows the screen of a vmchamp machine (QEMU D-Bus display).\n"
-			       "vmchamp starts it (start --desktop); fd N is a socket QEMU took with add_client.\n\n"
+			printf("Shows the screen of a vmchamp machine: QEMU's D-Bus display or a VNC desktop.\n"
+			       "vmchamp starts it (start --desktop); fd N is a socket QEMU took with add_client,\n"
+			       "SOCKET a VNC server's Unix socket (security type None).\n\n"
 			       "usage:\n" USAGE);
 			return 0;
 		}
@@ -1922,6 +1974,8 @@ int main(int argc, char **argv)
 			V.title = v;
 		else if (which == 2)
 			V.dump = v;
+		else if (which == 4)
+			vnc = v;
 		else if (npaste < (int)SDL_arraysize(paste) - 1)
 			paste[npaste++] = v;
 		else
@@ -1929,14 +1983,24 @@ int main(int argc, char **argv)
 	}
 	if (npaste)
 		paste_argv = paste;
-	if (!fdarg)
-		return usage_error("%s is missing", "--fd");
-	char *end;
-	errno = 0;
-	long fd = strtol(fdarg, &end, 10);
-	if (errno || *end || end == fdarg || fd < 0 || fd > INT_MAX)
-		return usage_error("--fd %s is not a number", fdarg);
-	source_args.fd = (int)fd;
+	if (vnc && (fdarg || npaste))
+		return usage_error("%s goes without --fd and --paste", "--vnc");
+	if (vnc) {
+		src = &src_vnc;
+		source_args.host = vnc;
+		struct stat st;
+		if (stat(vnc, &st) < 0 || !S_ISSOCK(st.st_mode))
+			return usage_error("--vnc %s is not a socket", vnc);
+	} else {
+		if (!fdarg)
+			return usage_error("%s is missing", "--fd");
+		char *end;
+		errno = 0;
+		long fd = strtol(fdarg, &end, 10);
+		if (errno || *end || end == fdarg || fd < 0 || fd > INT_MAX)
+			return usage_error("--fd %s is not a number", fdarg);
+		source_args.fd = (int)fd;
+	}
 
 	/* Before any thread: GLib (in the D-Bus source) must not load the
 	 * host's GIO modules (another GLib); SDL: no signal handlers of its

@@ -43,18 +43,28 @@ var startDesktop, startNoViewer bool
 // desktopFeature is the feature that gives a machine its desktop.
 const desktopFeature = "desktop"
 
-// desktopViewerArgs are vncviewer's options. The host's selected text
-// (PRIMARY) stays on the host, only what is copied goes into the machine;
-// the machine never sets the host's PRIMARY (what a middle click pastes)
-// and, with clipboard=no (clipOff), not its clipboard either, like
-// vmchamp-copy. No security type but None: a machine cannot make the
-// viewer ask the user for a password.
-func desktopViewerArgs(clipOff bool) []string {
+// desktopViewerArgs are the viewer's arguments for the desktop at sock,
+// title the window's (the machine's name). Ours (own, vmchamp-gpuview
+// --vnc): the host's text goes in only on a paste key (Ctrl+V, Shift+
+// Insert) and what the machine copies sets the host's clipboard, never
+// its PRIMARY (what a middle click pastes); with clipboard=no (clipOff)
+// neither, as with vm machines and vmchamp-copy. A vncviewer: the same
+// for PRIMARY, with clipOff the machine does not set the host's
+// clipboard. No security type but None either way: a machine cannot make
+// the viewer ask the user for a password.
+func desktopViewerArgs(own, clipOff bool, title, sock string) []string {
+	if own {
+		args := []string{"--vnc", sock, "--title", title}
+		if clipOff {
+			args = append(args, "--no-clipboard")
+		}
+		return args
+	}
 	args := []string{"-SendPrimary=0", "-SetPrimary=0", "-SecurityTypes=None"}
 	if clipOff {
 		args = append(args, "-AcceptClipboard=0")
 	}
-	return args
+	return append(args, sock)
 }
 
 // desktopClipOff tells whether p's settings say clipboard=no; settings
@@ -73,10 +83,11 @@ func clipOffAt(path string) bool {
 	return err != nil || (s != nil && s.Clipboard == settings.ClipboardNo)
 }
 
-// desktopViewer finds the viewer (engine.ViewerTool); tests replace it.
-var desktopViewer = func() (string, error) {
-	path, _, err := engine.ViewerTool()
-	return path, err
+// desktopViewer finds the viewer (engine.ViewerTool) and whether it is
+// ours; tests replace it.
+var desktopViewer = func() (string, bool, error) {
+	path, _, own, err := engine.ViewerTool()
+	return path, own, err
 }
 
 // checkDesktopFlags refuses --no-viewer without --desktop.
@@ -106,7 +117,7 @@ func checkDesktop(p *project.Project, s *settings.Settings, opt string) error {
 		return fmt.Errorf("no display on this host for the viewer (DISPLAY and WAYLAND_DISPLAY are unset): %s forwards the desktop for a viewer elsewhere",
 			ui.Cyan("--desktop --no-viewer"))
 	}
-	if _, err := desktopViewer(); err != nil {
+	if _, _, err := desktopViewer(); err != nil {
 		return err
 	}
 	return nil
@@ -297,7 +308,7 @@ func openDesktop(ctx context.Context, conf string, p *project.Project) error {
 		return err
 	}
 	if !startNoViewer {
-		return spawnDesktopView(conf, alias, hostSock, machineSock, desktopClipOff(p))
+		return spawnDesktopView(p.Name, conf, alias, hostSock, machineSock, desktopClipOff(p))
 	}
 	f, err := startForward(ctx, conf, alias, hostSock, machineSock, os.Stderr)
 	if err != nil {
@@ -336,7 +347,7 @@ const desktopReady = "ready"
 
 // spawnDesktopView starts internal desktop-view in a session of its own
 // and waits until it says the viewer runs (or why not).
-func spawnDesktopView(conf, alias, hostSock, machineSock string, clipOff bool) error {
+func spawnDesktopView(name, conf, alias, hostSock, machineSock string, clipOff bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -353,7 +364,7 @@ func spawnDesktopView(conf, alias, hostSock, machineSock string, clipOff bool) e
 		return err
 	}
 	defer log.Close()
-	c := exec.Command(exe, "internal", "desktop-view", "--no-clipboard="+strconv.FormatBool(clipOff), conf, alias, hostSock, machineSock)
+	c := exec.Command(exe, "internal", "desktop-view", "--no-clipboard="+strconv.FormatBool(clipOff), "--title="+name, conf, alias, hostSock, machineSock)
 	c.Stdout, c.Stderr = w, log
 	c.SysProcAttr = detachedProc()
 	err = c.Start()
@@ -383,13 +394,14 @@ func openDesktopLog(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
 }
 
-// runDesktopView is internal desktop-view [--no-clipboard] CONF ALIAS
-// HOSTSOCK MACHINESOCK: the forward and the viewer on its socket, until
-// the viewer ends; --no-clipboard: the machine may not set the host's
-// clipboard (clipboard=no).
+// runDesktopView is internal desktop-view [--no-clipboard] [--title NAME]
+// CONF ALIAS HOSTSOCK MACHINESOCK: the forward and the viewer on its
+// socket, until the viewer ends; --no-clipboard: clipboard=no
+// (desktopViewerArgs); --title: the window's.
 func runDesktopView(ctx context.Context, args []string) error {
 	fl := newFlags("internal desktop-view")
-	noClip := fl.Bool("no-clipboard", false, "the machine may not set the host's clipboard")
+	noClip := fl.Bool("no-clipboard", false, "clipboard=no: no text between host and machine")
+	title := fl.String("title", "vmchamp", "the window's title")
 	parseFlags(fl, args)
 	if fl.NArg() != 4 {
 		commandError(fl.Name(), "want CONF ALIAS HOSTSOCK MACHINESOCK")
@@ -399,7 +411,7 @@ func runDesktopView(ctx context.Context, args []string) error {
 		fmt.Fprintln(os.Stdout, msg)
 		os.Stdout.Close()
 	}
-	viewer, err := desktopViewer()
+	viewer, own, err := desktopViewer()
 	if err != nil {
 		report(err.Error())
 		return err
@@ -410,16 +422,16 @@ func runDesktopView(ctx context.Context, args []string) error {
 		return err
 	}
 	defer f.stop()
-	v := exec.Command(viewer, append(desktopViewerArgs(*noClip), hostSock)...)
+	v := exec.Command(viewer, desktopViewerArgs(own, *noClip, *title, hostSock)...)
 	v.Stdout, v.Stderr = os.Stderr, os.Stderr
 	if err := v.Start(); err != nil {
-		report("vncviewer: " + err.Error())
+		report("the viewer: " + err.Error())
 		return err
 	}
 	report(desktopReady)
 	err = v.Wait()
 	if ctx.Err() == nil && err != nil {
-		return fmt.Errorf("vncviewer: %w", err)
+		return fmt.Errorf("the viewer: %w", err)
 	}
 	// All went well: its log (spawnDesktopView's) is not needed.
 	os.Remove(strings.TrimSuffix(hostSock, ".sock") + ".log")

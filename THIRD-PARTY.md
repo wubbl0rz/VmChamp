@@ -13,8 +13,8 @@ vmchamp is mere aggregation (GPLv2 section 2, GPLv3 section 5). Their
 exact versions, patches and every package of the build are in the
 bundle's `VERSIONS` (`tools/qemu-static/vmassets-amd64.versions`).
 
-A second bundle, `viewer-amd64.tar.xz`, carries TigerVNC's `vncviewer`
-(static) for `start --desktop`, the same way: unpacked to disk and run
+A second bundle, `viewer-amd64.tar.xz`, carries vmchamp's own viewer
+`vmchamp-gpuview` for `start --desktop`, the same way: unpacked to disk and run
 as its own process with command-line arguments, not linked with
 vmchamp. Its record is `tools/viewer-static/viewer-amd64.versions`.
 
@@ -43,11 +43,12 @@ binary, and checks it against the recorded
 `tools/qemu-static/vmassets-amd64.sha256`, or builds it with
 `VMASSETS_BUILD=1 ./build.sh`.
 
-For the viewer the sources tarball holds TigerVNC's source (GPL) and
-FLTK's (LGPL with FLTK's exceptions), both linked into `vncviewer`, and
-its build (`tools/viewer-static/`, the Dockerfile's viewer stages). The
-viewer's other libraries are under permissive licenses (below) and ask
-for no source. The bundle is a release asset too, `viewer-amd64.tar.xz`,
+For the viewer the sources tarball holds LibVNCServer's source (GPL,
+its libvncclient linked in), GLib's (the same tarball as QEMU's), the
+viewer's own source (`tools/gpuview/`) and its build
+(`tools/viewer-static/`, the Dockerfile's gpuview stage). The viewer's
+other libraries are under permissive licenses (below) and ask for no
+source. The bundle is a release asset too, `viewer-amd64.tar.xz`,
 checked against `tools/viewer-static/viewer-amd64.sha256`.
 
 ## The programs in the bundle
@@ -109,12 +110,9 @@ QEMU and virtiofsd).
 
 ## The viewer bundle
 
-| Program | Version | License | Upstream |
-|---|---|---|---|
-| TigerVNC (`vncviewer` only; no TLS, RSA-AES, H.264 or translations) | TigerVNC 1.16.2 | GPL-2.0-or-later | https://tigervnc.org, https://github.com/TigerVNC/tigervnc |
-
-`vmchamp-gpuview` (vmchamp's own viewer of GPU machines, `tools/gpuview`,
-GPL-3.0-or-later like vmchamp) links these statically, built from their
+`vmchamp-gpuview` (vmchamp's own viewer of machine desktops, QEMU's
+D-Bus display and VNC, `tools/gpuview`, GPL-3.0-or-later like vmchamp)
+links these statically, built from their
 release tarballs (pinned by sha256 in `tools/release/Dockerfile`), and
 only glibc dynamically; SDL3 loads the host's Wayland, X11, libdecor and
 EGL/GL libraries at run time (none of them is shipped):
@@ -123,44 +121,14 @@ EGL/GL libraries at run time (none of them is shipped):
 |---|---|---|
 | SDL3 (video and events only) | SDL 3.4.22 | Zlib |
 | GLib (GLib, GObject, GIO) | GLib 2.90.2 | LGPL-2.1-or-later |
+| libvncclient (VNC; only zlib: no TLS, JPEG, LZO or SASL) | LibVNCServer 0.9.15 | GPL-2.0-or-later |
 | libffi, PCRE2, zlib (GLib's, Ubuntu 22.04 packages) | see VERSIONS | MIT, BSD-3-Clause, Zlib |
 
-GLib's source is in the sources tarball (`tools/viewer-static/dl/gpuview/`),
-with what is needed to relink. It carries a key code
+GLib's and LibVNCServer's source are in the sources tarball (`glib/`,
+`viewer/`), with what is needed to relink. It carries a key code
 table generated with keycodemapdb (from QEMU 11.1.4's
 `subprojects/keycodemapdb`, https://gitlab.com/keycodemap/keycodemapdb):
 GPL-2.0-or-later or BSD-3-Clause, used under BSD-3-Clause.
-
-Libraries linked statically into `vncviewer`. FLTK and x.org's
-libraries are built from their release tarballs (pinned by sha256 in
-`tools/release/Dockerfile`), the rest are Alpine Linux packages
-(https://alpinelinux.org):
-
-| Library | Version | License |
-|---|---|---|
-| FLTK | FLTK 1.3.11 | LGPL-2.0-only with FLTK's exceptions (static linking allowed) |
-| libXau, libXdmcp, libXrender, libXfixes, libXft, libXcursor, libXinerama, libXrandr, libXdamage (x.org) | 1.0.12, 1.1.5, 0.9.13, 6.0.2, 2.3.9, 1.2.3, 1.1.6, 1.5.5, 1.1.7 | MIT and MIT-like (X11) |
-| libX11 | libx11 1.8.14-r0 (3.25) | MIT and MIT-like (X11) |
-| libxcb | libxcb 1.17.0-r2 (3.25) | MIT (X11) |
-| libXext | libxext 1.3.7-r0 (3.25) | MIT and MIT-like (X11) |
-| libXi | libxi 1.8.4-r0 (3.25) | MIT and MIT-like (X11) |
-| fontconfig | fontconfig 2.18.4-r0 (3.25) | MIT-like (HPND) |
-| expat | expat 2.11.0-r0 (3.25) | MIT |
-| FreeType | freetype 2.14.3-r0 (3.25) | FTL (chosen of FTL OR GPL-2.0-or-later) |
-| libpng | libpng 1.6.59-r0 (3.25) | libpng-2.0 |
-| zlib | zlib 1.4-r0 (3.25) | Zlib |
-| bzip2 | bzip2 1.0.8-r6 (3.25) | bzip2-1.0.6 |
-| brotli | brotli 1.2.1-r0 (3.25) | MIT |
-| libjpeg-turbo | libjpeg-turbo 3.1.3-r0 (3.25) | IJG AND BSD-3-Clause |
-| pixman | pixman 0.46.4-r0 (3.25) | MIT |
-| musl | musl 1.2.6-r7 (3.25) | MIT |
-| libstdc++, libgcc (GCC) | gcc 15.2.0-r9 (3.25) | GPL-3.0-or-later WITH GCC-exception-3.1 |
-
-Portions of this software are copyright © The FreeType Project
-(www.freetype.org). All rights reserved.
-
-This software is based in part on the work of the Independent JPEG
-Group.
 
 ## Go modules linked into vmchamp
 

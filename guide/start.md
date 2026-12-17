@@ -121,8 +121,13 @@ never opens one.
   ssh forwards it to a new socket in `$XDG_RUNTIME_DIR/vmchamp/desktop` (0700)
   on the host, and the viewer opens that socket. The desktop asks no password:
   only you can open either socket.
-- The viewer: `VMCHAMP_VNCVIEWER`, else the vmchamp one, else the host's
-  `vncviewer` (TigerVNC). It runs on X11 and, through XWayland, on Wayland.
+- The viewer: `VMCHAMP_VNCVIEWER`, else vmchamp's own (`vmchamp-gpuview`,
+  built in, the same window as for a [GPU machine](#the-desktop-of-a-gpu-machine);
+  Wayland and X11, needs glibc 2.34+ and the host's GL driver), else the
+  host's `vncviewer` (TigerVNC). In vmchamp's, what you copy in the machine
+  lands in the host's clipboard (never its selection, what a middle click
+  pastes); text from the host goes in when you press Ctrl+V, Ctrl+Shift+V or
+  Shift+Insert in the window. With `clipboard = "no"` neither.
   Without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, as over ssh)
   `--desktop` fails and names `--no-viewer`.
 - `--no-viewer` prints the host's socket for a viewer of your choice

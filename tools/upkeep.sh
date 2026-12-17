@@ -629,76 +629,58 @@ check_bundle() {
 
 # --- 1b. viewer ------------------------------------------------------------
 
-# check_viewer: the viewer bundle's pins (TigerVNC, FLTK 1.3, x.org's
-# libraries) against upstream, the tarballs still there, and its Alpine
-# packages (the stage builds on ARG ALPINE, which check bundle watches).
-# A new version is taken once it is AGE_DAYS old.
+# check_viewer: the viewer bundle's pins (SDL3, meson, LibVNCServer;
+# GLib is the bundle's pin) against upstream, the libvncserver archive
+# still there, the Ubuntu image of its build. A new version is taken once
+# it is AGE_DAYS old.
 check_viewer() {
-	section "viewer: TigerVNC, FLTK, x.org libraries, Alpine packages (tools/viewer-static)"
-	local tv fv tags newest u
-	tv=$(pin TIGERVNC_VERSION)
-	fv=$(pin FLTK_VERSION)
+	section "viewer: SDL3, meson, LibVNCServer, Ubuntu image (tools/viewer-static)"
+	local sv mv lv tags newest u
+	sv=$(pin SDL3_VERSION)
+	mv=$(pin MESON_VERSION)
+	lv=$(pin LIBVNC_VERSION)
 
-	# TigerVNC: x.y.80 and up are betas of the next release.
-	if tags=$(git ls-remote --tags --refs https://github.com/TigerVNC/tigervnc.git 'v*' | awk '{ sub("refs/tags/v", "", $2); print $2 }'); then
-		newest=$(grep -E '^[0-9]+\.[0-9]+\.[0-7]?[0-9]$' <<<"$tags" | sort -V | tail -n 1)
-		if [ "$newest" = "$tv" ]; then
-			report OK viewer "tigervnc $tv is the newest release" "https://github.com/TigerVNC/tigervnc/releases"
+	# SDL3: an even minor is a stable series, an odd one previews.
+	if tags=$(git ls-remote --tags --refs https://github.com/libsdl-org/SDL.git 'release-3.*' | awk '{ sub("refs/tags/release-", "", $2); print $2 }'); then
+		newest=$(grep -E '^3\.[0-9]*[02468]\.[0-9]+$' <<<"$tags" | sort -V | tail -n 1)
+		if [ "$newest" = "$sv" ]; then
+			report OK viewer "sdl3 $sv is the newest release" "https://github.com/libsdl-org/SDL/releases"
 		else
-			report NEW viewer "tigervnc $newest is out, pinned $tv: bump TIGERVNC_VERSION and TIGERVNC_SHA256 in tools/release/Dockerfile once it is $AGE_DAYS days old (does it still take FLTK 1.3?)" "https://github.com/TigerVNC/tigervnc/releases/tag/v$newest"
+			report NEW viewer "sdl3 $newest is out, pinned $sv: bump SDL3_VERSION and SDL3_SHA256 in tools/release/Dockerfile once it is $AGE_DAYS days old" "https://github.com/libsdl-org/SDL/releases/tag/release-$newest"
 		fi
 	else
-		report FAIL viewer "tigervnc: git ls-remote of github.com/TigerVNC/tigervnc failed" "git ls-remote --tags https://github.com/TigerVNC/tigervnc.git"
+		report FAIL viewer "sdl3: git ls-remote of github.com/libsdl-org/SDL failed" "git ls-remote --tags https://github.com/libsdl-org/SDL.git"
 	fi
-	u="$GITHUB_DL/TigerVNC/tigervnc/archive/refs/tags/v$tv.tar.gz"
+
+	if tags=$(git ls-remote --tags --refs https://github.com/mesonbuild/meson.git | awk '{ sub("refs/tags/", "", $2); print $2 }'); then
+		newest=$(grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$tags" | sort -V | tail -n 1)
+		if [ "$newest" = "$mv" ]; then
+			report OK viewer "meson $mv is the newest release" "https://github.com/mesonbuild/meson/releases"
+		else
+			report NEW viewer "meson $newest is out, pinned $mv: bump MESON_VERSION and MESON_SHA256 in tools/release/Dockerfile once it is $AGE_DAYS days old" "https://github.com/mesonbuild/meson/releases/tag/$newest"
+		fi
+	else
+		report FAIL viewer "meson: git ls-remote of github.com/mesonbuild/meson failed" "git ls-remote --tags https://github.com/mesonbuild/meson.git"
+	fi
+
+	if tags=$(git ls-remote --tags --refs https://github.com/LibVNC/libvncserver.git 'LibVNCServer-*' | awk '{ sub("refs/tags/LibVNCServer-", "", $2); print $2 }'); then
+		newest=$(grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$tags" | sort -V | tail -n 1)
+		if [ "$newest" = "$lv" ]; then
+			report OK viewer "libvncserver $lv is the newest release" "https://github.com/LibVNC/libvncserver/releases"
+		else
+			report NEW viewer "libvncserver $newest is out, pinned $lv: bump LIBVNC_VERSION and LIBVNC_SHA256 in tools/release/Dockerfile once it is $AGE_DAYS days old" "https://github.com/LibVNC/libvncserver/releases/tag/LibVNCServer-$newest"
+		fi
+	else
+		report FAIL viewer "libvncserver: git ls-remote of github.com/LibVNC/libvncserver failed" "git ls-remote --tags https://github.com/LibVNC/libvncserver.git"
+	fi
+	u="$GITHUB_DL/LibVNC/libvncserver/archive/refs/tags/LibVNCServer-$lv.tar.gz"
 	if probe "$u" && [ "$P_CODE" -lt 400 ]; then
-		report OK viewer "tigervnc v$tv's archive still on GitHub"
+		report OK viewer "libvncserver $lv's archive still on GitHub"
 	else
-		report FAIL viewer "tigervnc v$tv's archive: GitHub answers ${P_CODE:-nothing} ${P_ERR}" "$u"
+		report FAIL viewer "libvncserver $lv's archive: GitHub answers ${P_CODE:-nothing} ${P_ERR}" "$u"
 	fi
 
-	# FLTK: TigerVNC 1.16 takes 1.3 only, so the newest 1.3.
-	if tags=$(git ls-remote --tags --refs https://github.com/fltk/fltk.git 'release-1.3.*' | awk '{ sub("refs/tags/release-", "", $2); print $2 }'); then
-		newest=$(grep -E '^1\.3\.[0-9]+$' <<<"$tags" | sort -V | tail -n 1)
-		if [ "$newest" = "$fv" ]; then
-			report OK viewer "fltk $fv is the newest 1.3" "https://github.com/fltk/fltk/releases"
-		else
-			report NEW viewer "fltk $newest is out, pinned $fv: bump FLTK_VERSION and FLTK_SHA256 in tools/release/Dockerfile once it is $AGE_DAYS days old" "https://github.com/fltk/fltk/releases/tag/release-$newest"
-		fi
-	else
-		report FAIL viewer "fltk: git ls-remote of github.com/fltk/fltk failed" "git ls-remote --tags https://github.com/fltk/fltk.git"
-	fi
-
-	# x.org's libraries, from their release folder.
-	local list lib var pv nv
-	if list=$(get https://www.x.org/releases/individual/lib/ | grep -oE 'lib[A-Za-z]+-[0-9]+\.[0-9]+(\.[0-9]+)?\.tar\.xz' | sort -u); then
-		local old=()
-		for lib in libXau libXdmcp libXrender libXfixes libXft libXcursor libXinerama libXrandr libXdamage; do
-			var=$(tr '[:lower:]' '[:upper:]' <<<"$lib")_VERSION
-			pv=$(pin "$var")
-			nv=$(sed -nE "s/^$lib-([0-9.]+)\.tar\.xz$/\1/p" <<<"$list" | sort -V | tail -n 1)
-			if [ -z "$nv" ]; then
-				old+=("$lib: not in the listing (pinned $pv)")
-			elif [ "$nv" != "$pv" ]; then
-				old+=("$lib $nv (pinned $pv; $var)")
-			fi
-		done
-		if [ ${#old[@]} -eq 0 ]; then
-			report OK viewer "x.org: the 9 pinned libraries are the newest" "https://www.x.org/releases/individual/lib/"
-		else
-			report NEW viewer "x.org: ${#old[@]} pinned libraries have newer releases: bump *_VERSION and *_SHA256 in tools/release/Dockerfile once $AGE_DAYS days old" "https://www.x.org/releases/individual/lib/"
-			local o
-			for o in "${old[@]}"; do detail "$o"; done
-		fi
-	else
-		report FAIL viewer "x.org: no listing of the libraries" "https://www.x.org/releases/individual/lib/"
-	fi
-
-	local alpine
-	alpine=$(sed -n 's/^ARG ALPINE=//p' "$release_df")
-	alpine=${alpine%@*}
-	alpine=${alpine#*:}
-	check_apk "${alpine%.*}" "apk, viewer stage" "$vs/viewer-amd64.versions" viewer
+	check_pinned_image ubuntu "$(pin UBUNTU)" viewer
 }
 
 # check_pinned_image NAME IMAGE@DIGEST [CHECK]: the tag still names the
