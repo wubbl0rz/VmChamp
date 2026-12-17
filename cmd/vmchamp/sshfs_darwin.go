@@ -44,7 +44,15 @@ const nfsMountOptions = "locallocks,nfc,actimeo=1,soft,intr,timeo=10,retrans=3,r
 
 func sshfsSupported() error { return nil }
 
-func runSSHFS([]string) error { return errors.New("a Mac mounts with NFS, not sshfs") }
+// runSSHFS runs argv (nfsServeArgv): vmchamp internal nfs-serve, until
+// it says the mount is there.
+func runSSHFS(argv []string) error { return startNFSServe(argv) }
+
+// nfsServeArgv is the command line of the server that mounts the
+// machine's dir remote at dir, over the ssh entry conf's alias.
+func nfsServeArgv(exe, conf, alias, remote, dir string) []string {
+	return []string{exe, "internal", "nfs-serve", "--conf", conf, "--alias", alias, remote, dir}
+}
 
 // cstr is a C string in b.
 func cstr(b []byte) string {
@@ -118,18 +126,18 @@ func prepHostMount(conf, alias, remote, dir string) (func() error, bool, error) 
 	if err != nil {
 		return nil, false, err
 	}
-	return func() error { return startNFSServe(exe, conf, alias, remote, dir) }, true, nil
+	return func() error { return sshfsMount(nfsServeArgv(exe, conf, alias, remote, dir)) }, true, nil
 }
 
 // startNFSServe starts the server detached and waits until it says the
 // mount is there ("ready") or what failed.
-func startNFSServe(exe, conf, alias, remote, dir string) error {
+func startNFSServe(argv []string) error {
 	r, w, err := os.Pipe()
 	if err != nil {
 		return err
 	}
 	defer r.Close()
-	cmd := exec.Command(exe, "internal", "nfs-serve", "--conf", conf, "--alias", alias, remote, dir)
+	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdout, cmd.Stderr = w, w
 	cmd.SysProcAttr = detachedProc()
 	if err := cmd.Start(); err != nil {
