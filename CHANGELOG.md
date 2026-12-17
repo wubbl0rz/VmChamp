@@ -25,6 +25,9 @@ section after the version it tags).
 - `vmchamp fork` names the ssh keys that stay here, and says how to
   make a missing parent directory on the target.
 
+- `vmchamp fork` stopped with Ctrl-C leaves no half copy on the target:
+  it cleans up at once instead of at the next fork.
+
 - `vmchamp start` shows each step while the login machine renews the
   Claude Code or Codex login, and goes on as soon as the new token is there.
 
