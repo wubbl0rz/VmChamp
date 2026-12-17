@@ -14,6 +14,9 @@ section after the version it tags).
 - `vmchamp fork --vmchamp ~/path` finds vmchamp in the home on the
   target; the progress moves during a big file too.
 
+- `vmchamp fork` leaves the Claude Code and Codex logins in the home
+  out: one login in two machines logged one of them out.
+
 - `vmchamp fork` names the ssh keys that stay here, and says how to
   make a missing parent directory on the target.
 

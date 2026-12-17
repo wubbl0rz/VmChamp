@@ -66,7 +66,7 @@ func Send(in io.Reader, out io.Writer, m *Manifest, target string, trees map[str
 	var sent int64
 	for _, pt := range m.Parts {
 		base := sent
-		st, perr := Pack(ew, trees[pt.Name], func(n int64) {
+		st, perr := pack(ew, trees[pt.Name], leftOut[pt.Name], func(n int64) {
 			if progress != nil {
 				progress(base + n)
 			}

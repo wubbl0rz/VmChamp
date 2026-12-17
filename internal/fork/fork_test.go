@@ -735,6 +735,38 @@ func TestProtoMismatch(t *testing.T) {
 	}
 }
 
+// The logins of Claude Code and Codex in the home stay here (a refresh
+// token in two machines logs one out); the rest of their dirs goes.
+func TestSendLeavesOutLogins(t *testing.T) {
+	home := t.TempDir()
+	for rel, s := range map[string]string{".claude/.credentials.json": "secret", ".claude/settings.json": "{}", ".codex/auth.json": "secret", ".bashrc": "x"} {
+		os.MkdirAll(filepath.Join(home, filepath.Dir(rel)), 0o700)
+		os.WriteFile(filepath.Join(home, rel), []byte(s), 0o600)
+	}
+	hs, err := MeasurePart(PartHome, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(hs.Left)
+	if !slices.Equal(hs.Left, []string{".claude/.credentials.json", ".codex/auth.json"}) || hs.Files != 4 || hs.Bytes != 3 {
+		t.Errorf("measured %+v", hs)
+	}
+	target := t.TempDir()
+	pl := place(target)
+	writable(t, pl.HomeDir)
+	m := Manifest{Name: "app", Scratch: true, From: "laptop", Settings: "x",
+		Parts: []Part{{Name: PartHome, Bytes: hs.Bytes, Files: hs.Files}}}
+	pl.Dir = ""
+	if _, _, err := run(t, m, map[string]string{PartHome: home}, pl); err != nil {
+		t.Fatal(err)
+	}
+	for rel, there := range map[string]bool{".claude/.credentials.json": false, ".codex/auth.json": false, ".claude/settings.json": true, ".bashrc": true} {
+		if _, err := os.Stat(filepath.Join(pl.HomeDir, rel)); (err == nil) != there {
+			t.Errorf("%s there: %v", rel, err == nil)
+		}
+	}
+}
+
 // Pack tells the bytes sent within a big file too, not only after it.
 func TestPackProgressInFile(t *testing.T) {
 	dir := t.TempDir()

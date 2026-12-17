@@ -22,6 +22,25 @@ type Stats struct {
 	Bytes      int64    // of the regular files
 	Skipped    []string // sockets, fifos, devices: not sent (relative paths)
 	Unreadable []string // what the user cannot read (relative paths)
+	Left       []string // files there that fork leaves out (LeftOut), relative
+}
+
+// leftOut are the files of a part fork never sends, relative to it: the
+// logins of Claude Code and Codex in the home. A login of their own in
+// the machine holds a refresh token, which these tools replace when
+// they renew: two machines with one refresh token log each other out.
+// (The access token vmchamp hands to a machine with auth = claude or
+// codex is there too: the target hands its own.)
+var leftOut = map[string][]string{PartHome: {".claude/.credentials.json", ".codex/auth.json"}}
+
+// skip tells whether rel (a path in a tree, as filepath.Rel has it) is
+// one of skip; then it notes it in st.Left.
+func (s *Stats) skip(skip []string, rel string) bool {
+	if !slices.Contains(skip, filepath.ToSlash(rel)) {
+		return false
+	}
+	s.Left = append(s.Left, filepath.ToSlash(rel))
+	return true
 }
 
 // maxListed bounds Skipped and Unreadable.
@@ -36,7 +55,13 @@ func (s *Stats) note(list *[]string, rel string) {
 // Measure walks the tree dir as Pack would, without sending: for the
 // question before (its size) and to refuse early what Pack could not
 // read. Symlinks are not followed.
-func Measure(dir string) (Stats, error) {
+func Measure(dir string) (Stats, error) { return measure(dir, nil) }
+
+// MeasurePart is Measure for the part name of a Manifest: without what
+// fork leaves out of it (Stats.Left), as Send packs it.
+func MeasurePart(name, dir string) (Stats, error) { return measure(dir, leftOut[name]) }
+
+func measure(dir string, skip []string) (Stats, error) {
 	var st Stats
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		rel, _ := filepath.Rel(dir, path)
@@ -48,6 +73,12 @@ func Measure(dir string) (Stats, error) {
 			return err
 		}
 		if rel == "." {
+			return nil
+		}
+		if st.skip(skip, rel) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
 			return nil
 		}
 		fi, err := d.Info()
@@ -86,6 +117,11 @@ func Measure(dir string) (Stats, error) {
 // are left out (Stats.Skipped); something it cannot read is an error.
 // progress, if not nil, gets the bytes sent so far.
 func Pack(w io.Writer, dir string, progress func(int64)) (Stats, error) {
+	return pack(w, dir, nil, progress)
+}
+
+// pack is Pack without the paths skip (Stats.Left).
+func pack(w io.Writer, dir string, skip []string, progress func(int64)) (Stats, error) {
 	var st Stats
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -99,6 +135,12 @@ func Pack(w io.Writer, dir string, progress func(int64)) (Stats, error) {
 			return err
 		}
 		rel, _ := filepath.Rel(dir, path)
+		if rel != "." && st.skip(skip, rel) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
 		fi, err := d.Info()
 		if err != nil {
 			return err

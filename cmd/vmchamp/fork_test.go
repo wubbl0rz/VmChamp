@@ -390,6 +390,44 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	}
 }
 
+// The logins in the home stay here: the question names them, and the end
+// says to set them up on the target once (vmchamp auth for auth = codex).
+func TestForkShowLogins(t *testing.T) {
+	se := newForkEnv(t, "source")
+	se.use(t)
+	p := sourceProject(t, se)
+	home, _ := p.HomeDir()
+	mkfiles(t, home, map[string]string{".claude/.credentials.json": "secret"})
+	conf, _ := p.SettingsFile()
+	f, _ := os.OpenFile(conf, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString("auth = [\"codex\"]\n")
+	f.Close()
+	src, err := forkSource(p, "src/app", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := ui.SetColor(false)
+	defer ui.SetColor(old)
+	var shown, end bytes.Buffer
+	src.show(&shown, "target:src/app")
+	src.loginsHint(&end, "target")
+	if words := strings.Join(strings.Fields(shown.String()), " "); !strings.Contains(words, "logins Claude Code, Codex · left out: set up there once") {
+		t.Errorf("question:\n%s", shown.String())
+	}
+	if got, want := end.String(), "hint: the Claude Code and Codex logins stay here: set them up on target once\n  vmchamp auth · on target\n"; got != want {
+		t.Errorf("end %q, want %q", got, want)
+	}
+	if pt := src.m.Part(fork.PartHome); pt == nil || pt.Bytes != int64(len("export A=1\n")+len("secret")) {
+		t.Errorf("home part %+v: the login is not counted", pt)
+	}
+	// None: nothing said.
+	end.Reset()
+	(&forkSrc{s: &settings.Settings{}, stats: map[string]fork.Stats{}}).loginsHint(&end, "target")
+	if end.Len() > 0 {
+		t.Errorf("no logins: %q", end.String())
+	}
+}
+
 // .git entries host git runs, not checked yet, are named before they go.
 func TestForkShowGitPending(t *testing.T) {
 	se := newForkEnv(t, "source")
