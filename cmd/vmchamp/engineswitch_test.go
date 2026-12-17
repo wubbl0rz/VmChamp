@@ -2,10 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 )
+
+// No test asks the engines of the host it runs on (a Mac's Colima, …).
+func init() {
+	otherEngines = func(context.Context, engine.Endpoint) []engine.Candidate { return nil }
+}
 
 // A new machine names its engine once when others answer too, with how to
 // switch; alone, it says nothing.

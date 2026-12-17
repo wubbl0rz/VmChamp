@@ -1,10 +1,16 @@
 package check
 
 import (
+	"context"
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 )
+
+// No test asks the engines of the host it runs on (a Mac's Colima, …).
+func init() {
+	otherEngines = func(context.Context, engine.Endpoint) []engine.Candidate { return nil }
+}
 
 // The engine line says where vmchamp took the engine from, unless it is
 // a default socket; other engines that answer get a line with the switch.

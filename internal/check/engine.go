@@ -150,7 +150,7 @@ func engineItems(e *Env, b builder) (items []Item, built bool) {
 	}
 	items = append(items, Item{Status: OK, Label: "container engine", Brief: engineBrief(engine.EngineVersion(ctx, cli), ep)})
 	if e.Verbose && engine.OnMac() {
-		items = append(items, otherEngineItems(engine.OtherEngines(ctx, ep), engine.SwitchCommand)...)
+		items = append(items, otherEngineItems(otherEngines(ctx, ep), engine.SwitchCommand)...)
 	}
 	if r, elsewhere := engine.EngineRefusal(cli); e.Backend == "" || engine.CapsOf(e.Backend).HostEngine {
 		// It may still build the vm backend's bases.
@@ -189,6 +189,9 @@ func engineItems(e *Env, b builder) (items []Item, built bool) {
 	}
 	return items, false
 }
+
+// otherEngines is engine.OtherEngines; tests keep off the host's engines.
+var otherEngines = engine.OtherEngines
 
 // engineBrief is the engine's line: "docker 29.9.3 in Docker Desktop ·
 // docker context desktop-linux", with where vmchamp took it from unless

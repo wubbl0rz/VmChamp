@@ -90,6 +90,9 @@ func chooseEngine(ctx context.Context, p *project.Project) (engine.Endpoint, boo
 	return cands[0].Endpoint, true
 }
 
+// otherEngines is engine.OtherEngines; tests keep off the host's engines.
+var otherEngines = engine.OtherEngines
+
 // newEngineNoteOf is newEngineNote for p's new container machine on the
 // engine its settings s record, on a Mac only.
 // It asks the other engines before print (Task.Print) holds the progress line.
@@ -101,7 +104,7 @@ func newEngineNoteOf(ctx context.Context, print func(func(io.Writer)), p *projec
 	if cur, err := engine.UserEndpoint(); err == nil && engine.SameHost(cur.Host, ep.Host) {
 		ep.Source = cur.Source // the docker context that named it
 	}
-	if others := engine.OtherEngines(ctx, ep); len(others) > 0 {
+	if others := otherEngines(ctx, ep); len(others) > 0 {
 		print(func(w io.Writer) { newEngineNote(w, ep, others, engine.SwitchCommand, setupCommand(p)) })
 	}
 }
