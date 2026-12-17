@@ -19,6 +19,7 @@ var envTestHooks = []string{
 	"VMCHAMP_TEST_USER_RUN",       // the run dir of vm machines, for the tests
 	"VMCHAMP_MKDISK_TMP",          // the builder's mkdisk work dir, for the bootstrap tests
 	"VMCHAMP_GREETED",             // the machine's login greeting: once per session (no setting)
+	"VMCHAMP_TEST_UDPFWD",         // TEST ONLY: remove before merge to master (netd's UDP relay)
 }
 
 // Every VMCHAMP_ variable named in cmd/ and internal/ non-test code is in

@@ -96,6 +96,9 @@ type vmState struct {
 	Subnet string `json:"subnet,omitempty"`
 	// noFlush makes the root disk ignore flushes for this boot only (a layer's VM, BuildVMLayer).
 	noFlush bool
+	// testUDPFwd: this boot's netd relays VMCHAMP_TEST_UDPFWD's ports.
+	// TEST ONLY: remove before merge to master.
+	testUDPFwd bool
 }
 
 // vmMount is a host dir mounted in the guest by virtiofs.
@@ -359,6 +362,7 @@ func (VMBackend) Up(ctx context.Context, log io.Writer, o UpOptions) error {
 		os.RemoveAll(dir)
 		return err
 	}
+	s.testUDPFwd = true // TEST ONLY: remove before merge to master
 	if err := vmBoot(ctx, dir, s); err != nil {
 		if ctx.Err() != nil {
 			removeUnbooted(dir, s.Name)
@@ -406,6 +410,7 @@ func (VMBackend) Boot(ctx context.Context, log io.Writer, m *Machine) error {
 	if st != "stopped" && st != "running" {
 		return vmResume(ctx, s.Name, run, st)
 	}
+	s.testUDPFwd = true // TEST ONLY: remove before merge to master
 	return vmBoot(ctx, dir, s)
 }
 
@@ -529,7 +534,15 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 		}
 	}()
 	if s.nic() {
-		if err := startNetdSock(ctx, run, netdArgs(s, dir, run), filepath.Join(run, vmNetSock), []*os.File{sshSock}); err != nil {
+		args := netdArgs(s, dir, run)
+		if s.testUDPFwd { // TEST ONLY: remove before merge to master
+			more, err := testUDPFwdArgs()
+			if err != nil {
+				return fmt.Errorf("vm %s: %w", s.Name, err)
+			}
+			args = append(args, more...)
+		}
+		if err := startNetdSock(ctx, run, args, filepath.Join(run, vmNetSock), []*os.File{sshSock}); err != nil {
 			return fmt.Errorf("vm %s: netd: %w", s.Name, err)
 		}
 	}
