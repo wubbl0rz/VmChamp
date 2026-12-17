@@ -19,7 +19,7 @@ func CheckVM() error {
 		case InfoKernelOwn:
 			return nil
 		case InfoKernelHost:
-			return fmt.Errorf("%w: this is a vmchamp container machine, the host's kernel (%s says %s=%s)", ErrNotVM, InfoFile, InfoKernel, k)
+			return fmt.Errorf("%w: this is a vmchamp container machine, on a kernel it shares (%s says %s=%s)", ErrNotVM, InfoFile, InfoKernel, k)
 		default:
 			return fmt.Errorf("%w: %s says %s=%q", ErrNotVM, InfoFile, InfoKernel, k)
 		}
