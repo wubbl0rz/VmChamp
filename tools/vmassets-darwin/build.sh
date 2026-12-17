@@ -83,14 +83,14 @@ cp "$tmp/target/release/libkrun.a" "$tmp/lib/"
 # Linked in, not a dylib, for the same reason as libkrun; LGPL-2.1 allows it
 # in vmchamp (GPL-3.0), whose source with this script rebuilds it.
 usbtar=$dl/libusb-$LIBUSB_VERSION.tar.bz2
-if [ "$(sum <"$usbtar" 2>/dev/null)" != "$LIBUSB_SHA256" ]; then
+if [ ! -f "$usbtar" ] || [ "$(sum <"$usbtar")" != "$LIBUSB_SHA256" ]; then
 	curl -fsSL -o "$usbtar.part" "https://github.com/libusb/libusb/releases/download/v$LIBUSB_VERSION/libusb-$LIBUSB_VERSION.tar.bz2"
 	[ "$(sum <"$usbtar.part")" = "$LIBUSB_SHA256" ] || die "libusb: the tarball is not $LIBUSB_SHA256"
 	mv "$usbtar.part" "$usbtar"
 fi
 tar -xjf "$usbtar" -C "$tmp"
 (cd "$tmp/libusb-$LIBUSB_VERSION" &&
-	CC=$clang CFLAGS="-O2 -mmacosx-version-min=$MACOS_MIN -ffile-prefix-map=$tmp=/build" \
+	CC="xcrun clang" CFLAGS="-O2 -mmacosx-version-min=$MACOS_MIN -ffile-prefix-map=$tmp=/build" \
 		./configure -q --prefix="$tmp/libusb" --disable-shared --enable-static >/dev/null &&
 	make -s -j4 >/dev/null && make -s install >/dev/null)
 

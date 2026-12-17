@@ -127,13 +127,37 @@ All container machines share the engine VM and its kernel, as on Linux they
 share the host's; files in `/work` belong to you on the Mac, whatever user
 writes them.
 
+## USB devices
+
+A vm machine gets the Mac's USB devices of the setting `devices`, as on
+Linux. libkrun has no USB controller, so they come over USB/IP: vmchamp's
+USB helper takes a device from macOS (its drivers let go of it) and serves
+it on the machine's vsock; in the machine, the kernel's `vhci-hcd` makes
+it a USB device again (`lsusb`, `/dev/ttyACM0`, …).
+
+- **The helper** is a root daemon of launchd: `vmchamp setup` asks once
+  to install it with sudo (`/Library/PrivilegedHelperTools/vmchamp-usbd`,
+  `/Library/LaunchDaemons/vmchamp.usbd.plist`). launchd starts it when a
+  machine needs it; it answers only your user. `vmchamp self status`
+  shows it; `self repair` removes it when no project has devices, or
+  puts in the one of a newer vmchamp.
+- **While the machine runs** its devices are its own: macOS sees them
+  again when it stops, or when you take the entry out.
+- **A board that re-enumerates** (into its bootloader, DFU) is taken again
+  at once if its new ids are in `devices` too, before macOS drivers grab
+  it.
+- **Never:** the Mac's keyboards, mice and other pointing devices, and
+  hubs; setup does not list them.
+- **Limits:** no isochronous transfers (webcams, audio); a vm only (a
+  container machine's engine VM has no USB). The machine boots with the
+  helper's port only when `devices` was set before its start.
+
 ## Not on a Mac
 
 Not possible:
 
 | what | why |
 |---|---|
-| USB passthrough (`devices`) | macOS drivers claim the devices; libkrun has no passthrough |
 | x86-64 machines | Hypervisor.framework runs the host's architecture only |
 | amd64 programs in a machine with Rosetta | Rosetta for Linux works only in Virtualization.framework VMs; libkrun is not one |
 | `arch`, `cachyos`, and AlmaLinux 8 as a vm | no arm64 build, or 64K pages, which Apple's CPUs lack ([limits](distros.md#limits)) |
