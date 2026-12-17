@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,14 +15,21 @@ import (
 
 func TestHelperSteps(t *testing.T) {
 	steps := helperInstallSteps("/c/vmchamp-usbd", 501)
-	if len(steps) != 4 || !steps[0].Optional || steps[1].Args[len(steps[1].Args)-1] != usb.HelperBin ||
-		steps[2].Args[len(steps[2].Args)-1] != usb.HelperPlist || !strings.Contains(steps[2].Stdin, "<string>501</string>") {
+	if len(steps) != 6 || !steps[0].Optional || steps[1].Args[1] != "-d" || steps[1].Args[len(steps[1].Args)-1] != "/Library/PrivilegedHelperTools" ||
+		steps[2].Args[len(steps[2].Args)-1] != usb.HelperBin ||
+		steps[3].Args[0] != "tee" || steps[3].Args[1] != usb.HelperPlist || !strings.Contains(steps[3].Stdin, "<string>501</string>") ||
+		steps[4].Args[len(steps[4].Args)-1] != usb.HelperPlist {
 		t.Fatalf("install steps: %+v", steps)
 	}
-	for _, s := range append(steps, helperRemoveSteps()...) {
+	rm := helperRemoveSteps()
+	if len(rm) != 3 || !slices.Contains(rm[1].Args, usb.HelperSocket) || rm[2].Args[0] != "rmdir" || !rm[2].Optional {
+		t.Fatalf("remove steps: %+v", rm)
+	}
+	for _, s := range append(steps, rm...) {
 		for _, a := range s.Args {
 			// Only vmchamp's own files and launchd's job of it.
-			if strings.HasPrefix(a, "/") && a != usb.HelperBin && a != usb.HelperPlist && a != "/c/vmchamp-usbd" && a != "/dev/stdin" {
+			if strings.HasPrefix(a, "/") && a != usb.HelperBin && a != usb.HelperPlist && a != usb.HelperSocket && a != "/c/vmchamp-usbd" &&
+				(a != "/Library/PrivilegedHelperTools" || (s.Args[1] != "-d" && s.Args[0] != "rmdir")) { // made; removed only empty
 				t.Errorf("step touches %s", a)
 			}
 		}
@@ -33,7 +41,7 @@ func TestHelperSteps(t *testing.T) {
 		}
 	}
 	h := helperHelp(steps)
-	if !strings.Contains(h, "sudo launchctl bootout system/vmchamp.usbd 2>/dev/null") || !strings.Contains(h, "<<'EOF'") {
+	if !strings.Contains(h, "sudo launchctl bootout system/vmchamp.usbd 2>/dev/null || true") || !strings.Contains(h, "<<'EOF'") {
 		t.Errorf("help:\n%s", h)
 	}
 }

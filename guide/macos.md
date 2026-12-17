@@ -140,7 +140,8 @@ it a USB device again (`lsusb`, `/dev/ttyACM0`, …).
   `/Library/LaunchDaemons/vmchamp.usbd.plist`). launchd starts it when a
   machine needs it; it answers only your user. `vmchamp self status`
   shows it; `self repair` removes it when no project has devices, or
-  puts in the one of a newer vmchamp.
+  puts in the one of a newer vmchamp; `self uninstall` prints the
+  commands that remove it.
 - **While the machine runs** its devices are its own: macOS sees them
   again when it stops, or when you take the entry out.
 - **A board that re-enumerates** (into its bootloader, DFU) is taken again

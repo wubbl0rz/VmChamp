@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -73,15 +74,23 @@ var helperUnload = helperStep{Args: []string{"launchctl", "bootout", "system/" +
 func helperInstallSteps(src string, uid int) []helperStep {
 	return []helperStep{
 		helperUnload,
+		// A fresh Mac has no PrivilegedHelperTools yet (other apps' helpers
+		// share it: the removal leaves it).
+		{Args: []string{"install", "-d", "-o", "root", "-g", "wheel", "-m", "0755", filepath.Dir(usb.HelperBin)}},
 		{Args: []string{"install", "-o", "root", "-g", "wheel", "-m", "0755", src, usb.HelperBin}},
-		{Args: []string{"install", "-o", "root", "-g", "wheel", "-m", "0644", "/dev/stdin", usb.HelperPlist}, Stdin: helperPlist(uid)},
+		// macOS's install reads no pipe (/dev/stdin): tee writes it, root's
+		// in a dir of wheel, so root:wheel.
+		{Args: []string{"tee", usb.HelperPlist}, Stdin: helperPlist(uid)},
+		{Args: []string{"chmod", "0644", usb.HelperPlist}},
 		{Args: []string{"launchctl", "bootstrap", "system", usb.HelperPlist}},
 	}
 }
 
 // helperRemoveSteps unload the helper and remove its files.
 func helperRemoveSteps() []helperStep {
-	return []helperStep{helperUnload, {Args: []string{"rm", "-f", "--", usb.HelperPlist, usb.HelperBin}}}
+	// launchd leaves the socket behind; the dir install made goes only empty.
+	return []helperStep{helperUnload, {Args: []string{"rm", "-f", "--", usb.HelperPlist, usb.HelperBin, usb.HelperSocket}},
+		{Args: []string{"rmdir", filepath.Dir(usb.HelperBin)}, Optional: true}}
 }
 
 // helperHelp is steps as commands for the user to run.
@@ -94,10 +103,10 @@ func helperHelp(steps []helperStep) string {
 		}
 		l := "sudo " + strings.Join(ws, " ")
 		if s.Stdin != "" {
-			l += " <<'EOF'\n" + strings.TrimRight(s.Stdin, "\n") + "\nEOF"
+			l += " >/dev/null <<'EOF'\n" + strings.TrimRight(s.Stdin, "\n") + "\nEOF"
 		}
 		if s.Optional {
-			l += " 2>/dev/null"
+			l += " 2>/dev/null || true" // also where the steps are joined with &&
 		}
 		ls = append(ls, l)
 	}

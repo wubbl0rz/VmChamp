@@ -9,8 +9,9 @@
 //
 //	vmchamp-usbd usbd --uid UID                 launchd's job (socket "Listeners")
 //	vmchamp-usbd usbd --uid UID --listen PATH   the same on a socket of its own
-//	vmchamp-usbd usbd --uid UID --listen PATH --virtual
+//	vmchamp-usbd usbd --uid UID [--listen PATH] --virtual
 //	                                            software devices only, for tests
+//	                                            (launchd's job too: a test plist)
 package main
 
 /*
@@ -43,7 +44,7 @@ func main() {
 		fail(err)
 	}
 	if len(os.Args) < 2 || os.Args[1] != "usbd" {
-		fmt.Fprintln(os.Stderr, "usage: vmchamp-usbd usbd --uid UID [--listen PATH [--virtual]]")
+		fmt.Fprintln(os.Stderr, "usage: vmchamp-usbd usbd --uid UID [--listen PATH] [--virtual]")
 		os.Exit(2)
 	}
 	fs := flag.NewFlagSet("usbd", flag.ExitOnError)
@@ -53,9 +54,6 @@ func main() {
 	fs.Parse(os.Args[2:])
 	if *uid < 0 {
 		fail(errors.New("--uid is needed"))
-	}
-	if *virtual && *listen == "" {
-		fail(errors.New("--virtual needs --listen"))
 	}
 	var l *net.UnixListener
 	var err error

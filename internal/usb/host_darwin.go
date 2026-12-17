@@ -13,8 +13,12 @@ func Host() ([]Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ioreg: %w", err)
 	}
-	return ParseIOReg(bytes.NewReader(out))
+	devs, err := ParseIOReg(bytes.NewReader(out))
+	return append(devs, testDevices...), err
 }
+
+// testDevices are added to Host's list (tag usbvirtual).
+var testDevices []Device
 
 // Usable: on a Mac a machine gets a device through the USB helper, so any
 // device the list shows is usable once the helper is installed.
