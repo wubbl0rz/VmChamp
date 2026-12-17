@@ -108,6 +108,11 @@ mkdir "$d"
 	CGO_LDFLAGS="-L$tmp/libusb/lib -mmacosx-version-min=$MACOS_MIN" \
 	go build -trimpath -buildvcs=false -tags usbd \
 	-ldflags "-s -w -buildid= -X main.version=libusb-$LIBUSB_VERSION" -o "$d/vmchamp-usbd" ./cmd/vmchamp-usbd)
+# The capture's own tests, with the libusb just built (no device needed).
+(cd "$root" && CGO_ENABLED=1 GOFLAGS= \
+	CGO_CFLAGS="-O2 -I$tmp/libusb/include/libusb-1.0 -mmacosx-version-min=$MACOS_MIN" \
+	CGO_LDFLAGS="-L$tmp/libusb/lib -mmacosx-version-min=$MACOS_MIN" \
+	go test -count=1 -tags usbd ./internal/usbd/libusb ./internal/usbd/iokit >&2)
 # Root runs it: the hardened runtime, no entitlement.
 codesign --force --sign - --identifier vmchamp-usbd --options runtime --timestamp=none "$d/vmchamp-usbd"
 codesign --verify --strict "$d/vmchamp-usbd"

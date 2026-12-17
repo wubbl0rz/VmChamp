@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -67,6 +68,9 @@ var antDevice = usb.Device{Bus: 1, Addr: 5, Port: "1-2", Vendor: 0x0fcf, Product
 // The rule is written only after a yes, only to vmchamp's file; setup
 // never removes a rule, nor asks about one.
 func TestAddDevices(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("a Mac installs the USB helper instead: TestAddHelper")
+	}
 	t.Setenv("VMCHAMP_DIR", t.TempDir())
 	h := settings.Host{USB: []usb.Device{antDevice}, USBUsable: map[string]bool{}}
 	s := &settings.Settings{Name: "app", Devices: "0fcf:1009:A1"}

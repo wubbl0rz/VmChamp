@@ -91,8 +91,8 @@ func TestKrunSpec(t *testing.T) {
 	}
 	usb := s
 	usb.USB = true
-	if _, err := krunSpec(usb); err == nil || !strings.Contains(err.Error(), "USB") {
-		t.Errorf("usb: %v", err)
+	if k, err := krunSpec(usb); err != nil || !slices.Contains(k.Vsock, krun.VsockPort{Port: 3240, Socket: "/r/vsock-3240.sock"}) {
+		t.Errorf("usb: the USB/IP port %+v %v", k.Vsock, err)
 	}
 	s.Kernel = in("base")
 	if _, err := krunSpec(s); err == nil || !strings.Contains(err.Error(), "not a plain arm64 Image") {
@@ -156,16 +156,16 @@ func TestConsoleRebooted(t *testing.T) {
 func TestKrunCaps(t *testing.T) {
 	swapHyper(t, hostHypervisor)
 	c := krunCaps(false)
-	if c.USB || CapsOf(BackendVM).USB || c.Sizes.Has(SizeNested) || c.ClosedNeeds != "" {
+	if !c.USB || !CapsOf(BackendVM).USB || c.Sizes.Has(SizeNested) || c.ClosedNeeds != "" {
 		t.Errorf("caps %+v", c)
 	}
-	if _, ok := hyper.(usbPlugger); ok {
-		t.Error("krun plugs USB devices")
+	if _, ok := hyper.(usbPlugger); !ok {
+		t.Error("krun plugs no USB devices (USB/IP)")
 	}
 	if !c.Sizes.Has(SizeMemory) || !c.Sizes.Has(SizeBalloon) || c.Kind != KindVM || !slices.Contains(c.Networks(HasVsock()), NetClosed) {
 		t.Errorf("caps lost: %+v", c)
 	}
-	if n := krunCaps(true); !n.Sizes.Has(SizeNested) || n.USB {
+	if n := krunCaps(true); !n.Sizes.Has(SizeNested) || !n.USB {
 		t.Errorf("caps with nested: %+v", n)
 	}
 	if !vmCaps.Sizes.Has(SizeNested) {

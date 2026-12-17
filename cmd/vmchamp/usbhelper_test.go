@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"strings"
 	"testing"
 
+	"github.com/wubbl0rz/VmChamp/internal/settings"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
@@ -39,5 +42,38 @@ func TestHelperSteps(t *testing.T) {
 func TestHelperNoSudo(t *testing.T) {
 	if err := runSudoSteps(context.Background(), helperRemoveSteps()); !errors.Is(err, errSudoInTest) {
 		t.Fatalf("sudo in a test: %v", err)
+	}
+}
+
+// addHelper: KEY=VALUE prints the commands; a question runs sudo only
+// after a yes (here: the test's refusal), a no changes nothing.
+func TestAddHelper(t *testing.T) {
+	t.Setenv("VMCHAMP_DIR", t.TempDir())
+	old := helperSource
+	helperSource = func() (string, error) { return "/c/vmchamp-usbd", nil }
+	t.Cleanup(func() { helperSource = old })
+	h := settings.Host{USB: []usb.Device{antDevice}, USBUsable: map[string]bool{}}
+	s := &settings.Settings{Name: "app", Devices: "0fcf:1009:A1"}
+	no := func() bool { return false }
+	answer := func(a string) { stdin = bufio.NewReader(strings.NewReader(a + "\n")) }
+
+	out := ui.Plain(stdoutOf(t, func() error { return addHelper(context.Background(), s, h, false, no) }))
+	if !strings.Contains(out, "vmchamp setup asks to install it, or run this:") || !strings.Contains(out, "sudo install -o root -g wheel -m 0755 /c/vmchamp-usbd "+usb.HelperBin) {
+		t.Fatalf("KEY=VALUE:\n%s", out)
+	}
+	answer("n")
+	out = ui.Plain(stdoutOf(t, func() error { return addHelper(context.Background(), s, h, true, no) }))
+	if !strings.Contains(out, "let sudo install it") || !strings.Contains(out, "nothing changed") {
+		t.Fatalf("no:\n%s", out)
+	}
+	answer("y")
+	err := addHelper(context.Background(), s, h, true, no)
+	if !errors.Is(err, errSudoInTest) {
+		t.Fatalf("yes: %v", err)
+	}
+	// Nothing to do without a device that needs it.
+	h.USBUsable = map[string]bool{antDevice.Port: true}
+	if err := addHelper(context.Background(), s, h, true, no); err != nil {
+		t.Fatalf("usable: %v", err)
 	}
 }

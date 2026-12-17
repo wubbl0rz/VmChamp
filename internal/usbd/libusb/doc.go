@@ -9,4 +9,7 @@
 // It is untested on a real device (the rented Mac has none): what ran there is
 // libusb's start, its device list, and a capture of a location where no
 // device is. The status mapping (status.go) is plain Go, tested on any OS.
+//
+// The cgo part needs the build tag usbd and libusb's headers and static
+// library: tools/vmassets-darwin/build.sh builds it and runs its tests.
 package libusb

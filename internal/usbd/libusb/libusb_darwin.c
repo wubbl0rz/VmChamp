@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build darwin && cgo && usbd
 
 #include "libusb_darwin.h"
 #include "_cgo_export.h"

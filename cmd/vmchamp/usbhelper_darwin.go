@@ -8,7 +8,8 @@ import (
 
 // helperSource is this vmchamp's helper, the file the install copies: the
 // bundle's vmchamp-usbd, beside vmchamp-krun.
-func helperSource() (string, error) {
+// A var: tests set their own.
+var helperSource = func() (string, error) {
 	k, err := engine.KrunTool()
 	if err != nil {
 		return "", err
