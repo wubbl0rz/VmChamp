@@ -101,11 +101,11 @@ func checkDesktop(p *project.Project, s *settings.Settings, opt string) error {
 		return nil
 	}
 	if engine.ScreenMachine(s.Backend) {
-		// Its desktop is on its own screen (desktopscreen.go); a Linux
-		// without Xorg for it falls back to Xvnc and the VNC viewer.
-		if _, err := desktopGPUView(); err != nil {
-			return err
-		}
+		// Its desktop is on its own screen (desktopscreen.go). A Linux
+		// without Xorg for it falls back to Xvnc, which then wants the
+		// VNC viewer.
+		_, err := desktopGPUView()
+		return err
 	}
 	if !hostHasDisplay() {
 		return fmt.Errorf("no display on this host for the viewer (DISPLAY and WAYLAND_DISPLAY are unset): %s forwards the desktop for a viewer elsewhere",
