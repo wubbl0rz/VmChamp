@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	osuser "os/user"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -50,6 +51,9 @@ func installSystemFile(ctx context.Context, path, content string) error {
 // without a USB controller (runsWithoutUSB): then the devices come with
 // its next start, not in a moment.
 func addDevices(ctx context.Context, s *settings.Settings, h settings.Host, ask bool, noUSBYet func() bool) error {
+	if runtime.GOOS == "darwin" {
+		return addHelper(ctx, s, h, ask, noUSBYet)
+	}
 	add := settings.DevicesWithoutAccess(s, h)
 	if len(add) == 0 {
 		return nil
@@ -176,7 +180,7 @@ func deviceTitles(sps []usb.Spec, devs []usb.Device) string {
 // pluggedUSB are the host's plugged-in USB devices, none if it cannot
 // tell.
 func pluggedUSB() []usb.Device {
-	ds, _ := usb.Scan(usb.SysRoot)
+	ds, _ := usb.Host()
 	return ds
 }
 

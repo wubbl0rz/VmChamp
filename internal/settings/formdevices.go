@@ -144,7 +144,7 @@ func DevicesWithoutAccess(s *Settings, h Host) []usb.Spec {
 
 // detectUSB fills h's USB devices and which this user may open.
 func (h *Host) detectUSB() {
-	h.USB, _ = usb.Scan(usb.SysRoot)
+	h.USB, _ = usb.Host()
 	h.USBUsable = map[string]bool{}
 	for _, d := range h.USB {
 		h.USBUsable[d.Port] = usb.Usable(d)

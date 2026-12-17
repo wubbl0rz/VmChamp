@@ -16,6 +16,10 @@ section after the version it tags).
 - `start --desktop` on a Mac opens Homebrew's TigerVNC
   (`brew install tiger-vnc`), from a small app that fits Retina displays.
 
+- macOS: vm machines get the USB devices of `devices` over USB/IP,
+  through vmchamp's USB helper (a launchd daemon setup installs with
+  sudo). More: guide/macos.md#usb-devices.
+
 - `VMCHAMP_KRUN` names another `vmchamp-krun`, the helper that runs VMs
   on macOS (for development).
 

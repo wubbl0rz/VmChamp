@@ -21,6 +21,8 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 	"github.com/wubbl0rz/VmChamp/internal/krun"
+	"github.com/wubbl0rz/VmChamp/internal/usb"
+	"github.com/wubbl0rz/VmChamp/internal/usbip"
 )
 
 var hostHypervisor hypervisor = krunHV{}
@@ -58,7 +60,7 @@ func (krunHV) pidFile() string   { return krunPidFile }
 func (krunHV) errFile() string   { return krunErrFile }
 func (krunHV) helpers() []string { return []string{"krun", "consoled"} }
 func (krunHV) leftovers() []string {
-	return []string{krunErrFile, krunCtlSock, krunVsockSock(vsockSSHPort)}
+	return []string{krunErrFile, krunCtlSock, krunVsockSock(vsockSSHPort), usbipSock}
 }
 
 // start runs vmchamp-krun detached. It answers on its control socket before
@@ -119,9 +121,6 @@ func (k krunHV) start(ctx context.Context, s VMSpec) (int, error) {
 // krunSpec is s for vmchamp-krun. NoFlush has no counterpart: libkrun
 // without flushes loses what it wrote (cmd/vmchamp-krun).
 func krunSpec(s VMSpec) (krun.Spec, error) {
-	if s.USB {
-		return krun.Spec{}, errors.New("libkrun passes no USB devices to a vm")
-	}
 	if err := plainKernel(s.Kernel); err != nil {
 		return krun.Spec{}, err
 	}
@@ -154,6 +153,10 @@ func krunSpec(s VMSpec) (krun.Spec, error) {
 	}
 	if s.Vsock {
 		k.Vsock = []krun.VsockPort{{Port: vsockSSHPort, Socket: in(krunVsockSock(vsockSSHPort))}}
+	}
+	if s.USB {
+		// The devices come over USB/IP (usbipsync.go).
+		k.Vsock = append(k.Vsock, krun.VsockPort{Port: usbip.VsockPort, Socket: in(usbipSock)})
 	}
 	if s.ConsoleCap {
 		k.ConsoleSocket = in(consoleSock)
@@ -228,6 +231,11 @@ func (krunHV) use(ctx context.Context, run string, _ int) (vmUse, error) {
 // guestMem: libkrun's balloon does not say.
 func (krunHV) guestMem(context.Context, string) (*GuestMem, error) { return nil, errAskGuest }
 
+// syncUSB: over USB/IP, by the USB helper (usbipsync.go).
+func (krunHV) syncUSB(ctx context.Context, name, run string, picks []usb.Match) (USBSync, error) {
+	return usbipSyncVM(ctx, name, run, picks)
+}
+
 // vsockUp: the device is in the vm process, so it runs while that does.
 func (krunHV) vsockUp(string) bool { return true }
 
@@ -277,14 +285,14 @@ func krunLack(arch string, h VMHost, guestBin bool) string {
 	return ""
 }
 
-// krunCaps: the vsock device needs no tool, there is no USB passthrough,
-// and nested only where Hypervisor.framework has it.
+// krunCaps: the vsock device needs no tool, USB devices come over USB/IP
+// (with the USB helper), and nested only where Hypervisor.framework has it.
 func krunCaps(nested bool) Caps {
 	c := vmCaps
 	if !nested {
 		c.Sizes = slices.DeleteFunc(slices.Clone(c.Sizes), func(k string) bool { return k == SizeNested })
 	}
-	c.ClosedNeeds, c.USB = "", false
+	c.ClosedNeeds = ""
 	return c
 }
 

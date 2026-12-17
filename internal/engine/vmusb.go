@@ -55,14 +55,14 @@ func VMSyncUSB(ctx context.Context, name string, picks []usb.Match) (USBSync, er
 	}
 	ctx, cancel := context.WithTimeout(ctx, usbSyncWait)
 	defer cancel()
-	return h.syncUSB(ctx, run, picks)
+	return h.syncUSB(ctx, name, run, picks)
 }
 
 // syncUSB is VMSyncUSB on qemu. vmchamp opens each device's node itself
 // (usb.Open: that very node, read-write) and hands QEMU the fd (add-fd,
 // hostdevice=/dev/fdset/N); QEMU never looks for a device by itself, so it
 // gets no other device and no other node.
-func (qemu) syncUSB(ctx context.Context, run string, picks []usb.Match) (USBSync, error) {
+func (qemu) syncUSB(ctx context.Context, _, run string, picks []usb.Match) (USBSync, error) {
 	q, err := dialQMP(ctx, filepath.Join(run, usbQMPFile))
 	if err != nil {
 		return USBSync{}, ErrNoUSBController

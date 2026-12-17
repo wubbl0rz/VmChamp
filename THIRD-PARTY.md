@@ -132,10 +132,11 @@ Group.
 ## The bundle for macOS
 
 vmchamp for macOS (`vmchamp-darwin-arm64`) carries
-`vmassets-darwin-arm64.tar.xz` instead of the bundles above, with one
-program: `vmchamp-krun`. Its own source is vmchamp's (`cmd/vmchamp-krun`,
-GPLv3); libkrun and the Go standard library (BSD-3-Clause) are linked into
-it. Releases ship the bundle as an asset too.
+`vmassets-darwin-arm64.tar.xz` instead of the bundles above, with two
+programs: `vmchamp-krun` and the USB helper `vmchamp-usbd`. Their own
+source is vmchamp's (`cmd/vmchamp-krun`, `cmd/vmchamp-usbd`, GPLv3);
+libkrun, libusb and the Go standard library (BSD-3-Clause) are linked into
+them. Releases ship the bundle as an asset too.
 `tools/vmassets-darwin/build.sh` builds it; every crate with its licence
 is in the bundle's `VERSIONS`
 (`tools/vmassets-darwin/vmassets-darwin-arm64.versions`).
@@ -145,12 +146,15 @@ is in the bundle's `VERSIONS`
 | libkrun, patched, without its guest init and without libkrunfw | v1.19.8 (commit c4d283c233bc0ae1993c289ec2a1b4da2242f1f8) | Apache-2.0 | https://github.com/libkrun/libkrun |
 | The Rust crates it is built with (`Cargo.lock`) | as locked | each crate's own (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0) | https://crates.io |
 | The Rust standard library | Rust 1.100.1 | MIT OR Apache-2.0 | https://www.rust-lang.org |
+| libusb, in `vmchamp-usbd` | 1.0.30 (sha256 fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf) | LGPL-2.1-or-later | https://github.com/libusb/libusb |
 
 Our patches (`tools/vmassets-darwin/patches/`) are under the license of
 the files they change, Apache-2.0.
 
-All of these are compatible with the GPLv3 and ask for no source with a
-binary, but for their notices: the bundle's `THIRD-PARTY.txt` has the
+All of these are compatible with the GPLv3. libusb (LGPL-2.1) is linked
+statically into a GPLv3 program whose whole source, with the build script
+that relinks it against any libusb, is vmchamp's; the others ask for no
+source with a binary, but for their notices: the bundle's `THIRD-PARTY.txt` has the
 licence texts and NOTICE files of every crate, of libkrun, of Rust's and
 of Go's standard library.
 

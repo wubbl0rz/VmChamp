@@ -104,7 +104,7 @@ func watchDevices(ctx context.Context, b engine.Backend, p *project.Project, say
 // watchDevices' ways to the host and the machine (tests replace them).
 var (
 	devicesOf     = projectDevices
-	devicesScan   = func() ([]usb.Device, error) { return usb.Scan(usb.SysRoot) }
+	devicesScan   = usb.Host
 	devicesUsable = usb.Usable
 	devicesSync   = engine.SyncUSB
 )
@@ -209,7 +209,7 @@ func devicesLine(p *project.Project, s *settings.Settings, running bool) string 
 // usableNodes are the host nodes of the plugged-in devices specs pick
 // that the user may open (what a rootless engine's new container gets).
 func usableNodes(specs []usb.Spec) []string {
-	devs, _ := usb.Scan(usb.SysRoot)
+	devs, _ := usb.Host()
 	var ns []string
 	for _, m := range usb.Pick(specs, devs) {
 		if m.Device != nil && usb.Usable(*m.Device) {

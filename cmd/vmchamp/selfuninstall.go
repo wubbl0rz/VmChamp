@@ -229,6 +229,9 @@ func planUninstall(ctx context.Context, home string, keepHomes bool) (*uninstall
 	if _, err := os.Stat(usb.RuleFile); err == nil {
 		pl.notes = append(pl.notes, "USB devices' udev rule "+usb.RuleFile+" (root's, maybe other users' too): "+usb.RuleRemoveHelp)
 	}
+	if usb.HelperInstalled() {
+		pl.notes = append(pl.notes, "the USB helper (root's): "+strings.ReplaceAll(helperHelp(helperRemoveSteps()), "\n", " && "))
+	}
 	if _, err := os.Stat(engine.AppArmorProfileFile); err == nil {
 		pl.notes = append(pl.notes, "AppArmor profile "+engine.AppArmorProfileFile+" (root's): sudo apparmor_parser -R "+engine.AppArmorProfileFile+" && sudo rm "+engine.AppArmorProfileFile)
 	}

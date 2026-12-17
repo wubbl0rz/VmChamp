@@ -3,6 +3,7 @@ package plan
 import (
 	"path"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/shq"
@@ -84,7 +85,13 @@ var dracutModules = `m=; for d in ` + strings.Join(vmModules, " ") + `; do if mo
 // package's own initramfs is generic too.
 func dracut(extra ...string) func(string) string {
 	pkgs := append([]string{"kernel-core", "dracut", "e2fsprogs", "kmod"}, extra...)
-	return func(string) string {
+	return func(arch string) string {
+		pkgs := pkgs
+		if arch == "arm64" {
+			// vhci-hcd, which a vm on a Mac gets its USB devices through
+			// (USB/IP), is not in kernel-core.
+			pkgs = append(slices.Clone(pkgs), "kernel-modules-extra")
+		}
 		return strings.Join([]string{
 			// See elInstall.
 			"ulimit -n 1024",

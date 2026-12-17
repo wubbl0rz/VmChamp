@@ -35,6 +35,7 @@ func Host(e *Env) Section {
 		name = u.Username
 	}
 	s.Items = append(s.Items, systemFileItems(readFile, name, settings.SavedDeviceSpecs())...)
+	s.Items = append(s.Items, helperItems(helperNow())...)
 	s.Items = append(s.Items, viewerItem(engine.LookViewerTool()))
 	// For a vm project, as Info without a project (vm is the default),
 	// else only verbose: qemu -version takes time.
