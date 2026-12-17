@@ -186,7 +186,7 @@ func TestEngineHost(t *testing.T) {
 	for _, it := range s.Items {
 		got[it.Label] = it
 	}
-	if it := got["container engine"]; it.Status != OK || it.Brief != "docker 27.3.1" {
+	if it := got["container engine"]; it.Status != OK || it.Brief != "docker 27.3.1 · $DOCKER_HOST" {
 		t.Errorf("engine: %+v", it)
 	}
 	if it := got["dangling images"]; !strings.Contains(it.Hint, "docker image prune") {
