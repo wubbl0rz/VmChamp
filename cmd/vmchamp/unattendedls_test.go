@@ -39,6 +39,20 @@ func TestLsEngineError(t *testing.T) {
 	}
 }
 
+// ls names the engine of each machine only when they are on more than one.
+func TestLsEngines(t *testing.T) {
+	ctr := func(host string) engine.Machine {
+		return engine.Machine{Backend: engine.BackendContainer, Engine: engine.Endpoint{Host: host}}
+	}
+	a, b := "unix:///run/a/docker.sock", "unix:///run/b/podman.sock"
+	if n := lsEngines([]engine.Machine{ctr(a), ctr(a)}); n != 1 {
+		t.Errorf("one engine: %d", n)
+	}
+	if n := lsEngines([]engine.Machine{ctr(a), ctr(b), {Backend: engine.BackendVM}}); n != 2 {
+		t.Errorf("two engines: %d", n)
+	}
+}
+
 func TestLsWhere(t *testing.T) {
 	home := t.TempDir()
 	for dir, want := range map[string]string{

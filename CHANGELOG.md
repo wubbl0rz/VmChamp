@@ -21,6 +21,11 @@ section after the version it tags).
 
 ### Changed
 
+- On a Mac, `status` and `setup` name the app a container machine runs
+  in (`container in Docker Desktop`), with the kernel of the engine VM
+  instead of the host's. `ls` names the engine of each machine when they
+  are on more than one (also docker and podman on Linux).
+
 - `self repair` on a Mac removes the machines' vmchamp of earlier
   versions, which each upgrade left in the cache.
 

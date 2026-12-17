@@ -721,7 +721,7 @@ func yesNoValues() []string { return []string{"yes", "no"} }
 // backendNotes say beside the backend what it is.
 var backendNotes = map[string]string{
 	engine.BackendVM:        "own VM, own kernel",
-	engine.BackendContainer: "shares the host's kernel",
+	engine.BackendContainer: "shares " + engine.CapsOf(engine.BackendContainer).Aside,
 }
 
 // networkRow is the form's network row: the backend's modes, and while

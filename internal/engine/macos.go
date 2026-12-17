@@ -52,6 +52,24 @@ func noEngineText(goos string) string {
 	return "no container engine found: install Docker (or run Podman's `podman system service`), or point DOCKER_HOST at one"
 }
 
+// containerAside is a container machine's aside on goos: on a Mac its
+// kernel is the one of the engine VM (Colima, OrbStack, Docker Desktop).
+func containerAside(goos string) string {
+	if goos == "darwin" {
+		return "the kernel of the engine VM"
+	}
+	return "the host's kernel"
+}
+
+// EngineName names the engine at ep in a machine row: its Mac app
+// ("Docker Desktop"), else its kind ("podman"); "" if unknown.
+func EngineName(ep Endpoint) string {
+	if p := Product(ep.Host); p != "" {
+		return p
+	}
+	return KindOf(ep)
+}
+
 // macInstall installs the free engine vmchamp names first on macOS.
 const macInstall = "brew install colima docker, then colima start"
 

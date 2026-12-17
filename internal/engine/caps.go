@@ -136,7 +136,7 @@ var (
 	dockerCaps = Caps{
 		Kind:       KindContainer,
 		Noun:       "container",
-		Aside:      "the host's kernel",
+		Aside:      containerAside(hostOS),
 		RevLabel:   ContainerRevLabel,
 		Rev:        ContainerRev,
 		ClosedVia:  ClosedExec,
