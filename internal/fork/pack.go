@@ -153,7 +153,12 @@ func Pack(w io.Writer, dir string, progress func(int64)) (Stats, error) {
 		if err := tw.WriteHeader(hdr); err != nil {
 			return err
 		}
-		n, err := io.Copy(tw, f)
+		var src io.Reader = f
+		if progress != nil {
+			// Within a file too: a big one is most of the time.
+			src = &progressReader{r: f, base: st.Bytes, on: progress}
+		}
+		n, err := io.Copy(tw, src)
 		if err != nil {
 			// A file that grew or shrank: the machine writes (it should be stopped).
 			return fmt.Errorf("%s: %w", rel, err)
@@ -172,6 +177,22 @@ func Pack(w io.Writer, dir string, progress func(int64)) (Stats, error) {
 		return st, err
 	}
 	return st, writeLine(w, Trailer{Files: st.Files, Bytes: st.Bytes, SHA256: hex.EncodeToString(h.Sum(nil))})
+}
+
+// progressReader is r that tells on the bytes read so far, after base.
+type progressReader struct {
+	r    io.Reader
+	base int64
+	on   func(int64)
+}
+
+func (p *progressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		p.base += int64(n)
+		p.on(p.base)
+	}
+	return n, err
 }
 
 // errNotRegular: what was a regular file in the walk is not one at open.

@@ -123,7 +123,7 @@ func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 		case !m.NoDir:
 			parent := filepath.Dir(pl.Dir)
 			if fi, err := os.Stat(parent); err != nil || !fi.IsDir() {
-				return nil, &RemoteError{Msg: fmt.Sprintf("%s has no %s to put %s in", pl.Host, parent, filepath.Base(pl.Dir))}
+				return nil, &RemoteError{Msg: fmt.Sprintf("%s has no %s to put %s in", pl.Host, parent, filepath.Base(pl.Dir)), Fix: "mkdir -p " + shq.Word(parent)}
 			}
 		}
 	}

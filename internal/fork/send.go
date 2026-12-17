@@ -1,6 +1,7 @@
 package fork
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -31,7 +32,7 @@ func Send(in io.Reader, out io.Writer, m *Manifest, target string, trees map[str
 	if err := writeLine(out, m); err != nil {
 		return Reply{}, err
 	}
-	r, err := reply(br, target)
+	r, err := firstReply(br, target)
 	if err != nil {
 		return r, err
 	}
@@ -121,6 +122,32 @@ func (e *BrokeError) Error() string {
 }
 
 func (e *BrokeError) Unwrap() error { return e.Err }
+
+// maxNoise bounds what firstReply skips before the target's first answer.
+const maxNoise = 64 << 10
+
+// firstReply is reply for the target's first answer, after the lines a
+// shell's startup files on the target may print to stdout (a greeting in
+// ~/.bashrc, which bash reads for ssh's commands too): skipped, up to
+// maxNoise bytes. Once vmchamp runs there, only its answers come.
+func firstReply(br *bufio.Reader, target string) (Reply, error) {
+	skipped := 0
+	for {
+		b, err := br.Peek(1)
+		if err != nil || b[0] == '{' {
+			break
+		}
+		line, err := br.ReadSlice('\n')
+		skipped += len(line)
+		if errors.Is(err, bufio.ErrBufferFull) {
+			err = nil
+		}
+		if err != nil || skipped > maxNoise {
+			return Reply{}, ErrNoReceiver
+		}
+	}
+	return reply(br, target)
+}
 
 // reply reads the target's answer, its messages naming target: an
 // error unless it is ok.

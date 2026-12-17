@@ -353,12 +353,53 @@ func TestGoArch(t *testing.T) {
 	}
 }
 
+// The user's ssh config for the target does not get in the way: ssh -G
+// shows what ssh would do with fork's arguments for a host whose entry
+// has a RemoteCommand (ssh refuses a command then), forwards and a
+// LocalCommand.
+func TestForkSSHArgsOverConfig(t *testing.T) {
+	if _, err := exec.LookPath("ssh"); err != nil {
+		t.Skip("no ssh")
+	}
+	conf := filepath.Join(t.TempDir(), "config")
+	os.WriteFile(conf, []byte("Host desktop\n  RemoteCommand tmux new -A -s main\n  RequestTTY force\n  LocalForward 8080 127.0.0.1:80\n"+
+		"  ExitOnForwardFailure yes\n  PermitLocalCommand yes\n  LocalCommand touch /tmp/x\n"), 0o600)
+	args := forkSSHArgs("desktop", "vmchamp internal fork-receive")
+	out, err := exec.Command("ssh", append([]string{"-G", "-F", conf}, args...)...).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(out)
+	for _, bad := range []string{"remotecommand tmux", "localforward", "permitlocalcommand yes", "requesttty force"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("ssh would use %q:\n%s", bad, got)
+		}
+	}
+}
+
+// --vmchamp ~/… is in the home of the ssh user there, as the shell takes
+// it unquoted; any other path as it is, one word.
+func TestForkRemoteCmd(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, "my bin")
+	os.MkdirAll(bin, 0o755)
+	os.WriteFile(filepath.Join(bin, "vm'champ"), []byte("#!/bin/sh\necho ran \"$@\"\n"), 0o755)
+	for _, v := range []string{"~/my bin/vm'champ", filepath.Join(bin, "vm'champ")} {
+		cmd := exec.Command("sh", "-c", forkRemoteCmd(v, "internal fork-receive"))
+		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+		out, err := cmd.CombinedOutput()
+		if err != nil || string(out) != "ran internal fork-receive\n" {
+			t.Errorf("%s: %q, %v", v, out, err)
+		}
+	}
+}
+
 // The shell's "vmchamp: not found" from the first try is hidden; other ssh
 // messages are shown in full.
 func TestForkNotFoundFilter(t *testing.T) {
 	var b strings.Builder
 	f := &notFoundFilter{w: &b}
-	for _, c := range []string{"/bin/sh: 1: vmc", "hamp: not found\nWarning: Permanently added 'desktop'\n", "bash: line 1: vmchamp: command not found\n", "vmchamp: Command not found.\n", "tail"} {
+	for _, c := range []string{"/bin/sh: 1: vmc", "hamp: not found\nWarning: Permanently added 'desktop'\n", "bash: line 1: vmchamp: command not found\n", "vmchamp: Command not found.\n", "vmchamp internal: for vmchamp's own use\n", "tail"} {
 		f.Write([]byte(c))
 	}
 	f.Flush()

@@ -23,7 +23,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
-	"github.com/wubbl0rz/VmChamp/internal/shq"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
@@ -172,8 +171,7 @@ func forkCmd(ctx context.Context, args []string) error {
 // forkSend streams src to vmchamp on host over one ssh connection
 // (stdin/stdout); ssh's own prompts go to the terminal, its messages to stderr.
 func forkSend(ctx context.Context, host, vmchamp string, p *project.Project, src *forkSrc, start time.Time) (fork.Reply, error) {
-	remote := shq.Quote(vmchamp) + " internal fork-receive"
-	cmd := exec.CommandContext(ctx, "ssh", "-T", "-o", "ServerAliveInterval=15", "--", host, remote)
+	cmd := exec.CommandContext(ctx, "ssh", forkSSHArgs(host, forkRemoteCmd(vmchamp, "internal fork-receive"))...)
 	stderr := &notFoundFilter{w: os.Stderr}
 	cmd.Stderr = stderr
 	in, err := cmd.StdoutPipe()
@@ -388,6 +386,12 @@ func (f *forkSrc) leftOut() string {
 	if f.s.Devices != "" {
 		w = append(w, "usb devices")
 	}
+	if f.s.AuthSSH() && len(f.s.SSHKeys) > 0 {
+		w = append(w, "ssh keys")
+	}
+	if len(w) > 2 {
+		return strings.Join(w[:len(w)-1], ", ") + " and " + w[len(w)-1]
+	}
 	return strings.Join(w, " and ")
 }
 
@@ -429,6 +433,14 @@ func (f *forkSrc) show(w io.Writer, to string) {
 	}
 	if f.s.AuthSSH() {
 		kv.Add("ssh agent", "%s", "forwarded"+ui.Aside("the target's, in the machine there"))
+		var keys []string
+		for _, k := range f.s.Keys() {
+			keys = append(keys, k.Name)
+		}
+		if len(keys) > 0 {
+			// The keys stay in this host's vmchamp agent.
+			kv.Add("ssh keys", "%s", strings.Join(keys, ", ")+ui.Aside("left out: add them there again"))
+		}
 	}
 	if f.s.Clipboard != settings.ClipboardYes {
 		kv.Add("clipboard", "%s", f.s.Clipboard.String()+ui.Aside("the target's"))

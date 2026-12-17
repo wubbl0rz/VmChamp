@@ -27,9 +27,29 @@ import (
 // forkBinShown is the install path on the target, as messages name it.
 const forkBinShown = "~/.local/bin/vmchamp"
 
+// forkSSHArgs are ssh's arguments that run remote on host for fork: no
+// terminal, and none of the user's ssh config for that host that gets in
+// the way of one command on stdin and stdout: a RemoteCommand (a tmux
+// session, say) makes ssh refuse the command, a forward can fail on a
+// taken port, a LocalCommand runs here.
+func forkSSHArgs(host, remote string) []string {
+	return []string{"-T", "-o", "ServerAliveInterval=15", "-o", "RemoteCommand=none", "-o", "ClearAllForwardings=yes",
+		"-o", "PermitLocalCommand=no", "--", host, remote}
+}
+
+// forkRemoteCmd is the command line that runs vmchamp (as --vmchamp names
+// it) with args on the target: ~/… there is in the home of the ssh user,
+// as the shell would read it unquoted.
+func forkRemoteCmd(vmchamp, args string) string {
+	if rest, ok := strings.CutPrefix(vmchamp, "~/"); ok {
+		return `"$HOME"/` + shq.Quote(rest) + " " + args
+	}
+	return shq.Quote(vmchamp) + " " + args
+}
+
 // forkSSH runs remote on host over ssh; a seam for tests.
 var forkSSH = func(ctx context.Context, host, remote string, in io.Reader, out io.Writer) error {
-	cmd := exec.CommandContext(ctx, "ssh", "-T", "-o", "ServerAliveInterval=15", "--", host, remote)
+	cmd := exec.CommandContext(ctx, "ssh", forkSSHArgs(host, remote)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, os.Stderr
 	return cmd.Run()
 }
@@ -299,5 +319,9 @@ func (f *notFoundFilter) Flush() {
 
 func notFoundLine(l string) bool {
 	l = strings.TrimSpace(l)
+	if l == "vmchamp internal: for vmchamp's own use" {
+		// An older vmchamp without fork-receive (fork says so).
+		return true
+	}
 	return strings.Contains(l, "vmchamp") && (strings.HasSuffix(l, ": not found") || strings.HasSuffix(l, ": command not found") || strings.HasSuffix(l, "Command not found."))
 }

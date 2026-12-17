@@ -429,7 +429,9 @@ func TestCheck(t *testing.T) {
 	refused("--no-dir, none", m, pl, noFree, "has no "+pl.Dir, "must be there")
 	q = *pl
 	q.Dir = filepath.Join(dir, "nope/app")
-	refused("no parent", base(), &q, noFree, "has no "+filepath.Join(dir, "nope"), "to put app in")
+	if re := refused("no parent", base(), &q, noFree, "has no "+filepath.Join(dir, "nope"), "to put app in"); re.Fix != "mkdir -p "+filepath.Join(dir, "nope") {
+		t.Errorf("no parent: fix %q", re.Fix)
+	}
 	m = base()
 	m.Parts = m.Parts[1:]
 	refused("dir not sent", m, pl, noFree, "not sent")
@@ -730,6 +732,47 @@ func TestProtoMismatch(t *testing.T) {
 		if err := Receive(&in, &out, "t", func(*Manifest) (*Place, error) { t.Fatal("place asked"); return nil, nil }); err == nil {
 			t.Errorf("parts %v taken", parts)
 		}
+	}
+}
+
+// Pack tells the bytes sent within a big file too, not only after it.
+func TestPackProgressInFile(t *testing.T) {
+	dir := t.TempDir()
+	const size = 4 << 20
+	os.WriteFile(filepath.Join(dir, "big"), make([]byte, size), 0o644)
+	var seen []int64
+	if _, err := Pack(io.Discard, dir, func(n int64) { seen = append(seen, n) }); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) < 8 || seen[len(seen)-1] != size || !slices.IsSorted(seen) {
+		t.Errorf("progress %d calls, last %v", len(seen), seen[len(seen)-1:])
+	}
+}
+
+// A target whose shell prints something before vmchamp runs (a greeting
+// in ~/.bashrc, which bash reads for ssh's commands too): Send skips it.
+func TestSendSkipsShellNoise(t *testing.T) {
+	toT, fromS := io.Pipe()
+	toS, fromT := io.Pipe()
+	go func() {
+		br := bufio.NewReader(toT)
+		readHello(br)
+		var m Manifest
+		readLine(br, &m)
+		// (After the manifest: a pipe has no buffer, ssh has.)
+		io.WriteString(fromT, "welcome to the target\n\x1b[1mbold\x1b[0m\n")
+		writeLine(fromT, Reply{OK: true, Proto: Proto, Notes: []string{"n"}})
+		writeLine(fromT, Reply{OK: true, Proto: Proto, Dir: "/d"})
+	}()
+	var notes []string
+	r, err := Send(toS, fromS, &Manifest{}, "target", nil, func(r Reply) { notes = r.Notes }, nil)
+	if err != nil || r.Dir != "/d" || len(notes) != 1 {
+		t.Errorf("reply %+v, notes %v, err %v", r, notes, err)
+	}
+	// Endless noise and no answer: no receiver, not read on and on.
+	noise := strings.NewReader(strings.Repeat("motd line\n", 64<<10))
+	if _, err := Send(noise, io.Discard, &Manifest{}, "target", nil, nil, nil); !errors.Is(err, ErrNoReceiver) {
+		t.Errorf("endless noise: %v", err)
 	}
 }
 

@@ -339,7 +339,7 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.WriteString("mounts = [\"~/data:rw\", \"/srv/shared\"]\ndevices = [\"1050:0407\"]\nauth = [\"ssh\"]\nclipboard = \"quiet\"\n")
+	f.WriteString("mounts = [\"~/data:rw\", \"/srv/shared\"]\ndevices = [\"1050:0407\"]\nauth = [\"ssh\"]\nssh_keys = [\"gh\"]\nclipboard = \"quiet\"\n")
 	f.Close()
 	src, err := forkSource(p, "src/app", false)
 	if err != nil {
@@ -351,12 +351,12 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	src.show(&shown, "target:src/app")
 	words := strings.Join(strings.Fields(shown.String()), " ")
 	for _, want := range []string{"mounts ~/data:rw, /srv/shared · left out: set them up there again", "usb devices 1050:0407 · left out: set them up there again",
-		"ssh agent forwarded · the target's", "clipboard quiet · the target's"} {
+		"ssh agent forwarded · the target's", "ssh keys gh · left out: add them there again", "clipboard quiet · the target's"} {
 		if !strings.Contains(words, want) {
 			t.Errorf("the question lacks %q:\n%s", want, shown.String())
 		}
 	}
-	if l := src.leftOut(); l != "mounts and usb devices" {
+	if l := src.leftOut(); l != "mounts, usb devices and ssh keys" {
 		t.Errorf("leftOut %q", l)
 	}
 	if strings.Contains(src.m.Settings, "mounts =") || strings.Contains(src.m.Settings, "devices =") || !strings.Contains(src.m.Settings, "auth = [\"ssh\"]") {
