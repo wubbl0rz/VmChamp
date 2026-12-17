@@ -3,7 +3,8 @@
 # licenses of the embedded programs require with a binary release: QEMU
 # (GPLv2, SeaBIOS and ROMs included) with our patches and build scripts,
 # virtiofsd with its crates and the statically linked LGPL libraries
-# (glib, libintl, libseccomp, libcap-ng; LGPL-2.1 section 6: enough to
+# (GLib from its release tarball; libseccomp, libusb, libcap-ng from
+# Alpine; LGPL-2.1 section 6: enough to
 # relink), and the viewer bundle's TigerVNC (GPLv2) and FLTK (LGPL with
 # FLTK's exceptions) with the build. Permissive parts and GCC's runtime
 # (exception) are left out;
@@ -128,8 +129,14 @@ qemu_sha256=$(field qemu 3 | sed 's/^sha256://')
 virtiofsd_tag=$(field virtiofsd 2)
 virtiofsd_commit=$(field virtiofsd 3 | sed 's/^commit://')
 vsock_commit=$(field vhost-device-vsock 3 | sed 's/^commit://')
+glib_version=$(field glib 2)
+glib_sha256=$(field glib 3 | sed 's/^sha256://')
+# The GPU's libraries (amd64 only; permissive: only named in THIRD-PARTY.md).
+virglrenderer_version=$(field virglrenderer 2)
+libdrm_version=$(field libdrm 2)
+libepoxy_version=$(field libepoxy 2)
 rust_image=$(awk '$1 == "image" && $2 ~ /^rust:/ { print $2; exit }' "$versions")
-for v in qemu_version qemu_sha256 virtiofsd_tag virtiofsd_commit vsock_commit rust_image; do
+for v in qemu_version qemu_sha256 virtiofsd_tag virtiofsd_commit vsock_commit glib_version glib_sha256 rust_image; do
 	eval "[ -n \"\$$v\" ]" || die "VERSIONS has no $v"
 done
 
@@ -156,16 +163,16 @@ for v in tigervnc_version tigervnc_sha256 fltk_version fltk_sha256; do
 	eval "[ -n \"\$$v\" ]" || die "the viewer's VERSIONS has no $v"
 done
 
-# The statically linked LGPL libraries, shipped as aport (at the commit
-# that built them) plus distfiles: <origin>:<package in VERSIONS>:<VERSIONS
-# section>. alpine_named: linked but permissive (or GCC's, with its
-# runtime exception), only checked against THIRD-PARTY.md. libffi and
-# util-linux are installed but not linked (no gobject, no gio).
-alpine_pkgs="glib:glib-static:apk gettext:gettext-static:apk
-libseccomp:libseccomp-static:apk libusb:libusb-dev:apk
+# The statically linked LGPL libraries from Alpine, shipped as aport (at
+# the commit that built them) plus distfiles: <origin>:<package in
+# VERSIONS>:<VERSIONS section>. alpine_named: linked but permissive (or
+# GCC's, with its runtime exception), only checked against
+# THIRD-PARTY.md. GLib is not Alpine's (the Dockerfile builds it, without
+# libmount and NLS): its release tarball goes along (1c below).
+alpine_pkgs="libseccomp:libseccomp-static:apk libusb:libusb-dev:apk
 libseccomp:libseccomp-static:virtiofsd libcap-ng:libcap-ng-static:virtiofsd"
 alpine_named="musl:musl-dev:apk pcre2:pcre2-static:apk zlib:zlib-static:apk
-pixman:pixman-static:apk gcc:libgcc-static:apk"
+pixman:pixman-static:apk libffi:libffi-dev:apk gcc:libgcc-static:apk"
 # viewer_named: the viewer's Alpine libraries (all permissive), checked
 # against THIRD-PARTY.md in the viewer's VERSIONS (its section apk).
 viewer_named="libx11:libx11-static:apk libxcb:libxcb-static:apk
@@ -195,7 +202,9 @@ pkg_version() {
 # anything is downloaded.
 stale=
 for v in "$qemu_version" "$virtiofsd_tag" "$vsock_commit" "Rust $(awk '$1 == "rustc" { print $2; exit }' "$versions")" \
-	"TigerVNC $tigervnc_version" "FLTK $fltk_version"; do
+	"TigerVNC $tigervnc_version" "FLTK $fltk_version" "GLib $glib_version" \
+	${virglrenderer_version:+"virglrenderer $virglrenderer_version"} \
+	${libdrm_version:+"libdrm $libdrm_version"} ${libepoxy_version:+"libepoxy $libepoxy_version"}; do
 	grep -qF "$v" THIRD-PARTY.md 2>/dev/null || stale="$stale $v"
 done
 for spec in $alpine_named $alpine_pkgs; do
@@ -274,9 +283,9 @@ mkdir -p "$stage/tools"
 # .git) all of them but dl/ and out/.
 build_files() {
 	if git rev-parse --git-dir >/dev/null 2>&1; then
-		git ls-files -co --exclude-standard "$qs" "$vs" tools/release/Dockerfile
+		git ls-files -co --exclude-standard "$qs" "$vs" tools/gpuview tools/release/Dockerfile
 	else
-		find "$qs" "$vs" tools/release/Dockerfile -type f ! -path "$qs/dl/*" ! -path "$qs/out/*" \
+		find "$qs" "$vs" tools/gpuview tools/release/Dockerfile -type f ! -path "$qs/dl/*" ! -path "$qs/out/*" \
 			! -path "$vs/dl/*" ! -path "$vs/out/*" | sort
 	fi
 }
@@ -309,6 +318,20 @@ viewer_tarball "tigervnc-$tigervnc_version.tar.gz" "$tigervnc_sha256" \
 	"https://github.com/TigerVNC/tigervnc/archive/refs/tags/v$tigervnc_version.tar.gz"
 viewer_tarball "fltk-$fltk_version-source.tar.gz" "$fltk_sha256" \
 	"https://github.com/fltk/fltk/releases/download/release-$fltk_version/fltk-$fltk_version-source.tar.gz"
+
+# 1c. GLib (LGPL-2.1-or-later), linked statically into QEMU: its release
+# tarball, which the Dockerfile builds from (its stage qemu-src puts it
+# in $qs/dl, else downloaded and checked here); the build is
+# tools/release/Dockerfile (the qemu stage's meson options), copied above.
+echo "sources.sh: glib $glib_version"
+mkdir -p "$stage/glib"
+gt=glib-$glib_version.tar.xz
+if echo "$glib_sha256  $qs/dl/$gt" | sha256sum -c --status 2>/dev/null; then
+	cp "$qs/dl/$gt" "$stage/glib/"
+else
+	fetch "https://download.gnome.org/sources/glib/${glib_version%.*}/$gt" "$gt" sha256 "$glib_sha256" || die "no $gt"
+	cp "$dl/$gt" "$stage/glib/"
+fi
 
 # cargo_vendor <dir>: cargo vendor (Cargo.lock as is) into <dir>/vendor,
 # in the image the bundle's Rust programs were built in (at most 15 min;
@@ -445,6 +468,9 @@ tools/qemu-static/    the build (GPLv2 section 3: the scripts to build):
                       vhost-device-vsock), QEMU's release key
 tools/release/        Dockerfile: the build's stages and pins (qemu,
                       virtiofsd, vsock, pack; viewer, viewer-pack)
+glib/                 GLib's release tarball (LGPL-2.1-or-later), linked
+                      statically into QEMU; built by the Dockerfile's
+                      qemu stage (no libmount, no NLS)
 viewer/               TigerVNC's source (GPLv2: the tag's archive, of
                       which only vncviewer is built) and FLTK's (LGPL-2.0
                       with FLTK's exceptions, which allow static linking),
@@ -456,8 +482,8 @@ virtiofsd/            virtiofsd at $virtiofsd_tag, vendor/ = its crates:
                       and LGPL-2.1 section 6 asks for what lets one relink
                       it with a changed library: here, its source and all
                       that builds it
-alpine/v<release>/    the LGPL libraries linked statically: GLib and
-                      libintl (gettext) and libusb into QEMU, libseccomp into QEMU
+alpine/v<release>/    the LGPL libraries from Alpine linked statically:
+                      libusb into QEMU, libseccomp into QEMU
                       and virtiofsd, libcap-ng into virtiofsd. aport/ =
                       APKBUILD and patches, at the aports commit in
                       APORTS-COMMIT; distfiles/ = the upstream sources.
@@ -472,13 +498,12 @@ public, at the version in VERSIONS and THIRD-PARTY.md):
 - The Rust crates beyond virtiofsd's (vendor/ above has those), the Rust
   standard library and the musl and libunwind Rust ships: MIT OR
   Apache-2.0, MIT, Apache-2.0 WITH LLVM-exception.
-- musl (MIT), PCRE2 (BSD-3-Clause), zlib (Zlib), pixman (MIT), linked
-  into QEMU: permissive.
+- musl (MIT), PCRE2 (BSD-3-Clause), zlib (Zlib), pixman (MIT), libffi
+  (MIT), and for the GPU virglrenderer, libdrm and libepoxy (MIT),
+  linked into QEMU: permissive.
 - libgcc and libatomic (GCC): GPL-3.0-or-later WITH GCC-exception-3.1.
   The exception allows conveying a program built with an unmodified GCC
   and linked with these under the program's own terms.
-- libffi and util-linux: the build installs them, but QEMU links neither
-  (no gobject, no gio).
 - The viewer's other libraries (libX11, libxcb, libXext, libXi, libXau,
   libXdmcp, libXrender, libXfixes, libXft, libXcursor, libXinerama,
   libXrandr, libXdamage, fontconfig, expat, freetype (FTL), libpng, zlib,

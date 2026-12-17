@@ -1,0 +1,664 @@
+QEMU: virtio-gpu-gl without an OpenGL display (DRM native context).
+
+Upstream's virtio-gpu-gl needs a GL display (gl=on: EGL in QEMU, which
+a static QEMU cannot load) and always starts vrend, virglrenderer's
+OpenGL renderer. The DRM native context (virglrenderer's amdgpu,
+msm, ...) needs neither: QEMU passes the guest's command buffers to the
+host kernel's GPU driver. With this patch:
+
+- Without a GL display, virtio-gpu-gl-pci starts when venus=on or
+  drm_native_context=on: virglrenderer runs with NO_VIRGL (no vrend)
+  and asynchronous fences (which the DRM native context needs), the
+  VIRGL and VIRGL2 capsets are left out. virglrenderer is started at
+  realize, so a host without a usable GPU is an error at start instead
+  of a guest that waits forever. Built without --enable-opengl too
+  (meson). With a GL display nothing changes.
+- 2D without vrend: RESOURCE_CREATE_2D, TRANSFER_TO_HOST_2D and
+  SET_SCANOUT, and UNREF, FLUSH, ATTACH_BACKING and DETACH_BACKING of
+  a 2D resource go to virtio-gpu's own software path (pixman), as on a
+  plain virtio-gpu, so the boot console and KMS dumb buffers work;
+  blob resources and the contexts stay in virglrenderer. Fences of
+  context 0 (there is none in virglrenderer without vrend) are
+  signalled when the command is done. As in the pending upstream series
+  "virtio-gpu: enable Venus/Vulkan without OpenGL display" (v5,
+  2026-03), which tells the 2D resources apart the same way.
+- drm-rendernode=PATH (a new property): the render node of the DRM
+  native contexts, opened with qemu_open, so vmchamp opens
+  /dev/dri/renderD* and passes the fd (-add-fd, PATH /dev/fdset/N):
+  QEMU itself never opens /dev/dri. It must be a DRM render node (char
+  major 226, minor 128 and up); virglrenderer gets a copy of the fd by
+  its get_drm_fd callback. Unset: virglrenderer picks the host's first
+  render node of a supported GPU (upstream's behaviour).
+- drm-mem-limit=SIZE (a new property, QEMU size syntax, 0 = no limit):
+  the GPU memory budget of all DRM native contexts of the device,
+  handed to virglrenderer (virgl_renderer_set_drm_mem_limit, from
+  patches/virglrenderer-drm-mem-limit.patch) before any context exists.
+  What a native-context guest allocates is bounded neither by its RAM
+  nor by QEMU's cgroup; above the budget an allocation fails in the
+  guest as on a host out of memory. Needs drm_native_context=on.
+- hostmem that is not a power of two is an error at start (it is a
+  PCI BAR; upstream QEMU aborts on an assert instead).
+
+Not sent upstream (yet). GPL-2.0-or-later like the files it changes.
+
+diff -ruN a/hw/display/meson.build b/hw/display/meson.build
+--- a/hw/display/meson.build
++++ b/hw/display/meson.build
+@@ -77,10 +77,12 @@
+   virtio_gpu_ss.add(when: 'CONFIG_VHOST_USER_GPU', if_true: files('vhost-user-gpu.c'))
+   hw_display_modules += {'virtio-gpu': virtio_gpu_ss}
+ 
+-  if virgl.found() and opengl.found()
++  # Without OpenGL (no GL display) the device offers only what needs no
++  # vrend: DRM native contexts and Venus.
++  if virgl.found()
+     virtio_gpu_gl_ss = ss.source_set()
+-    virtio_gpu_gl_ss.add(when: ['CONFIG_VIRTIO_GPU', virgl, opengl],
+-                         if_true: [files('virtio-gpu-gl.c', 'virtio-gpu-virgl.c'), pixman, virgl])
++    virtio_gpu_gl_ss.add(when: ['CONFIG_VIRTIO_GPU', virgl],
++                         if_true: [files('virtio-gpu-gl.c', 'virtio-gpu-virgl.c'), pixman, virgl, opengl])
+     hw_display_modules += {'virtio-gpu-gl': virtio_gpu_gl_ss}
+   endif
+ 
+@@ -100,10 +102,10 @@
+                         if_true: files('vhost-user-gpu-pci.c'))
+   hw_display_modules += {'virtio-gpu-pci': virtio_gpu_pci_ss}
+ 
+-  if virgl.found() and opengl.found()
++  if virgl.found()
+     virtio_gpu_pci_gl_ss = ss.source_set()
+-    virtio_gpu_pci_gl_ss.add(when: ['CONFIG_VIRTIO_GPU', 'CONFIG_VIRTIO_PCI', virgl, opengl],
+-                             if_true: [files('virtio-gpu-pci-gl.c'), pixman])
++    virtio_gpu_pci_gl_ss.add(when: ['CONFIG_VIRTIO_GPU', 'CONFIG_VIRTIO_PCI', virgl],
++                             if_true: [files('virtio-gpu-pci-gl.c'), pixman, opengl])
+     hw_display_modules += {'virtio-gpu-pci-gl': virtio_gpu_pci_gl_ss}
+   endif
+   if rutabaga.found()
+@@ -123,10 +125,10 @@
+   virtio_vga_ss.add(when: 'CONFIG_ACPI', if_true: files('acpi-vga.c'))
+   hw_display_modules += {'virtio-vga': virtio_vga_ss}
+ 
+-  if virgl.found() and opengl.found()
++  if virgl.found()
+     virtio_vga_gl_ss = ss.source_set()
+-    virtio_vga_gl_ss.add(when: ['CONFIG_VIRTIO_VGA', virgl, opengl],
+-                         if_true: [files('virtio-vga-gl.c'), pixman])
++    virtio_vga_gl_ss.add(when: ['CONFIG_VIRTIO_VGA', virgl],
++                         if_true: [files('virtio-vga-gl.c'), pixman, opengl])
+     virtio_vga_gl_ss.add(when: 'CONFIG_ACPI', if_true: files('acpi-vga.c'))
+     hw_display_modules += {'virtio-vga-gl': virtio_vga_gl_ss}
+   endif
+diff -ruN a/hw/display/virtio-gpu.c b/hw/display/virtio-gpu.c
+--- a/hw/display/virtio-gpu.c
++++ b/hw/display/virtio-gpu.c
+@@ -416,9 +416,9 @@
+     scanout->height = 0;
+ }
+ 
+-static void virtio_gpu_resource_destroy(VirtIOGPU *g,
+-                                        struct virtio_gpu_simple_resource *res,
+-                                        Error **errp)
++void virtio_gpu_resource_destroy(VirtIOGPU *g,
++                                 struct virtio_gpu_simple_resource *res,
++                                 Error **errp)
+ {
+     int i;
+ 
+diff -ruN a/hw/display/virtio-gpu-gl.c b/hw/display/virtio-gpu-gl.c
+--- a/hw/display/virtio-gpu-gl.c
++++ b/hw/display/virtio-gpu-gl.c
+@@ -24,8 +24,16 @@
+ #include "hw/virtio/virtio-gpu-pixman.h"
+ #include "hw/core/qdev-properties.h"
+ 
++#ifdef CONFIG_LINUX
++#include <sys/sysmacros.h>
++#endif
++
+ #include <virglrenderer.h>
+ 
++/* The character device major of DRM nodes; render nodes are 128 and up. */
++#define DRM_MAJOR 226
++#define DRM_RENDER_MINOR_FIRST 128
++
+ static void virtio_gpu_gl_update_cursor_data(VirtIOGPU *g,
+                                              struct virtio_gpu_scanout *s,
+                                              uint32_t resource_id)
+@@ -34,6 +42,17 @@
+     uint32_t width, height;
+     uint32_t pixels, *data;
+ 
++    if (gl->no_gl) {
++        struct virtio_gpu_simple_resource *res =
++            virtio_gpu_find_resource(g, resource_id);
++
++        /* A 2D (software) cursor resource: virglrenderer does not know it. */
++        if (res && res->image) {
++            virtio_gpu_update_cursor_data(g, s, resource_id);
++        }
++        return;
++    }
++
+     if (gl->renderer_state != RS_INITED) {
+         return;
+     }
+@@ -125,13 +144,68 @@
+     }
+ 
+     if (!display_opengl) {
+-        error_setg(errp,
+-                   "The display backend does not have OpenGL support enabled");
+-        error_append_hint(errp,
+-                          "It can be enabled with '-display BACKEND,gl=on' "
+-                          "where BACKEND is the name of the display backend "
+-                          "to use.\n");
++        /*
++         * Without a GL display there is no EGL for vrend (OpenGL), but DRM
++         * native contexts and Venus need none: virglrenderer runs without
++         * vrend, 2D resources take virtio-gpu's software path.
++         */
++        if (!virtio_gpu_venus_enabled(g->parent_obj.conf) &&
++            !virtio_gpu_drm_enabled(g->parent_obj.conf)) {
++            error_setg(errp,
++                       "The display backend does not have OpenGL support "
++                       "enabled");
++            error_append_hint(errp,
++                              "It can be enabled with '-display BACKEND,gl=on' "
++                              "where BACKEND is the name of the display "
++                              "backend to use. Without it the device offers "
++                              "only Venus (venus=on) and DRM native contexts "
++                              "(drm_native_context=on).\n");
++            return;
++        }
++#if VIRGL_VERSION_MAJOR < 1 || \
++    (VIRGL_VERSION_MAJOR == 1 && VIRGL_VERSION_MINOR < 2)
++        error_setg(errp, "%s without an OpenGL display needs virglrenderer "
++                   ">= 1.2.0", TYPE_VIRTIO_GPU_GL);
+         return;
++#endif
++        gl->no_gl = true;
++    }
++
++    if (gl->drm_mem_limit) {
++        if (!virtio_gpu_drm_enabled(g->parent_obj.conf)) {
++            error_setg(errp, "drm-mem-limit needs drm_native_context=on");
++            return;
++        }
++#ifndef VIRGL_RENDERER_HAS_DRM_MEM_LIMIT
++        error_setg(errp, "drm-mem-limit needs a virglrenderer with "
++                   "virgl_renderer_set_drm_mem_limit (vmchamp's patch)");
++        return;
++#endif
++    }
++
++    if (gl->drm_rendernode) {
++        struct stat st;
++
++        if (!virtio_gpu_drm_enabled(g->parent_obj.conf)) {
++            error_setg(errp, "drm-rendernode needs drm_native_context=on");
++            return;
++        }
++        gl->drm_fd = qemu_open(gl->drm_rendernode, O_RDWR, errp);
++        if (gl->drm_fd < 0) {
++            return;
++        }
++        if (fstat(gl->drm_fd, &st) < 0 || !S_ISCHR(st.st_mode)
++#ifdef CONFIG_LINUX
++            || major(st.st_rdev) != DRM_MAJOR
++            || minor(st.st_rdev) < DRM_RENDER_MINOR_FIRST
++#endif
++            ) {
++            error_setg(errp, "drm-rendernode: %s is not a DRM render node",
++                       gl->drm_rendernode);
++            close(gl->drm_fd);
++            gl->drm_fd = -1;
++            return;
++        }
+     }
+ 
+     g->parent_obj.conf.flags |= (1 << VIRTIO_GPU_FLAG_VIRGL_ENABLED);
+@@ -149,6 +223,10 @@
+         if (map == MAP_FAILED) {
+             error_setg_errno(errp, errno,
+                              "virgl hostmem region could not be initialized");
++            if (gl->drm_fd >= 0) {
++                close(gl->drm_fd);
++                gl->drm_fd = -1;
++            }
+             return;
+         }
+ 
+@@ -160,6 +238,19 @@
+     }
+ #endif
+ 
++    /*
++     * Without a GL display nothing waits for a GL context: start
++     * virglrenderer now, so a missing or unsupported GPU is an error
++     * here instead of a guest that waits forever.
++     */
++    if (gl->no_gl && !virtio_gpu_virgl_start(g, errp)) {
++        if (gl->drm_fd >= 0) {
++            close(gl->drm_fd);
++            gl->drm_fd = -1;
++        }
++        return;
++    }
++
+     virtio_gpu_device_realize(qdev, errp);
+ }
+ 
+@@ -170,6 +261,19 @@
+                     VIRTIO_GPU_FLAG_VENUS_ENABLED, false),
+     DEFINE_PROP_BIT("drm_native_context", VirtIOGPU, parent_obj.conf.flags,
+                     VIRTIO_GPU_FLAG_DRM_ENABLED, false),
++    /*
++     * The render node of the DRM native contexts, opened with qemu_open
++     * (so /dev/fdset/N works); unset, virglrenderer picks the host's first
++     * one of a supported GPU.
++     */
++    DEFINE_PROP_STRING("drm-rendernode", VirtIOGPUGL, drm_rendernode),
++    /*
++     * The GPU memory budget (bytes) of the DRM native contexts, all
++     * together: an allocation above it fails in the guest as on a host
++     * out of memory. Neither the guest's RAM nor QEMU's cgroup bounds
++     * it otherwise. 0 (the default): no limit.
++     */
++    DEFINE_PROP_SIZE("drm-mem-limit", VirtIOGPUGL, drm_mem_limit, 0),
+ };
+ 
+ static void virtio_gpu_gl_device_unrealize(DeviceState *qdev)
+@@ -197,6 +301,11 @@
+ 
+     g_array_unref(g->capset_ids);
+ 
++    if (gl->drm_fd >= 0) {
++        close(gl->drm_fd);
++        gl->drm_fd = -1;
++    }
++
+     /*
+      * It is not guaranteed that the memory region will be finalized
+      * immediately with memory_region_del_subregion(), there can be
+@@ -228,10 +337,18 @@
+     device_class_set_props(dc, virtio_gpu_gl_properties);
+ }
+ 
++static void virtio_gpu_gl_instance_init(Object *obj)
++{
++    VirtIOGPUGL *gl = VIRTIO_GPU_GL(obj);
++
++    gl->drm_fd = -1;
++}
++
+ static const TypeInfo virtio_gpu_gl_info = {
+     .name = TYPE_VIRTIO_GPU_GL,
+     .parent = TYPE_VIRTIO_GPU,
+     .instance_size = sizeof(VirtIOGPUGL),
++    .instance_init = virtio_gpu_gl_instance_init,
+     .class_init = virtio_gpu_gl_class_init,
+ };
+ module_obj(TYPE_VIRTIO_GPU_GL);
+diff -ruN a/hw/display/virtio-gpu-pci.c b/hw/display/virtio-gpu-pci.c
+--- a/hw/display/virtio-gpu-pci.c
++++ b/hw/display/virtio-gpu-pci.c
+@@ -33,6 +33,11 @@
+     int i;
+ 
+     if (virtio_gpu_hostmem_enabled(g->conf)) {
++        /* A PCI BAR: pci_register_bar asserts a power of two. */
++        if (!is_power_of_2(g->conf.hostmem)) {
++            error_setg(errp, "hostmem must be a power of two (it is a PCI BAR)");
++            return;
++        }
+         vpci_dev->msix_bar_idx = 1;
+         vpci_dev->modern_mem_bar_idx = 2;
+         memory_region_init(&g->hostmem, OBJECT(g), "virtio-gpu-hostmem",
+diff -ruN a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
+--- a/hw/display/virtio-gpu-virgl.c
++++ b/hw/display/virtio-gpu-virgl.c
+@@ -20,7 +20,9 @@
+ #include "hw/virtio/virtio-gpu-bswap.h"
+ #include "hw/virtio/virtio-gpu-pixman.h"
+ 
++#ifdef CONFIG_OPENGL
+ #include "ui/egl-helpers.h"
++#endif
+ 
+ #include <virglrenderer.h>
+ 
+@@ -50,20 +52,29 @@
+     void *map_fixed;
+ };
+ 
++/*
++ * A 2D resource of the software path (no GL display: virtio-gpu's own,
++ * pixman): virglrenderer does not know it. Only those have an image.
++ */
++static bool virtio_gpu_virgl_res_is_2d(struct virtio_gpu_simple_resource *res)
++{
++    return res && res->image;
++}
++
+ static struct virtio_gpu_virgl_resource *
+ virtio_gpu_virgl_find_resource(VirtIOGPU *g, uint32_t resource_id)
+ {
+     struct virtio_gpu_simple_resource *res;
+ 
+     res = virtio_gpu_find_resource(g, resource_id);
+-    if (!res) {
++    if (!res || virtio_gpu_virgl_res_is_2d(res)) {
+         return NULL;
+     }
+ 
+     return container_of(res, struct virtio_gpu_virgl_resource, base);
+ }
+ 
+-#if VIRGL_RENDERER_CALLBACKS_VERSION >= 4
++#if defined(CONFIG_OPENGL) && VIRGL_RENDERER_CALLBACKS_VERSION >= 4
+ static void *
+ virgl_get_egl_display(G_GNUC_UNUSED void *cookie)
+ {
+@@ -375,8 +386,7 @@
+         return;
+     }
+ 
+-    res = virtio_gpu_virgl_find_resource(g, c3d.resource_id);
+-    if (res) {
++    if (virtio_gpu_find_resource(g, c3d.resource_id)) {
+         qemu_log_mask(LOG_GUEST_ERROR, "%s: resource already exists %d\n",
+                       __func__, c3d.resource_id);
+         cmd->error = VIRTIO_GPU_RESP_ERR_INVALID_RESOURCE_ID;
+@@ -467,6 +477,11 @@
+     struct virtio_gpu_virgl_resource *res;
+     bool suspended = false;
+ 
++    if (virtio_gpu_virgl_res_is_2d(base)) {
++        virtio_gpu_resource_destroy(g, base, errp);
++        return;
++    }
++
+     res = container_of(base, struct virtio_gpu_virgl_resource, base);
+ 
+     if (virtio_gpu_virgl_resource_unref(g, res, &suspended)) {
+@@ -846,7 +861,7 @@
+         return;
+     }
+ 
+-    if (virtio_gpu_virgl_find_resource(g, cblob.resource_id)) {
++    if (virtio_gpu_find_resource(g, cblob.resource_id)) {
+         qemu_log_mask(LOG_GUEST_ERROR, "%s: resource already exists %d\n",
+                       __func__, cblob.resource_id);
+         cmd->error = VIRTIO_GPU_RESP_ERR_INVALID_RESOURCE_ID;
+@@ -1033,14 +1048,83 @@
+ }
+ #endif
+ 
++/*
++ * Without a GL display there is no vrend: the 2D commands go to
++ * virtio-gpu's software path (pixman), as on a plain virtio-gpu. That is
++ * RESOURCE_CREATE_2D, TRANSFER_TO_HOST_2D and SET_SCANOUT (whose
++ * scanouts are 2D resources: virglrenderer's go by SET_SCANOUT_BLOB),
++ * and UNREF, FLUSH, ATTACH_BACKING and DETACH_BACKING of a 2D resource.
++ * Blob resources and everything of the contexts stay in virglrenderer.
++ */
++static bool virtio_gpu_virgl_cmd_is_2d(VirtIOGPU *g,
++                                       struct virtio_gpu_ctrl_command *cmd)
++{
++    union {
++        struct virtio_gpu_resource_unref unref;
++        struct virtio_gpu_resource_flush flush;
++        struct virtio_gpu_resource_attach_backing attach;
++        struct virtio_gpu_resource_detach_backing detach;
++    } c;
++    size_t size;
++    uint32_t resource_id;
++
++    switch (cmd->cmd_hdr.type) {
++    case VIRTIO_GPU_CMD_RESOURCE_CREATE_2D:
++    case VIRTIO_GPU_CMD_TRANSFER_TO_HOST_2D:
++    case VIRTIO_GPU_CMD_SET_SCANOUT:
++        return true;
++    case VIRTIO_GPU_CMD_RESOURCE_UNREF:
++        size = sizeof(c.unref);
++        break;
++    case VIRTIO_GPU_CMD_RESOURCE_FLUSH:
++        size = sizeof(c.flush);
++        break;
++    case VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING:
++        size = sizeof(c.attach);
++        break;
++    case VIRTIO_GPU_CMD_RESOURCE_DETACH_BACKING:
++        size = sizeof(c.detach);
++        break;
++    default:
++        return false;
++    }
++
++    /* A short command: the handler of either path answers it. */
++    if (iov_to_buf(cmd->elem.out_sg, cmd->elem.out_num, 0, &c, size) != size) {
++        return false;
++    }
++    switch (cmd->cmd_hdr.type) {
++    case VIRTIO_GPU_CMD_RESOURCE_UNREF:
++        resource_id = le32_to_cpu(c.unref.resource_id);
++        break;
++    case VIRTIO_GPU_CMD_RESOURCE_FLUSH:
++        resource_id = le32_to_cpu(c.flush.resource_id);
++        break;
++    case VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING:
++        resource_id = le32_to_cpu(c.attach.resource_id);
++        break;
++    default:
++        resource_id = le32_to_cpu(c.detach.resource_id);
++        break;
++    }
++    return virtio_gpu_virgl_res_is_2d(virtio_gpu_find_resource(g, resource_id));
++}
++
+ void virtio_gpu_virgl_process_cmd(VirtIOGPU *g,
+                                       struct virtio_gpu_ctrl_command *cmd)
+ {
++    VirtIOGPUGL *gl = VIRTIO_GPU_GL(g);
+     bool cmd_suspended = false;
+     int ret;
+ 
+     VIRTIO_GPU_FILL_CMD(cmd->cmd_hdr);
+ 
++    if (gl->no_gl && virtio_gpu_virgl_cmd_is_2d(g, cmd)) {
++        /* It answers the command, its fence included. */
++        virtio_gpu_simple_process_cmd(g, cmd);
++        return;
++    }
++
+     virgl_renderer_force_ctx_0();
+     switch (cmd->cmd_hdr.type) {
+     case VIRTIO_GPU_CMD_CTX_CREATE:
+@@ -1150,6 +1234,14 @@
+         }
+         return;
+     }
++    if (gl->no_gl) {
++        /*
++         * No vrend, so no context 0 in virglrenderer to put the fence on:
++         * the command is done, and so is its fence.
++         */
++        virtio_gpu_ctrl_response_nodata(g, cmd, VIRTIO_GPU_RESP_OK_NODATA);
++        return;
++    }
+ #endif
+ 
+     /*
+@@ -1435,13 +1527,49 @@
+     return true;
+ }
+ 
++#if VIRGL_VERSION_MAJOR >= 1
++/*
++ * The render node of drm-rendernode, for virglrenderer's DRM native
++ * contexts. virglrenderer closes the fd it gets, so it gets a copy.
++ */
++static int virgl_get_drm_fd(void *opaque)
++{
++    VirtIOGPUGL *gl = VIRTIO_GPU_GL(opaque);
++    int fd = qemu_dup(gl->drm_fd);
++
++    if (fd < 0) {
++        error_report("virtio-gpu: cannot duplicate the fd of %s: %s",
++                     gl->drm_rendernode, strerror(errno));
++    }
++    return fd;
++}
++#endif
++
+ static int virtio_gpu_virgl_init(VirtIOGPU *g)
+ {
+     int ret;
+     uint32_t flags = 0;
+     VirtIOGPUGL *gl = VIRTIO_GPU_GL(g);
+ 
+-#if VIRGL_RENDERER_CALLBACKS_VERSION >= 4
++#if VIRGL_VERSION_MAJOR >= 1
++    if (gl->drm_fd >= 0) {
++        virtio_gpu_3d_cbs.get_drm_fd = virgl_get_drm_fd;
++    }
++    if (gl->no_gl) {
++        /*
++         * No GL display: no vrend (it needs EGL), only the contexts that
++         * need no GL. Their fences come asynchronously, which is also
++         * what virglrenderer needs to offer DRM native contexts.
++         */
++        flags |= VIRGL_RENDERER_NO_VIRGL;
++#if VIRGL_CHECK_VERSION(1, 1, 2)
++        virtio_gpu_3d_cbs.write_fence         = virgl_write_async_fence;
++        virtio_gpu_3d_cbs.write_context_fence = virgl_write_async_context_fence;
++        flags |= VIRGL_RENDERER_ASYNC_FENCE_CB;
++#endif
++    }
++#endif
++#if defined(CONFIG_OPENGL) && VIRGL_RENDERER_CALLBACKS_VERSION >= 4
+     if (qemu_egl_display) {
+         virtio_gpu_3d_cbs.version = 4;
+         virtio_gpu_3d_cbs.get_egl_display = virgl_get_egl_display;
+@@ -1453,7 +1581,7 @@
+ #endif
+     }
+ #endif
+-#ifdef VIRGL_RENDERER_D3D11_SHARE_TEXTURE
++#if defined(CONFIG_OPENGL) && defined(VIRGL_RENDERER_D3D11_SHARE_TEXTURE)
+     if (qemu_egl_angle_d3d) {
+         flags |= VIRGL_RENDERER_D3D11_SHARE_TEXTURE;
+     }
+@@ -1483,6 +1611,10 @@
+     }
+ #endif
+ 
++#ifdef VIRGL_RENDERER_HAS_DRM_MEM_LIMIT
++    /* Before any context exists; 0 is no limit (drm-mem-limit). */
++    virgl_renderer_set_drm_mem_limit(gl->drm_mem_limit);
++#endif
+     ret = virgl_renderer_init(g, flags, &virtio_gpu_3d_cbs);
+     if (ret != 0) {
+         error_report("virgl could not be initialized: %d", ret);
+@@ -1513,6 +1645,31 @@
+     return 0;
+ }
+ 
++/*
++ * Starts virglrenderer at once (no GL display: nothing to wait for), so
++ * that a missing or unsupported GPU fails the device's realize.
++ */
++bool virtio_gpu_virgl_start(VirtIOGPU *g, Error **errp)
++{
++    VirtIOGPUGL *gl = VIRTIO_GPU_GL(g);
++    int ret = virtio_gpu_virgl_init(g);
++
++    if (ret) {
++        gl->renderer_state = RS_INIT_FAILED;
++        error_setg(errp, "%s: virglrenderer could not be started: %s",
++                   TYPE_VIRTIO_GPU_GL, strerror(abs(ret)));
++        if (virtio_gpu_drm_enabled(g->parent_obj.conf)) {
++            error_append_hint(errp, "The DRM native context needs the render "
++                              "node of a GPU virglrenderer supports "
++                              "(drm-rendernode, else the host's first "
++                              "one).\n");
++        }
++        return false;
++    }
++    gl->renderer_state = RS_INITED;
++    return true;
++}
++
+ bool virtio_gpu_virgl_update_render_state(VirtIOGPU *g)
+ {
+     VirtIOGPUGL *gl = VIRTIO_GPU_GL(g);
+@@ -1549,19 +1706,22 @@
+ 
+ GArray *virtio_gpu_virgl_get_capsets(VirtIOGPU *g)
+ {
++    VirtIOGPUGL *gl = VIRTIO_GPU_GL(g);
+     uint32_t capset_max_ver, capset_max_size;
+     GArray *capset_ids;
+ 
+     capset_ids = g_array_new(false, false, sizeof(uint32_t));
+ 
+-    /* VIRGL is always supported. */
+-    virtio_gpu_virgl_add_capset(capset_ids, VIRTIO_GPU_CAPSET_VIRGL);
+-
+-    virgl_renderer_get_cap_set(VIRTIO_GPU_CAPSET_VIRGL2,
+-                               &capset_max_ver,
+-                               &capset_max_size);
+-    if (capset_max_ver) {
+-        virtio_gpu_virgl_add_capset(capset_ids, VIRTIO_GPU_CAPSET_VIRGL2);
++    /* VIRGL (vrend) is always supported, but for without a GL display. */
++    if (!gl->no_gl) {
++        virtio_gpu_virgl_add_capset(capset_ids, VIRTIO_GPU_CAPSET_VIRGL);
++
++        virgl_renderer_get_cap_set(VIRTIO_GPU_CAPSET_VIRGL2,
++                                   &capset_max_ver,
++                                   &capset_max_size);
++        if (capset_max_ver) {
++            virtio_gpu_virgl_add_capset(capset_ids, VIRTIO_GPU_CAPSET_VIRGL2);
++        }
+     }
+ 
+     if (virtio_gpu_venus_enabled(g->parent_obj.conf)) {
+diff -ruN a/include/hw/virtio/virtio-gpu.h b/include/hw/virtio/virtio-gpu.h
+--- a/include/hw/virtio/virtio-gpu.h
++++ b/include/hw/virtio/virtio-gpu.h
+@@ -266,6 +266,18 @@
+ 
+     MemoryRegion hostmem_background;
+     void *hostmem_mmap;
++
++    /*
++     * No OpenGL display: virglrenderer runs without vrend (it needs EGL),
++     * so only DRM native contexts and Venus; 2D resources take the
++     * software path of virtio-gpu (pixman).
++     */
++    bool no_gl;
++    /* drm-rendernode: the render node of the DRM native contexts */
++    char *drm_rendernode;
++    int drm_fd;
++    /* drm-mem-limit: the GPU memory budget of the DRM native contexts */
++    uint64_t drm_mem_limit;
+ };
+ 
+ struct VhostUserGPU {
+@@ -362,6 +374,9 @@
+ void virtio_gpu_device_realize(DeviceState *qdev, Error **errp);
+ void virtio_gpu_reset(VirtIODevice *vdev);
+ void virtio_gpu_simple_process_cmd(VirtIOGPU *g, struct virtio_gpu_ctrl_command *cmd);
++void virtio_gpu_resource_destroy(VirtIOGPU *g,
++                                 struct virtio_gpu_simple_resource *res,
++                                 Error **errp);
+ void virtio_gpu_update_cursor_data(VirtIOGPU *g,
+                                    struct virtio_gpu_scanout *s,
+                                    uint32_t resource_id);
+@@ -415,5 +430,6 @@
+                                        struct virtio_gpu_simple_resource *res,
+                                        Error **errp);
+ bool virtio_gpu_virgl_update_render_state(VirtIOGPU *g);
++bool virtio_gpu_virgl_start(VirtIOGPU *g, Error **errp);
+ 
+ #endif

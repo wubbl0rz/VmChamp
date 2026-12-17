@@ -448,8 +448,8 @@ title_codename() { sed -nE 's/.*\(([a-z]+)\).*/\1/p' <<<"$1"; }
 pin() { sed -n "s/^ARG $1=//p" "$release_df" | head -n 1; }
 
 check_bundle() {
-	section "bundle: QEMU, virtiofsd, vhost-device-vsock, build images (tools/qemu-static)"
-	local qv qkey vtag vcommit kcommit tags stable rc series s
+	section "bundle: QEMU, virtiofsd, vhost-device-vsock, GLib, the GPU's libraries, build images (tools/qemu-static)"
+	local qv qkey vtag vcommit kcommit tags stable rc series s newest
 	qv=$(pin QEMU_VERSION)
 	qkey=$(pin QEMU_SIGNER)
 	vtag=$(pin VIRTIOFSD_TAG)
@@ -519,6 +519,68 @@ check_bundle() {
 		fi
 	else
 		report FAIL bundle "vhost-device: cannot clone or fetch github.com/rust-vmm/vhost-device" "git ls-remote https://github.com/rust-vmm/vhost-device.git"
+	fi
+
+	# GLib (QEMU's, built from its tarball): the newest stable release
+	# (even minor); the tarball must stay there (LGPL: sources.sh ships it).
+	local gv list
+	gv=$(pin GLIB_VERSION)
+	if list=$(get https://download.gnome.org/sources/glib/cache.json | jq -r '.[2].glib[]' 2>/dev/null) && [ -n "$list" ]; then
+		newest=$(grep -E '^2\.[0-9]*[02468]\.[0-9]+$' <<<"$list" | sort -V | tail -n 1)
+		if [ "$newest" = "$gv" ]; then
+			report OK bundle "glib $gv is the newest stable release" "https://download.gnome.org/sources/glib/"
+		else
+			report NEW bundle "glib $newest is out, pinned $gv: bump GLIB_VERSION and GLIB_SHA256 in tools/release/Dockerfile once it is $AGE_DAYS days old" "https://download.gnome.org/sources/glib/${newest%.*}/glib-$newest.news"
+		fi
+	else
+		report FAIL bundle "glib: no release list from download.gnome.org" "https://download.gnome.org/sources/glib/cache.json"
+	fi
+	if probe "https://download.gnome.org/sources/glib/${gv%.*}/glib-$gv.tar.xz" && [ "$P_CODE" -lt 400 ]; then
+		report OK bundle "glib-$gv.tar.xz still on download.gnome.org"
+	else
+		report FAIL bundle "glib-$gv.tar.xz: download.gnome.org answers ${P_CODE:-nothing} ${P_ERR}" "https://download.gnome.org/sources/glib/"
+	fi
+
+	# The GPU's (amd64): virglrenderer (by the tag's commit), libdrm,
+	# libepoxy.
+	local vv vc at
+	vv=$(pin VIRGLRENDERER_VERSION)
+	vc=$(pin VIRGLRENDERER_COMMIT)
+	if tags=$(git ls-remote --tags https://gitlab.freedesktop.org/virgl/virglrenderer.git); then
+		newest=$(awk '{ sub("refs/tags/", "", $2); print $2 }' <<<"$tags" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+		at=$(awk -v t="refs/tags/$vv" '$2 == t || $2 == t "^{}" { c = $1 } END { print c }' <<<"$tags")
+		if [ "$at" != "$vc" ]; then
+			report FAIL bundle "virglrenderer tag $vv is at ${at:-nothing}, pinned commit $vc: the tag moved or went" "https://gitlab.freedesktop.org/virgl/virglrenderer/-/tags"
+		elif [ "$newest" = "$vv" ]; then
+			report OK bundle "virglrenderer $vv is the newest release (at the pinned commit)" "https://gitlab.freedesktop.org/virgl/virglrenderer/-/releases"
+		else
+			report NEW bundle "virglrenderer $newest is out, pinned $vv: bump VIRGLRENDERER_VERSION and VIRGLRENDERER_COMMIT in tools/release/Dockerfile once it is $AGE_DAYS days old, check patches/qemu-virtio-gpu-gl-without-opengl.patch and patches/virglrenderer-*.patch" "https://gitlab.freedesktop.org/virgl/virglrenderer/-/releases"
+		fi
+	else
+		report FAIL bundle "virglrenderer: git ls-remote of gitlab.freedesktop.org/virgl/virglrenderer failed" "git ls-remote --tags https://gitlab.freedesktop.org/virgl/virglrenderer.git"
+	fi
+	local lv
+	lv=$(pin LIBDRM_VERSION)
+	if list=$(get https://dri.freedesktop.org/libdrm/ | grep -oE 'libdrm-[0-9]+\.[0-9]+\.[0-9]+\.tar\.xz' | sort -u) && [ -n "$list" ]; then
+		newest=$(sed -E 's/^libdrm-(.*)\.tar\.xz$/\1/' <<<"$list" | sort -V | tail -n 1)
+		if [ "$newest" = "$lv" ]; then
+			report OK bundle "libdrm $lv is the newest release" "https://dri.freedesktop.org/libdrm/"
+		else
+			report NEW bundle "libdrm $newest is out, pinned $lv: bump LIBDRM_VERSION and LIBDRM_SHA256 in tools/release/Dockerfile once it is $AGE_DAYS days old" "https://dri.freedesktop.org/libdrm/"
+		fi
+	else
+		report FAIL bundle "libdrm: no listing of the releases" "https://dri.freedesktop.org/libdrm/"
+	fi
+	lv=$(pin LIBEPOXY_VERSION)
+	if tags=$(git ls-remote --tags --refs https://github.com/anholt/libepoxy.git); then
+		newest=$(awk '{ sub("refs/tags/", "", $2); print $2 }' <<<"$tags" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+		if [ "$newest" = "$lv" ]; then
+			report OK bundle "libepoxy $lv is the newest release" "https://github.com/anholt/libepoxy/releases"
+		else
+			report NEW bundle "libepoxy $newest is out, pinned $lv: bump LIBEPOXY_VERSION and LIBEPOXY_SHA256 in tools/release/Dockerfile once it is $AGE_DAYS days old" "https://github.com/anholt/libepoxy/releases"
+		fi
+	else
+		report FAIL bundle "libepoxy: git ls-remote of github.com/anholt/libepoxy failed" "git ls-remote --tags https://github.com/anholt/libepoxy.git"
 	fi
 
 	# The build images: pinned by tag and digest.
@@ -967,6 +1029,7 @@ fetch_tree() {
 		mkdir -p "$d/$(dirname "$p")"
 		case $proj in
 		qemu) get -o "$d/$p" "https://gitlab.com/qemu-project/qemu/-/raw/$ref/$p" 2>/dev/null || rm -f "$d/$p" ;;
+		virglrenderer) get -o "$d/$p" "https://gitlab.freedesktop.org/virgl/virglrenderer/-/raw/$ref/$p" 2>/dev/null || rm -f "$d/$p" ;;
 		vhost-device)
 			m=$W/git/vhost-device.git
 			git -C "$m" show "$ref:$p" >"$d/$p" 2>/dev/null || rm -f "$d/$p"
@@ -991,8 +1054,15 @@ patch_state() {
 
 check_patches() {
 	section "patches: tools/qemu-static/patches against upstream"
-	local qv kcommit qrefs=() vrefs=() stable rel m
+	local qv kcommit qrefs=() vrefs=() grefs=() stable rel m vc
 	qv=$(pin QEMU_VERSION)
+	# virglrenderer: the pinned commit, the newest release tag, main.
+	vc=$(pin VIRGLRENDERER_COMMIT)
+	grefs=("$vc")
+	rel=$(git ls-remote --tags --refs https://gitlab.freedesktop.org/virgl/virglrenderer.git |
+		awk '{ sub("refs/tags/", "", $2); print $2 }' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+	[ -n "$rel" ] && grefs+=("$rel")
+	grefs+=(main)
 	kcommit=$(pin VSOCK_COMMIT)
 	stable=$(git ls-remote --tags --refs https://gitlab.com/qemu-project/qemu.git 'v*' |
 		awk '{ sub("refs/tags/", "", $2); print $2 }' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
@@ -1015,7 +1085,8 @@ check_patches() {
 		case $name in
 		qemu-*) proj=qemu refs=("${qrefs[@]}") ;;
 		vhost-device-*) proj=vhost-device refs=("${vrefs[@]}") ;;
-		*) report CHECK patches "$name: which project? (qemu-* or vhost-device-*)" "$p"; continue ;;
+		virglrenderer-*) proj=virglrenderer refs=("${grefs[@]}") ;;
+		*) report CHECK patches "$name: which project? (qemu-*, vhost-device-* or virglrenderer-*)" "$p"; continue ;;
 		esac
 		[ ${#refs[@]} -gt 0 ] || continue
 		out=() worst=OK pinned_ok=1
@@ -1024,6 +1095,7 @@ check_patches() {
 			st=$(patch_state "$d" "$p")
 			local r=$ref
 			[ "$ref" = "$kcommit" ] && r=${kcommit:0:7}
+			[ "$ref" = "$vc" ] && r=${vc:0:7}
 			if [ "$ref" = "${refs[0]}" ]; then
 				# The pinned version: the patch must apply there.
 				[ "$st" = applies ] || pinned_ok=0

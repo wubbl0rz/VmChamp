@@ -24,12 +24,14 @@ Each release on https://github.com/wubbl0rz/VmChamp/releases has, next to
 the binary, `vmchamp-<version>-sources.tar.xz` with the source the
 copyleft licenses below ask for: the QEMU release tarball (GPL; it holds
 SeaBIOS and the option ROM sources), our patches and the build scripts;
-the Alpine sources (aport and distfiles) of the LGPL libraries linked
-statically (GLib, libintl, libseccomp, libusb, libcap-ng); and virtiofsd with its
+GLib's release tarball (LGPL; we build it ourselves); the Alpine
+sources (aport and distfiles) of the other LGPL libraries linked
+statically (libseccomp, libusb, libcap-ng); and virtiofsd with its
 vendored crates, since it links libseccomp and libcap-ng statically and
 the LGPL asks for what lets one relink it. It leaves out the parts under
 permissive licenses (vhost-device-vsock and its crates, the Rust
-standard library, musl, PCRE2, zlib, pixman), whose licenses ask for no
+standard library, musl, PCRE2, zlib, pixman, libffi, virglrenderer,
+libdrm, libepoxy), whose licenses ask for no
 source with a binary, and GCC: libgcc is covered by the GCC Runtime
 Library Exception. All of these are public at the versions in
 `VERSIONS`. `tools/sources.sh` builds the tarball; its `README` lists
@@ -61,26 +63,39 @@ checked against `tools/viewer-static/viewer-amd64.sha256`.
 | The Rust standard library, and the musl and libunwind Rust ships for its musl target, in virtiofsd and vhost-device-vsock | Rust 1.100.1 | MIT OR Apache-2.0; musl MIT; libunwind Apache-2.0 WITH LLVM-exception | https://www.rust-lang.org |
 
 Our patches (`tools/qemu-static/patches/`) are under the license of the
-files they change, not vmchamp's GPLv3: the QEMU patch under
-GPL-2.0-or-later, the vhost-device-vsock patches under Apache-2.0 OR
-BSD-3-Clause.
+files they change, not vmchamp's GPLv3: the QEMU patches under
+GPL-2.0-or-later (the parts in `ui/dbus*.c` under those files' MIT
+license), the virglrenderer patch under MIT, the vhost-device-vsock
+patches under Apache-2.0 OR BSD-3-Clause.
 
 ## Libraries linked statically into QEMU, virtiofsd and vhost-device-vsock
 
-From Alpine Linux (https://alpinelinux.org); the sources are the aports
-at the commit that built that version
+GLib, and on amd64 virglrenderer, libdrm and libepoxy (for the GPU), are
+built from their release sources, pinned by sha256 (virglrenderer by
+the tag's commit) in `tools/release/Dockerfile`: GLib without libmount
+and NLS, libdrm with only its amdgpu part, libepoxy without EGL and GLX,
+virglrenderer with only the amdgpu DRM native context (no Venus, no
+video, no EGL/GLX/GBM).
+
+| Library | Version | Linked into | License |
+|---|---|---|---|
+| GLib (with GIO and GObject) | GLib 2.90.2 | qemu | LGPL-2.1-or-later |
+| virglrenderer (amd64), patched | virglrenderer 1.3.0 (commit ca50e008863837e094747a69974dde3ae148aeaa) | qemu | MIT |
+| libdrm, libdrm_amdgpu (amd64) | libdrm 2.4.134 | qemu | MIT |
+| libepoxy (amd64; virglrenderer needs it, nothing calls into GL) | libepoxy 1.5.10 | qemu | MIT |
+
+The rest are from Alpine Linux (https://alpinelinux.org); the sources
+are the aports at the commit that built that version
 (https://gitlab.alpinelinux.org/alpine/aports) plus the upstream
-distfiles. The build also installs libffi and util-linux, but QEMU links
-neither (it uses no gobject and, built as it is, no gio).
+distfiles.
 
 | Library | Alpine package | Linked into | License |
 |---|---|---|---|
 | musl | musl 1.2.6-r7 (3.25) | qemu | MIT |
-| GLib | glib 2.90.2-r0 (3.25) | qemu | LGPL-2.1-or-later |
 | PCRE2 | pcre2 10.49-r0 (3.25) | qemu | BSD-3-Clause |
 | zlib | zlib 1.4-r0 (3.25) | qemu | Zlib |
+| libffi (for GObject) | libffi 3.8.3-r0 (3.25) | qemu | MIT |
 | pixman | pixman 0.46.4-r0 (3.25) | qemu | MIT |
-| libintl (gettext) | gettext 1.0-r0 (3.25) | qemu | LGPL-2.1-or-later |
 | libseccomp | libseccomp 2.6.2-r0 (3.25 and 3.24) | qemu, virtiofsd | LGPL-2.1-only |
 | libusb | libusb 1.0.30-r0 (3.25) | qemu | LGPL-2.1-or-later |
 | libgcc (GCC) | gcc 15.2.0-r9 (3.25) | qemu | GPL-3.0-or-later WITH GCC-exception-3.1 |
@@ -97,6 +112,13 @@ QEMU and virtiofsd).
 | Program | Version | License | Upstream |
 |---|---|---|---|
 | TigerVNC (`vncviewer` only; no TLS, RSA-AES, H.264 or translations) | TigerVNC 1.16.2 | GPL-2.0-or-later | https://tigervnc.org, https://github.com/TigerVNC/tigervnc |
+
+`vmchamp-gpuview` (vmchamp's own viewer of GPU machines, `tools/gpuview`,
+GPL-3.0-or-later like vmchamp) is linked dynamically against the host's
+GTK 4, GLib and cairo; none of them is shipped. It carries a key code
+table generated with keycodemapdb (from QEMU 11.1.4's
+`subprojects/keycodemapdb`, https://gitlab.com/keycodemap/keycodemapdb):
+GPL-2.0-or-later or BSD-3-Clause, used under BSD-3-Clause.
 
 Libraries linked statically into `vncviewer`. FLTK and x.org's
 libraries are built from their release tarballs (pinned by sha256 in

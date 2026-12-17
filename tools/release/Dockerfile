@@ -44,6 +44,29 @@ ARG VIRTIOFSD_COMMIT=697f63cebc85d7fa06995599116e0e15b4591d7c
 # reboot inside), plus patches/vhost-device-vsock-*.patch.
 ARG VSOCK_VERSION=main@ff9c679
 ARG VSOCK_COMMIT=ff9c67975d2b87d4e4ba7132a1ae36c4bb09b769
+# GLib for QEMU (with GIO: -display dbus), built here: Alpine's static
+# libgio needs libmount and libblkid (util-linux), whose crc32c clashes
+# with QEMU's at the static link; ours has no libmount (and no NLS, so
+# no libintl). 2.90.2 (2026-11-25), sha256 as in download.gnome.org's
+# glib-2.90.2.sha256sum, recomputed from the download (2026-12-17).
+ARG GLIB_VERSION=2.90.2
+ARG GLIB_SHA256=edf473b4f5ee70a31d2410622ee605dc4a2c8c46dbc0ec53c9abbaf3960232fd
+# The vm GPU, amd64 only (QARCH x86_64; arm64 builds without them):
+# virglrenderer for virtio-gpu-gl's DRM native context on AMD GPUs
+# (amdgpu only: no Venus, no video), with the libdrm (amdgpu only) and
+# libepoxy it links. virglrenderer 1.3 always builds vrend (its OpenGL
+# path, which needs libepoxy) but QEMU never starts it
+# (patches/qemu-virtio-gpu-gl-without-opengl.patch). virglrenderer
+# 1.3.0 (2026-02-10) by the tag's commit (freedesktop's GitLab has no
+# release tarball, only generated archives); libdrm 2.4.134 (2026-05-29)
+# and libepoxy 1.5.10 (2022-03-18), their tarballs' sha256 (2026-12-17;
+# libepoxy's as in download.gnome.org's .sha256sum).
+ARG VIRGLRENDERER_VERSION=1.3.0
+ARG VIRGLRENDERER_COMMIT=ca50e008863837e094747a69974dde3ae148aeaa
+ARG LIBDRM_VERSION=2.4.134
+ARG LIBDRM_SHA256=ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95
+ARG LIBEPOXY_VERSION=1.5.10
+ARG LIBEPOXY_SHA256=072cda4b59dd098bba8c2363a6247299db1fa89411dc221c8b81b8ee8192e623
 # amd64; tools/qemu-static/build.sh passes arm64's (QARCH=aarch64,
 # QEMU_FDT=--enable-fdt=internal: dtc at the commit in QEMU's dtc.wrap).
 ARG QARCH=x86_64
@@ -75,6 +98,10 @@ ARG LIBXRANDR_VERSION=1.5.5
 ARG LIBXRANDR_SHA256=72b922c2e765434e9e9f0960148070bd4504b288263e2868a4ccce1b7cf2767a
 ARG LIBXDAMAGE_VERSION=1.1.7
 ARG LIBXDAMAGE_SHA256=127067f521d3ee467b97bcb145aeba1078e2454d448e8748eb984d5b397bde24
+# The GPU viewer (tools/gpuview) is dynamic (the host's GTK 4 and Mesa)
+# and builds on Ubuntu 24.04: glibc 2.39 and GTK 4.14, old enough for
+# today's desktops (its VERSIONS lines say what it needs).
+ARG UBUNTU=ubuntu:noble-20261120.1@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 
 # Go of go.mod's toolchain line (release.sh's preflight compares), the
 # official tarball; its sha256 from https://go.dev/dl/?mode=json&include=all,
@@ -113,17 +140,74 @@ RUN --network=none gpg --dearmor < /key/qemu-release-key.asc > /tmp/qemu.gpg && 
     gpgv --keyring /tmp/qemu.gpg --status-fd 1 /dl/qemu-${QEMU_VERSION}.tar.xz.sig /dl/qemu-${QEMU_VERSION}.tar.xz 2>/dev/null > /tmp/status; \
     grep -q "^\[GNUPG:\] VALIDSIG ${QEMU_SIGNER} " /tmp/status || { echo "qemu-${QEMU_VERSION}.tar.xz: no good signature by ${QEMU_SIGNER}" >&2; exit 1; }; \
     rm /tmp/qemu.gpg /tmp/status
+# GLib (LGPL: the sources tarball ships it from here), libdrm, libepoxy.
+ARG GLIB_VERSION
+ARG GLIB_SHA256
+ADD --checksum=sha256:${GLIB_SHA256} https://download.gnome.org/sources/glib/${GLIB_VERSION%.*}/glib-${GLIB_VERSION}.tar.xz /dl/
+ARG LIBDRM_VERSION
+ARG LIBDRM_SHA256
+ADD --checksum=sha256:${LIBDRM_SHA256} https://dri.freedesktop.org/libdrm/libdrm-${LIBDRM_VERSION}.tar.xz /dl/
+ARG LIBEPOXY_VERSION
+ARG LIBEPOXY_SHA256
+ADD --checksum=sha256:${LIBEPOXY_SHA256} https://download.gnome.org/sources/libepoxy/${LIBEPOXY_VERSION%.*}/libepoxy-${LIBEPOXY_VERSION}.tar.xz /dl/
 
 FROM ${ALPINE} AS qemu
 RUN apk upgrade --no-cache && apk add --no-cache build-base python3 py3-setuptools py3-wheel py3-pip ninja meson pkgconf bash perl flex bison linux-headers xz \
-    glib-dev glib-static pcre2-static libffi-dev zlib-dev zlib-static pixman-dev pixman-static \
-    libseccomp-dev libseccomp-static gettext-static util-linux-static util-linux-dev git \
-    libusb-dev
+    pcre2-dev pcre2-static libffi-dev zlib-dev zlib-static pixman-dev pixman-static \
+    libseccomp-dev libseccomp-static git \
+    libusb-dev musl-libintl py3-yaml
+# musl-libintl: only libintl.h (GLib's meson wants it even with -Dnls=disabled;
+# musl has the functions itself). py3-yaml: virglrenderer's meson needs it.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG QEMU_VERSION
 ARG QEMU_SHA256
 ARG QARCH
 ARG QEMU_FDT
+ARG GLIB_VERSION
+ARG GLIB_SHA256
+ARG VIRGLRENDERER_COMMIT
+ARG LIBDRM_VERSION
+ARG LIBDRM_SHA256
+ARG LIBEPOXY_VERSION
+ARG LIBEPOXY_SHA256
+# The libraries built here go to /opt/dep (static only); QEMU's configure
+# finds them first, and GLib's gdbus-codegen.
+ENV PKG_CONFIG_PATH=/opt/dep/lib/pkgconfig PATH=/opt/dep/bin:$PATH
+COPY --from=qemu-src /dl/glib-${GLIB_VERSION}.tar.xz /dl/libdrm-${LIBDRM_VERSION}.tar.xz /dl/libepoxy-${LIBEPOXY_VERSION}.tar.xz /src/
+# GLib: static, no libmount (see the pin), no NLS, SELinux, libelf, docs
+# or tests.
+RUN --network=none cd /src && echo "${GLIB_SHA256}  glib-${GLIB_VERSION}.tar.xz" | sha256sum -c && tar xf glib-${GLIB_VERSION}.tar.xz && \
+    cd glib-${GLIB_VERSION} && meson setup b --prefix=/opt/dep --libdir=lib --buildtype=release --default-library=static --wrap-mode=nodownload \
+      -Dlibmount=disabled -Dselinux=disabled -Dnls=disabled -Dlibelf=disabled -Dsysprof=disabled -Ddtrace=disabled -Dsystemtap=disabled \
+      -Dintrospection=disabled -Dman-pages=disabled -Ddocumentation=false -Dtests=false -Dinstalled_tests=false >/dev/null && \
+    ninja -C b install >/dev/null && cd .. && rm -rf glib-${GLIB_VERSION}
+# The GPU (x86_64 only): libdrm with amdgpu only, libepoxy without EGL,
+# GLX or X11 (vrend's GL calls, never made), virglrenderer at its
+# commit with the amdgpu DRM native context only (no EGL, GLX, Venus or
+# video). arm64 skips them.
+RUN --network=none if [ "${QARCH}" = x86_64 ]; then cd /src && echo "${LIBDRM_SHA256}  libdrm-${LIBDRM_VERSION}.tar.xz" | sha256sum -c && \
+      tar xf libdrm-${LIBDRM_VERSION}.tar.xz && cd libdrm-${LIBDRM_VERSION} && \
+      meson setup b --prefix=/opt/dep --libdir=lib --buildtype=release --default-library=static -Damdgpu=enabled -Dintel=disabled -Dradeon=disabled \
+        -Dnouveau=disabled -Dvmwgfx=disabled -Domap=disabled -Dexynos=disabled -Dfreedreno=disabled -Dtegra=disabled -Dvc4=disabled -Detnaviv=disabled \
+        -Dcairo-tests=disabled -Dman-pages=disabled -Dvalgrind=disabled -Dudev=false -Dtests=false -Dinstall-test-programs=false >/dev/null && \
+      ninja -C b install >/dev/null && cd .. && rm -rf libdrm-${LIBDRM_VERSION} && \
+      echo "${LIBEPOXY_SHA256}  libepoxy-${LIBEPOXY_VERSION}.tar.xz" | sha256sum -c && tar xf libepoxy-${LIBEPOXY_VERSION}.tar.xz && \
+      cd libepoxy-${LIBEPOXY_VERSION} && meson setup b --prefix=/opt/dep --libdir=lib --buildtype=release --default-library=static \
+        -Degl=no -Dglx=no -Dx11=false -Dtests=false -Ddocs=false >/dev/null && \
+      ninja -C b install >/dev/null && cd .. && rm -rf libepoxy-${LIBEPOXY_VERSION}; fi
+RUN if [ "${QARCH}" = x86_64 ]; then git init -q /src/virglrenderer && \
+      git -C /src/virglrenderer fetch -q --depth 1 https://gitlab.freedesktop.org/virgl/virglrenderer.git "${VIRGLRENDERER_COMMIT}" && \
+      git -C /src/virglrenderer checkout -q FETCH_HEAD && test "$(git -C /src/virglrenderer rev-parse HEAD)" = "${VIRGLRENDERER_COMMIT}"; fi
+# vmchamp's virglrenderer patches (patches/virglrenderer-*.patch, each
+# says why); the GPU memory budget's own test (no GPU needed) runs here.
+COPY tools/qemu-static/patches/virglrenderer-*.patch /vpatches/
+RUN --network=none if [ "${QARCH}" = x86_64 ]; then cd /src/virglrenderer && \
+      for p in /vpatches/*.patch; do patch -p1 < "$p"; done && \
+      cc -std=c11 -Wall -Wextra -Werror -o /tmp/drm_mem_budget_test src/drm/drm_mem_budget_test.c && \
+      /tmp/drm_mem_budget_test && rm /tmp/drm_mem_budget_test && \
+      meson setup b --prefix=/opt/dep --libdir=lib --buildtype=release --default-library=static -Dplatforms= \
+        -Ddrm-renderers=amdgpu-experimental -Dvenus=false -Dvideo=false -Dtests=false -Dtracing=none >/dev/null && \
+      ninja -C b install >/dev/null && cd .. && rm -rf virglrenderer; fi
 COPY --from=qemu-src /dl/qemu-${QEMU_VERSION}.tar.xz /src/
 RUN --network=none cd /src && echo "${QEMU_SHA256}  qemu-${QEMU_VERSION}.tar.xz" | sha256sum -c && tar xf qemu-${QEMU_VERSION}.tar.xz
 WORKDIR /src/qemu-${QEMU_VERSION}
@@ -145,11 +229,18 @@ RUN if [ "${QARCH}" = aarch64 ]; then \
 # So configure runs without network. --enable-libusb: usb-host, the
 # device a machine's picked USB devices go through (vmchamp opens each
 # and hands QEMU the fd; docs/dev/qemu-static.md); Alpine's libusb-dev
-# has the static lib, built without udev.
-RUN --network=none ./configure --prefix=/opt/qemu --static --target-list=${QARCH}-softmmu \
+# has the static lib, built without udev. --enable-gio and
+# --enable-dbus-display: -display dbus, the GPU viewer's (p2p over a
+# socket vmchamp hands over; dmabuf=on, our patch, passes scanouts
+# without EGL). x86_64 adds --enable-virglrenderer: virtio-gpu-gl-pci
+# with the DRM native context and no OpenGL in QEMU (our patch; no
+# --enable-opengl, so no EGL or GBM).
+RUN --network=none gpu=; if [ "${QARCH}" = x86_64 ]; then gpu=--enable-virglrenderer; fi; \
+    ./configure --prefix=/opt/qemu --static --target-list=${QARCH}-softmmu \
       --without-default-features --without-default-devices --with-devices-${QARCH}=vmchamp \
       --enable-kvm --disable-tcg --enable-seccomp --enable-vhost-user --disable-vhost-kernel \
-      --enable-libusb --enable-pixman ${QEMU_FDT} --disable-download --disable-docs --disable-user --disable-tools --disable-werror
+      --enable-libusb --enable-pixman --enable-gio --enable-dbus-display $gpu \
+      ${QEMU_FDT} --disable-download --disable-docs --disable-user --disable-tools --disable-werror
 # The build tree goes in the same step: the layer stays small.
 RUN --network=none make -j"$(nproc)" && make install && strip /opt/qemu/bin/qemu-system-${QARCH} && rm -rf build
 RUN --network=none mkdir -p /opt/share && if [ "${QARCH}" = x86_64 ]; then \
@@ -198,6 +289,14 @@ ARG VIRTIOFSD_TAG
 ARG VIRTIOFSD_COMMIT
 ARG VSOCK_VERSION
 ARG VSOCK_COMMIT
+ARG GLIB_VERSION
+ARG GLIB_SHA256
+ARG VIRGLRENDERER_VERSION
+ARG VIRGLRENDERER_COMMIT
+ARG LIBDRM_VERSION
+ARG LIBDRM_SHA256
+ARG LIBEPOXY_VERSION
+ARG LIBEPOXY_SHA256
 COPY --from=qemu /opt/qemu/bin/qemu-system-${QARCH} /out/${GOARCH}/
 COPY --from=qemu /opt/share/ /out/${GOARCH}/share/
 COPY --from=qemu /opt/apk-qemu.txt /
@@ -212,6 +311,9 @@ RUN --network=none set -e; d=/out/${GOARCH}; cp /virtiofsd /vhost-device-vsock $
     { echo "qemu ${QEMU_VERSION} sha256:${QEMU_SHA256}"; \
       echo "virtiofsd ${VIRTIOFSD_TAG} commit:${VIRTIOFSD_COMMIT}"; \
       echo "vhost-device-vsock ${VSOCK_VERSION} commit:${VSOCK_COMMIT}"; \
+      echo "glib ${GLIB_VERSION} sha256:${GLIB_SHA256}"; \
+      if [ "${QARCH}" = x86_64 ]; then echo "virglrenderer ${VIRGLRENDERER_VERSION} commit:${VIRGLRENDERER_COMMIT}"; \
+        echo "libdrm ${LIBDRM_VERSION} sha256:${LIBDRM_SHA256}"; echo "libepoxy ${LIBEPOXY_VERSION} sha256:${LIBEPOXY_SHA256}"; fi; \
       for p in /patches/*.patch; do echo "patch $(basename "$p") sha256:$(sha256sum < "$p" | cut -d' ' -f1)"; done; \
       echo "image ${ALPINE} (qemu, pack)"; echo "image ${RUST} (virtiofsd, vhost-device-vsock)"; \
       echo; echo "# apk, qemu stage"; cat /apk-qemu.txt; \
@@ -258,9 +360,10 @@ FROM bundle-${BUNDLE_FROM} AS bundle
 # ---------------------------------------------------------------------
 # The viewer bundle: TigerVNC's vncviewer, fully static (musl, FLTK 1.3,
 # X11 + Xft; no TLS, RSA-AES, H.264 or translations: it only ever talks
-# to the user's own 0600 Unix socket of an ssh forward). docs/dev/
-# viewer-static.md; tools/viewer-static/build.sh builds the target
-# viewer-static. Its pins are at the top.
+# to the user's own 0600 Unix socket of an ssh forward). Beside it
+# vmchamp-gpuview (stage gpuview), the viewer of GPU machines, dynamic.
+# docs/dev/viewer-static.md; tools/viewer-static/build.sh builds the
+# target viewer-static. Its pins are at the top.
 
 
 # The tarballs, checked by ADD; the sources tarball takes them from here.
@@ -347,9 +450,32 @@ RUN --network=none tar xf /dl/tigervnc-${TIGERVNC_VERSION}.tar.gz && cd tigervnc
     if readelf -lW /vncviewer | grep -q INTERP || readelf -dW /vncviewer | grep -q NEEDED; then echo "vncviewer is not static" >&2; exit 1; fi && \
     apk info -v 2>/dev/null | sort > /apk-viewer.txt
 
+# vmchamp-gpuview (tools/gpuview): C and GTK 4, dynamic, as dmabuf import
+# needs the host's GTK and Mesa. apt-get upgrade first, as apk upgrade in
+# the Alpine stages: VERSIONS lists every package (a change is a new
+# bundle). It records the glibc the binary needs (its symbol versions)
+# and the libraries it links.
+FROM ${UBUNTU} AS gpuview
+RUN export DEBIAN_FRONTEND=noninteractive && apt-get update && apt-get upgrade -y --no-install-recommends && \
+    apt-get install -y --no-install-recommends gcc libc6-dev pkg-config libgtk-4-dev binutils && \
+    rm -rf /var/lib/apt/lists/*
+COPY tools/gpuview/ /src/
+WORKDIR /src
+# -ffile-prefix-map, no build id, stripped: the same bytes for the same packages.
+RUN --network=none set -e; \
+    gcc -O2 -g0 -Wall -ffile-prefix-map=/src/= -o /vmchamp-gpuview gpuview.c $(pkg-config --cflags --libs gtk4) \
+      -Wl,--as-needed -Wl,--build-id=none -s; \
+    glibc=$(objdump -T /vmchamp-gpuview | sed -n 's/.*GLIBC_\([0-9.]*\).*/\1/p' | sort -uV | tail -1); \
+    { for f in *; do echo "gpuview-src $f sha256:$(sha256sum "$f" | cut -d' ' -f1)"; done; \
+      echo "gpuview needs glibc >= $glibc, gtk >= 4.14 (built with $(pkg-config --modversion gtk4))"; \
+      echo "gpuview links $(readelf -dW /vmchamp-gpuview | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | tr '\n' ' ' | sed 's/ $//')"; \
+    } > /gpuview.txt; \
+    dpkg-query -W -f '${Package}-${Version}\n' | sort > /dpkg-gpuview.txt
+
 FROM ${ALPINE} AS viewer-pack
 RUN apk add --no-cache tar xz
 ARG ALPINE
+ARG UBUNTU
 ARG GOARCH
 ARG TIGERVNC_VERSION
 ARG TIGERVNC_SHA256
@@ -374,8 +500,9 @@ ARG LIBXRANDR_SHA256
 ARG LIBXDAMAGE_VERSION
 ARG LIBXDAMAGE_SHA256
 COPY --from=viewer /vncviewer /apk-viewer.txt /
+COPY --from=gpuview /vmchamp-gpuview /gpuview.txt /dpkg-gpuview.txt /
 # engine reads the "tigervnc <version>" line of VERSIONS.
-RUN --network=none set -e; d=/out/${GOARCH}; mkdir -p $d; cp /vncviewer $d/; chmod 0755 $d/vncviewer; \
+RUN --network=none set -e; d=/out/${GOARCH}; mkdir -p $d; cp /vncviewer /vmchamp-gpuview $d/; chmod 0755 $d/vncviewer $d/vmchamp-gpuview; \
     { echo "tigervnc ${TIGERVNC_VERSION} sha256:${TIGERVNC_SHA256}"; \
       echo "fltk ${FLTK_VERSION} sha256:${FLTK_SHA256}"; \
       echo "libXau ${LIBXAU_VERSION} sha256:${LIBXAU_SHA256}"; \
@@ -388,10 +515,12 @@ RUN --network=none set -e; d=/out/${GOARCH}; mkdir -p $d; cp /vncviewer $d/; chm
       echo "libXrandr ${LIBXRANDR_VERSION} sha256:${LIBXRANDR_SHA256}"; \
       echo "libXdamage ${LIBXDAMAGE_VERSION} sha256:${LIBXDAMAGE_SHA256}"; \
       echo "image ${ALPINE} (viewer, pack)"; \
-      echo; echo "# apk, viewer stage"; cat /apk-viewer.txt; } > $d/VERSIONS; \
-    cd $d && sha256sum VERSIONS vncviewer > SHA256SUMS; \
+      cat /gpuview.txt; echo "image ${UBUNTU} (gpuview)"; \
+      echo; echo "# apk, viewer stage"; cat /apk-viewer.txt; \
+      echo; echo "# dpkg, gpuview stage"; cat /dpkg-gpuview.txt; } > $d/VERSIONS; \
+    cd $d && sha256sum VERSIONS vncviewer vmchamp-gpuview > SHA256SUMS; \
     find . -exec touch -h -d @0 {} +; \
-    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - SHA256SUMS VERSIONS vncviewer | \
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - SHA256SUMS VERSIONS vmchamp-gpuview vncviewer | \
       xz -9 -T1 -c > /out/viewer-${GOARCH}.tar.xz
 
 # tools/viewer-static/build.sh's target.
