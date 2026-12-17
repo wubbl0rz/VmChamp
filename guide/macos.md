@@ -177,7 +177,6 @@ Possible, but missing so far:
 |---|---|
 | a machine's disk file shrinks while it runs | it shrinks at `stop` and before a start |
 | a full Mac disk pauses the machine until there is space, as QEMU does | the guest gets I/O errors: keep space free (`vmchamp self status` warns) |
-| `vmchamp mounts open` (sshfs) | refused; it would need macFUSE |
 | a viewer for `start --desktop` built in | `brew install tiger-vnc`, or `--no-viewer` |
 | `vmchamp fork` to another host | not tested yet |
 | bash completion with macOS's bash 3.2 | zsh, or a newer bash ([install](install.md#macos)) |

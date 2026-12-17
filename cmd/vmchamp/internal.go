@@ -31,6 +31,7 @@ func internalCommands() map[string]func(context.Context, []string) error {
 		"login-start":      loginStart,      // auth's start of the login machine
 		"login-make":       loginMake,       // its first start
 		"login-stop":       loginStop,       // its stop
+		"nfs-serve":        runNFSServe,     // mounts open on a Mac
 	}
 }
 

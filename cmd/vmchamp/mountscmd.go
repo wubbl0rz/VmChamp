@@ -34,7 +34,7 @@ var mountsCommands = []string{"add", "rm", "open", "close"}
 var mountsSubDescs = map[string]string{
 	"add":   "mount host dirs in the machine, read-only unless --rw",
 	"rm":    "take dirs off the mounts",
-	"open":  "mount a dir of the machine on the host (sshfs)",
+	"open":  "mount a dir of the machine on the host (sshfs, NFS on a Mac)",
 	"close": "unmount a dir that open mounted",
 }
 

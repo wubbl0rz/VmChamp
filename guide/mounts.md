@@ -2,7 +2,7 @@
 
 Give machines more host directories: a dotfiles repo, a directory of skills or
 notes. Read-only unless you say otherwise. The other way, `vmchamp mounts open`
-shows a directory of a running machine on the host (sshfs).
+shows a directory of a running machine on the host (sshfs; on a Mac NFS).
 
 ## Usage
 
@@ -16,7 +16,7 @@ machine dirs open on the host.
 Commands:
   add    mount host dirs in the machine, read-only unless --rw
   rm     take dirs off the mounts
-  open   mount a dir of the machine on the host (sshfs)
+  open   mount a dir of the machine on the host (sshfs, NFS on a Mac)
   close  unmount a dir that open mounted
 
 Options:
@@ -169,7 +169,7 @@ Examples:
 Usage: vmchamp mounts open [-m NAME|DIR] MACHINE_PATH HOST_DIR
 
 Mount MACHINE_PATH of the running machine at HOST_DIR on the host
-(sshfs). HOST_DIR must be empty and outside the project.
+(sshfs; NFS on a Mac). HOST_DIR must be empty and outside the project.
 
 Options:
   -m, --machine NAME|DIR  the machine, not the one of this directory
@@ -240,13 +240,39 @@ core.hooksPath=/dev/null` there, or no git (`open` says so too). Without
 `contain_symlinks` a relative symlink can still lead out of the mount
 (`../../..`); copy with `cp -P` or `rsync -l`, not by following links.
 
+### On a Mac
+
+A Mac has no sshfs without macFUSE (a kernel extension or a System
+Settings switch). So vmchamp uses the NFS client macOS has built in: it
+serves the machine dir itself on `127.0.0.1` (the files come over the same
+ssh entry as above, with SFTP) and mounts it with `mount_nfs`, as you, no
+sudo. The server is a small vmchamp process per mount; it ends when the
+mount is closed, and unmounts it when the machine goes.
+
+- macOS asks each app once before it reads a network volume: allow the
+  terminal or editor when the dialog comes. Over ssh there is no dialog:
+  turn on System Settings → General → Sharing → Remote Login → Allow full
+  disk access for remote users.
+- Other users of the Mac cannot use the server: it answers one mount
+  request, its own, and only calls of your user id. File handles are
+  random. Symlinks that leave the machine dir read as an error, as with
+  `contain_symlinks`; `nosuid`, `nodev` and `noexec` hold too.
+- A busy mount is not closed (macOS has no lazy unmount): close what uses
+  it, or `umount -f HOST_DIR`. When the machine goes, reads fail after some
+  seconds instead of hanging.
+- Not there: extended attributes (`xattr` is refused), locks across the
+  machine and the Mac (`flock` works on the Mac only), Finder file events
+  for changes made in the machine. Times are whole seconds. Many small
+  files are slower than with `/work` (every file is a round trip over ssh);
+  big files read at a few hundred MB/s.
+
 ## vmchamp mounts close
 
 ```text
 Usage: vmchamp mounts close HOST_DIR
 
-Unmount a dir that mounts open mounted, lazily if it is busy.
-Remove the dir if mounts open made it.
+Unmount a dir that mounts open mounted, lazily if it is busy (not
+on a Mac). Remove the dir if mounts open made it.
 
 Options:
   -h, --help  show this help
