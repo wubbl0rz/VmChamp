@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the vm backend's bundle for macOS: vmchamp-krun (cmd/vmchamp-krun)
 # with libkrun linked in, signed ad hoc with the entitlement
-# com.apple.security.hypervisor, into out/<goarch>/ and
+# com.apple.security.hypervisor, and the USB helper vmchamp-usbd
+# (cmd/vmchamp-usbd) with libusb linked in, into out/<goarch>/ and
 # out/vmassets-darwin-<goarch>.tar.xz. ../../build.sh embeds it
 # (tools/vmassets.sh). It runs on a Mac with Apple Silicon only: docker has
 # neither Apple's SDK nor codesign.
@@ -24,6 +25,8 @@ cd "$(dirname "$0")"
 LIBKRUN_VERSION=1.19.8
 LIBKRUN_COMMIT=c4d283c233bc0ae1993c289ec2a1b4da2242f1f8
 RUST_VERSION=1.100.1
+LIBUSB_VERSION=1.0.30
+LIBUSB_SHA256=fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf
 MACOS_MIN=14.0
 
 die() {
@@ -76,6 +79,21 @@ export LIBCLANG_PATH
 mkdir "$tmp/lib"
 cp "$tmp/target/release/libkrun.a" "$tmp/lib/"
 
+# libusb for vmchamp-usbd, from its release tarball (the sum is checked).
+# Linked in, not a dylib, for the same reason as libkrun; LGPL-2.1 allows it
+# in vmchamp (GPL-3.0), whose source with this script rebuilds it.
+usbtar=$dl/libusb-$LIBUSB_VERSION.tar.bz2
+if [ "$(sum <"$usbtar" 2>/dev/null)" != "$LIBUSB_SHA256" ]; then
+	curl -fsSL -o "$usbtar.part" "https://github.com/libusb/libusb/releases/download/v$LIBUSB_VERSION/libusb-$LIBUSB_VERSION.tar.bz2"
+	[ "$(sum <"$usbtar.part")" = "$LIBUSB_SHA256" ] || die "libusb: the tarball is not $LIBUSB_SHA256"
+	mv "$usbtar.part" "$usbtar"
+fi
+tar -xjf "$usbtar" -C "$tmp"
+(cd "$tmp/libusb-$LIBUSB_VERSION" &&
+	CC=$clang CFLAGS="-O2 -mmacosx-version-min=$MACOS_MIN -ffile-prefix-map=$tmp=/build" \
+		./configure -q --prefix="$tmp/libusb" --disable-shared --enable-static >/dev/null &&
+	make -s -j4 >/dev/null && make -s install >/dev/null)
+
 d=$tmp/$goarch
 mkdir "$d"
 (cd "$root" && CGO_ENABLED=1 GOFLAGS= \
@@ -83,6 +101,15 @@ mkdir "$d"
 	CGO_LDFLAGS="-L$tmp/lib -mmacosx-version-min=$MACOS_MIN" \
 	go build -trimpath -buildvcs=false -tags krun \
 	-ldflags "-s -w -buildid= -X main.version=$LIBKRUN_VERSION" -o "$d/vmchamp-krun" ./cmd/vmchamp-krun)
+
+(cd "$root" && CGO_ENABLED=1 GOFLAGS= \
+	CGO_CFLAGS="-O2 -I$tmp/libusb/include/libusb-1.0 -mmacosx-version-min=$MACOS_MIN -ffile-prefix-map=$root=/vmchamp" \
+	CGO_LDFLAGS="-L$tmp/libusb/lib -mmacosx-version-min=$MACOS_MIN" \
+	go build -trimpath -buildvcs=false -tags usbd \
+	-ldflags "-s -w -buildid= -X main.version=libusb-$LIBUSB_VERSION" -o "$d/vmchamp-usbd" ./cmd/vmchamp-usbd)
+# Root runs it: the hardened runtime, no entitlement.
+codesign --force --sign - --identifier vmchamp-usbd --options runtime --timestamp=none "$d/vmchamp-usbd"
+codesign --verify --strict "$d/vmchamp-usbd"
 
 # Hypervisor.framework asks for the entitlement; an ad hoc signature will
 # do. The hardened runtime keeps foreign libraries out of a process that
@@ -97,6 +124,8 @@ codesign --verify --strict "$d/vmchamp-krun"
 {
 	echo "libkrun $LIBKRUN_VERSION commit:$LIBKRUN_COMMIT"
 	echo "vmchamp-krun source sha256:$(./source-sum.sh)"
+	echo "libusb $LIBUSB_VERSION sha256:$LIBUSB_SHA256"
+	echo "vmchamp-usbd source sha256:$(./source-sum.sh usbd)"
 	echo "$rust"
 	(cd "$root" && go version)
 	"$clang" --version | head -1
@@ -111,7 +140,13 @@ codesign --verify --strict "$d/vmchamp-krun"
 # Apache-2.0 and MIT ask to ship with the binary: each crate's own (from
 # cargo's registry; libkrun's crates have libkrun's), Rust's and Go's.
 {
-	echo "Licences of what vmchamp-krun links in (THIRD-PARTY.md, \"The bundle for macOS\")."
+	echo "Licences of what vmchamp-krun and vmchamp-usbd link in (THIRD-PARTY.md, \"The bundle for macOS\")."
+	printf '\n==== libusb %s (in vmchamp-usbd): COPYING, LGPL-2.1-or-later\n\n' "$LIBUSB_VERSION"
+	echo "Source: https://github.com/libusb/libusb/releases/download/v$LIBUSB_VERSION/libusb-$LIBUSB_VERSION.tar.bz2"
+	echo "(sha256 $LIBUSB_SHA256). vmchamp's source and tools/vmassets-darwin/build.sh"
+	echo "rebuild vmchamp-usbd with it, or with a changed libusb."
+	echo
+	cat "$tmp/libusb-$LIBUSB_VERSION/COPYING"
 	(cd "$src" && cargo tree --locked --offline -p libkrun --no-default-features --features blk,net \
 		--target aarch64-apple-darwin -e normal --prefix none --no-dedupe -f '{p}') |
 		sed 's| (/[^)]*)||' | LC_ALL=C sort -u | while read -r crate ver _; do
@@ -136,10 +171,10 @@ codesign --verify --strict "$d/vmchamp-krun"
 	goroot=$(go env GOROOT)
 	cat "$goroot/LICENSE" 2>/dev/null || cat "$goroot/../LICENSE"
 } >"$d/THIRD-PARTY.txt"
-(cd "$d" && shasum -a 256 THIRD-PARTY.txt VERSIONS vmchamp-krun >SHA256SUMS)
+(cd "$d" && shasum -a 256 THIRD-PARTY.txt VERSIONS vmchamp-krun vmchamp-usbd >SHA256SUMS)
 TZ=UTC find "$d" -exec touch -h -t 197001010000 {} +
 (cd "$d" && tar --format ustar --uid 0 --gid 0 --uname '' --gname '' --no-xattrs --no-mac-metadata \
-	--options xz:compression-level=9,xz:threads=1 -cJf "$tmp/$name.tar.xz" SHA256SUMS THIRD-PARTY.txt VERSIONS vmchamp-krun)
+	--options xz:compression-level=9,xz:threads=1 -cJf "$tmp/$name.tar.xz" SHA256SUMS THIRD-PARTY.txt VERSIONS vmchamp-krun vmchamp-usbd)
 mkdir "$tmp/check"
 tar -xf "$tmp/$name.tar.xz" -C "$tmp/check"
 (cd "$tmp/check" && shasum -a 256 -c SHA256SUMS >/dev/null) || die "the packed bundle is broken"

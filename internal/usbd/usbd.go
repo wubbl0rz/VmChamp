@@ -23,15 +23,7 @@ import (
 )
 
 // Socket is where the daemon listens (launchd makes it).
-const Socket = "/var/run/vmchamp-usbd.sock"
-
-// Label is the daemon's launchd label; its plist and binary are the two
-// system files of vmchamp on a Mac.
-const (
-	Label     = "vmchamp.usbd"
-	PlistFile = "/Library/LaunchDaemons/" + Label + ".plist"
-	BinFile   = "/Library/PrivilegedHelperTools/vmchamp-usbd"
-)
+const Socket = usb.HelperSocket
 
 // Ops of a request.
 const (

@@ -288,7 +288,12 @@ func (ss *session) attach(req Request, fd *os.File) (int, error) {
 	if !sp.Matches(d.toUSB()) {
 		return 0, fmt.Errorf("the device at %s is %s, not %s", LocationString(d.Location), d.Spec(), sp)
 	}
-	if why := d.Refusal(); why != "" {
+	ss.mu.Lock()
+	_, isHeld := ss.held[d.Location]
+	ss.mu.Unlock()
+	// A held device passed the check when it came; captured, it shows no
+	// interfaces any more.
+	if why := d.Refusal(); why != "" && !isHeld {
 		return 0, fmt.Errorf("%s is %s: never passed to a machine", d.Spec(), why)
 	}
 	conn, err := net.FileConn(fd)

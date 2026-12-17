@@ -67,7 +67,7 @@ var errAskGuest = errors.New("the hypervisor does not know the guest's memory")
 // usbPlugger is a hypervisor that can give a vm the host's USB devices
 // (Caps.USB).
 type usbPlugger interface {
-	syncUSB(ctx context.Context, run string, picks []usb.Match) (USBSync, error)
+	syncUSB(ctx context.Context, name, run string, picks []usb.Match) (USBSync, error)
 }
 
 // diskTrimmer is a hypervisor whose vms do not give the host back the space

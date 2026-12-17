@@ -76,6 +76,10 @@ type repairEnv struct {
 	// test without them.
 	oldGuest func() (dirs []string, size int64, err error)
 	rmGuest  func(dirs []string) error
+	// usbHelper is the Mac's USB helper (helperRepair); nil elsewhere and
+	// in a test without it.
+	usbHelper func() (fix string, steps []helperStep)
+	runSteps  func(ctx context.Context, steps []helperStep) error
 }
 
 // oldBaseSet are the older base images (and their layers) OldBases found
@@ -166,6 +170,8 @@ func hostRepairEnv(home string) repairEnv {
 		usbDevices: pluggedUSB,
 		oldGuest:   engine.OldGuestBinaries,
 		rmGuest:    engine.RemoveGuestBinaries,
+		usbHelper:  helperRepair,
+		runSteps:   runSudoSteps,
 	}
 }
 
@@ -435,6 +441,26 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 				return "removed " + what, env.writeRules(ctx, rest)
 			},
 		})
+	}
+	if env.usbHelper != nil {
+		if fix, steps := env.usbHelper(); fix != "" {
+			remove := fix == "remove"
+			what := "the USB helper"
+			p := repairPart{label: "usb helper", remove: what}
+			if remove {
+				p.detail = "no project has devices"
+				p.ask = "no project has USB devices any more: let sudo remove the USB helper (" + usb.HelperBin + ", " + usb.HelperPlist + ")?"
+				p.do = func(ctx context.Context) (string, error) { return "removed " + what, env.runSteps(ctx, steps) }
+			} else {
+				p.detail = "another vmchamp's"
+				p.remove = "the old USB helper"
+				p.ask = "the USB helper is another vmchamp's: let sudo put in this one?"
+				p.do = func(ctx context.Context) (string, error) {
+					return "put in this vmchamp's USB helper", env.runSteps(ctx, steps)
+				}
+			}
+			parts = append(parts, p)
+		}
 	}
 
 	var removals, own []repairPart

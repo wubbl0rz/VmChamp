@@ -18,6 +18,9 @@ import (
 	"io"
 )
 
+// VsockPort is the guest's vsock port a device comes in on: usbip's TCP port.
+const VsockPort = 3240
+
 // Version is the protocol version both ends send.
 const Version = 0x0111
 
