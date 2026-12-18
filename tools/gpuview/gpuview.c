@@ -2404,11 +2404,15 @@ int main(int argc, char **argv)
 		return 1;
 	/* The window's icon (Wayland: xdg-toplevel-icon, X11: _NET_WM_ICON);
 	 * no .desktop file is written anywhere. */
-	SDL_Surface *icon = SDL_CreateSurfaceFrom(ICON_W, ICON_H, SDL_PIXELFORMAT_ABGR8888, (void *)icon_rgba, ICON_W * 4);
+	SDL_Surface *icon = SDL_CreateSurfaceFrom(128, 128, SDL_PIXELFORMAT_ABGR8888, (void *)icon128_rgba, 128 * 4);
+	SDL_Surface *icon64 = SDL_CreateSurfaceFrom(64, 64, SDL_PIXELFORMAT_ABGR8888, (void *)icon64_rgba, 64 * 4);
 	if (icon) {
+		if (icon64)
+			SDL_AddSurfaceAlternateImage(icon, icon64);
 		SDL_SetWindowIcon(V.win, icon);
 		SDL_DestroySurface(icon);
 	}
+	SDL_DestroySurface(icon64);
 	if (!V.soft) {
 		/* Drawn when a frame comes: no wait for the vblank here (it
 		 * would hold the queue); VMCHAMP_GPUVIEW_VSYNC=1 waits. */
