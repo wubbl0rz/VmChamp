@@ -60,7 +60,7 @@ func (krunHV) pidFile() string   { return krunPidFile }
 func (krunHV) errFile() string   { return krunErrFile }
 func (krunHV) helpers() []string { return []string{"krun", "consoled"} }
 func (krunHV) leftovers() []string {
-	return []string{krunErrFile, krunCtlSock, krunVsockSock(vsockSSHPort), usbipSock}
+	return []string{krunErrFile, krunCtlSock, krunVsockSock(vsockSSHPort), usbipSock, displaySock}
 }
 
 // start runs vmchamp-krun detached. It answers on its control socket before
@@ -171,6 +171,9 @@ func krunSpec(s VMSpec) (krun.Spec, error) {
 	if s.USB {
 		// The devices come over USB/IP (usbipsync.go).
 		k.Vsock = append(k.Vsock, krun.VsockPort{Port: usbip.VsockPort, Socket: in(usbipSock)})
+	}
+	if s.Display {
+		k.Display = &krun.Display{Socket: in(displaySock), Width: displayW, Height: displayH}
 	}
 	if s.ConsoleCap {
 		k.ConsoleSocket = in(consoleSock)

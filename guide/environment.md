@@ -63,6 +63,7 @@ vmchamp itself.
 | `VMCHAMP_VIRTIOFSD` | the virtiofsd that shares `/work` into a vm | `VMCHAMP_VIRTIOFSD=/usr/libexec/virtiofsd` |
 | `VMCHAMP_QEMU_DATA` | qemu's data directory (`-L`: firmware, option ROMs) | `VMCHAMP_QEMU_DATA=/usr/share/qemu` |
 | `VMCHAMP_VSOCKD` | the vhost-device-vsock of network mode closed; needs the patched vmchamp one | `VMCHAMP_VSOCKD=$HOME/src/vsockd` |
+| `VMCHAMP_GPUVIEW` | on macOS: the viewer of a vm machine's own screen (`vmchamp start --desktop`), instead of the built-in `vmchamp-gpuview`; it gets `--krun SOCKET --title NAME` and with clipboard=no `--no-clipboard` | `VMCHAMP_GPUVIEW=$PWD/vmchamp-gpuview` |
 | `VMCHAMP_KRUN` | on macOS: the `vmchamp-krun` that runs vms, instead of the built-in one; needs the entitlement `com.apple.security.hypervisor` | `VMCHAMP_KRUN=$PWD/tools/vmassets-darwin/out/arm64/vmchamp-krun` |
 | `VMCHAMP_UPGRADE_URL` | where `vmchamp self upgrade` fetches releases (a mirror, a test server); the release key's signature still decides | `VMCHAMP_UPGRADE_URL=http://127.0.0.1:8000` |
 | `VMCHAMP_CONSOLE_MAX` | the size in bytes at which the vm's console log rotates (default 8 MiB) | `VMCHAMP_CONSOLE_MAX=65536` |

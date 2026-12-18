@@ -38,6 +38,8 @@ type vm struct {
 	power *os.File
 	// console is written to by libkrun.
 	console *os.File
+	// screen: the display, keyboard and tablet; nil without Spec.Display.
+	screen *screen
 }
 
 // check makes an error of a libkrun call's result: a negative errno.
@@ -115,6 +117,13 @@ func newVM(s krun.Spec, console *os.File) (*vm, error) {
 		// direction: netd wants whole frames with their checksums.
 		const features = 1<<1 | 1<<7 // NET_FEATURE_GUEST_CSUM, NET_FEATURE_GUEST_TSO4
 		do("network", C.krun_add_net_unixstream(v.ctx, str(s.Net), -1, &guestMAC[0], features, 0))
+	}
+	if s.Display != nil && first == nil {
+		sc, err := addDisplay(v.ctx, s.Display)
+		if err != nil {
+			return nil, err
+		}
+		v.screen = sc
 	}
 	fd := C.krun_get_shutdown_eventfd(v.ctx)
 	do("power button", fd)

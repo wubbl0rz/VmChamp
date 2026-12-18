@@ -5,9 +5,12 @@
 #           the entitlements and the patches of libkrun
 #   usbd    vmchamp-usbd: cmd/vmchamp-usbd, internal/usbd (with iokit and
 #           libusb), internal/usbip and internal/usb without tests
+#   gpuview vmchamp-gpuview: tools/gpuview without src_dbus.c (Linux only)
 set -eu
 cd "$(dirname "$0")/../.."
-if [ "${1:-}" = usbd ]; then
+if [ "${1:-}" = gpuview ]; then
+	files=$(ls tools/gpuview/*.[ch] | grep -v '/src_dbus\.c$' | LC_ALL=C sort)
+elif [ "${1:-}" = usbd ]; then
 	files=$(ls cmd/vmchamp-usbd/*.go internal/usbd/*.go internal/usbd/iokit/*.go internal/usbd/iokit/*.[hm] \
 		internal/usbd/libusb/*.go internal/usbd/libusb/*.[hc] internal/usbip/*.go internal/usb/*.go |
 		grep -v '_test\.go$' | LC_ALL=C sort)
