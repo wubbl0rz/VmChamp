@@ -8,7 +8,7 @@ import (
 func TestPlasmaPaste(t *testing.T) {
 	var got []string
 	plasmaClipboard = func(s string) error { got = append(got, s); return nil }
-	t.Cleanup(func() { plasmaClipboard = klipperSet })
+	t.Cleanup(func() { plasmaClipboard = sessionClipboardSet })
 	if err := plasmaPaste(strings.NewReader("grüß\ndich")); err != nil || len(got) != 1 || got[0] != "grüß\ndich" {
 		t.Fatalf("err %v, got %q", err, got)
 	}

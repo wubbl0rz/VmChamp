@@ -1,0 +1,105 @@
+package guest
+
+import (
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+func listen(t *testing.T, path string) {
+	t.Helper()
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+}
+
+// The paste tool goes by what the session is: Wayland (any compositor)
+// before X; X never on the desktop feature's Xvnc; none: an error.
+func TestPasteTool(t *testing.T) {
+	rt, xd, home := t.TempDir(), t.TempDir(), t.TempDir()
+	if _, _, err := pasteTool(rt, xd, home); err == nil {
+		t.Fatal("no session: no error")
+	}
+	listen(t, filepath.Join(xd, "X20")) // the desktop's Xvnc
+	if _, _, err := pasteTool(rt, xd, home); err == nil {
+		t.Fatal("only Xvnc: no error")
+	}
+	listen(t, filepath.Join(xd, "X1"))
+	os.WriteFile(filepath.Join(home, ".Xauthority"), nil, 0o600)
+	argv, env, err := pasteTool(rt, xd, home)
+	if err != nil || argv[0] != "xclip" || !slices.Contains(env, "DISPLAY=:1") || !slices.Contains(env, "XAUTHORITY="+filepath.Join(home, ".Xauthority")) {
+		t.Fatalf("X: %v %v %v", argv, env, err)
+	}
+	listen(t, filepath.Join(rt, "wayland-1"))
+	argv, env, err = pasteTool(rt, xd, home)
+	if err != nil || argv[0] != "wl-copy" || !slices.Contains(env, "WAYLAND_DISPLAY=wayland-1") || !slices.Contains(env, "XDG_RUNTIME_DIR="+rt) {
+		t.Fatalf("Wayland: %v %v %v", argv, env, err)
+	}
+}
+
+// The lowest live X display but Xvnc's; a dead socket does not count.
+func TestXDisplay(t *testing.T) {
+	xd := t.TempDir()
+	dead, _ := net.Listen("unix", filepath.Join(xd, "X0"))
+	dead.(*net.UnixListener).SetUnlinkOnClose(false)
+	dead.Close()
+	listen(t, filepath.Join(xd, "X20"))
+	if d := xDisplay(xd); d != "" {
+		t.Fatalf("got %q", d)
+	}
+	listen(t, filepath.Join(xd, "X3"))
+	listen(t, filepath.Join(xd, "X1"))
+	if d := xDisplay(xd); d != ":1" {
+		t.Fatalf("got %q", d)
+	}
+}
+
+func TestKeyboard(t *testing.T) {
+	for in, want := range map[string]Keyboard{"de": {"de", ""}, "de:nodeadkeys": {"de", "nodeadkeys"}, "us:alt-intl": {"us", "alt-intl"}} {
+		kb, err := ParseKeyboard(in)
+		if err != nil || kb != want || kb.String() != in {
+			t.Errorf("%q: %+v %v", in, kb, err)
+		}
+	}
+	for _, in := range []string{"", "DE", "de;rm", "de:x y", "d", "de:$(id)"} {
+		if _, err := ParseKeyboard(in); err == nil {
+			t.Errorf("%q accepted", in)
+		}
+	}
+	d := t.TempDir()
+	if _, ok := readKeyboard(d); ok {
+		t.Fatal("read without a file")
+	}
+	if err := writeKeyboard(d, Keyboard{"de", "nodeadkeys"}); err != nil {
+		t.Fatal(err)
+	}
+	if kb, ok := readKeyboard(d); !ok || kb != (Keyboard{"de", "nodeadkeys"}) {
+		t.Fatalf("%+v %v", kb, ok)
+	}
+}
+
+func TestDRMChange(t *testing.T) {
+	ev := []byte("change@/devices/pci0000:00/0000:00:01.0/virtio0/drm/card0\x00ACTION=change\x00SUBSYSTEM=drm\x00HOTPLUG=1\x00")
+	if !drmChange(ev) {
+		t.Fatal("hotplug not seen")
+	}
+	if drmChange([]byte("add@/x\x00ACTION=add\x00SUBSYSTEM=drm\x00")) || drmChange([]byte("change@/x\x00ACTION=change\x00SUBSYSTEM=input\x00")) {
+		t.Fatal("other events seen")
+	}
+}
+
+func TestConnectedOutputs(t *testing.T) {
+	d := t.TempDir()
+	for name, st := range map[string]string{"card0-Virtual-1": "connected", "card0-Virtual-2": "disconnected"} {
+		os.MkdirAll(filepath.Join(d, name), 0o755)
+		os.WriteFile(filepath.Join(d, name, "status"), []byte(st+"\n"), 0o644)
+	}
+	os.MkdirAll(filepath.Join(d, "renderD128"), 0o755)
+	if got := connectedOutputs(d); !slices.Equal(got, []string{"Virtual-1"}) {
+		t.Fatalf("got %v", got)
+	}
+}

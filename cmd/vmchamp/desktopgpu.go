@@ -136,10 +136,19 @@ func checkGPUDesktop(p *project.Project, s *settings.Settings, opt string) error
 // start as the machine's user: nothing if it runs, else it returns once
 // KWin takes connections); tests replace it.
 var gpuDesktopStart = func(ctx context.Context, conf, alias string) error {
-	if err := sshMachine(ctx, conf, alias, guest.PlasmaCommand+" start", nil, io.Discard); err != nil {
+	if err := sshMachine(ctx, conf, alias, gpuStartCommand(hostKeyboard()), nil, io.Discard); err != nil {
 		return fmt.Errorf("starting the desktop in %s: %w", alias, err)
 	}
 	return nil
+}
+
+// gpuStartCommand is what starts the GPU machine's desktop: with the
+// host's keyboard layout (ParseKeyboard checked it: no shell syntax).
+func gpuStartCommand(kb guest.Keyboard) string {
+	if kb.Layout == "" {
+		return guest.PlasmaCommand + " start"
+	}
+	return guest.PlasmaCommand + " start --keyboard " + kb.String()
 }
 
 // gpuViewerStartWait is how long a viewer that fails at once may take

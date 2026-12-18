@@ -54,7 +54,7 @@ func TestPlasmaResolve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "plasma-desktop konsole xdg-desktop-portal-kde xorg-xwayland noto-fonts mesa vulkan-radeon mesa-utils vulkan-tools glmark2 vkmark polkit kbd"
+	want := "plasma-desktop konsole xdg-desktop-portal-kde xorg-xwayland noto-fonts mesa vulkan-radeon mesa-utils vulkan-tools glmark2 vkmark polkit kbd wl-clipboard"
 	for _, tg := range []Target{arch, cachyos} {
 		p, err := Resolve(c, []string{PlasmaFeature}, tg)
 		if err != nil {

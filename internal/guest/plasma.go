@@ -58,18 +58,27 @@ var ErrPlasmaStopped = errors.New("Plasma does not run")
 const PlasmaPasteMax = 1 << 20
 
 // PlasmaUsage is vmchamp-plasma's help.
-const PlasmaUsage = `usage: vmchamp-plasma start|stop|status|paste
+const PlasmaUsage = `usage: vmchamp-plasma start [--keyboard LAYOUT[:VARIANT]]|stop|status|paste
 
 KDE Plasma (Wayland) on this machine GPU screen (feature plasma, setting
 gpu): a session of yours on seat0, as after a login there. It runs until
 it is stopped, you log out in it, or the machine stops; closing the
 viewer keeps it.
 
-  start    start it (nothing if it runs); returns once KWin is up
+  start    start it (nothing if it runs); returns once it is up.
+           --keyboard: the keyboard layout (the host's, as vmchamp start
+           --desktop gives it) for the session's next start
+           (XKB_DEFAULT_LAYOUT; an X session takes it at once)
   stop     stop it, and every program on it
   status   say whether it runs (exit 3 if not)
-  paste    put stdin (UTF-8 text, at most 1 MiB) into its clipboard; the
+  paste    put stdin (UTF-8 text, at most 1 MiB) into its clipboard
+           (wl-copy on Wayland, xclip on X, whichever desktop); the
            host's viewer runs it on a paste key (Ctrl+V)
+
+Another session instead of Plasma: a drop-in of the unit with
+ExecStart=/.vmchamp/vmchamp internal guest plasma session COMMAND...
+(as labwc); it gets the layout and the window size as Plasma does
+(wlr-randr or xrandr follow the viewer's window).
 
 The user sees it from the host with: vmchamp start --desktop
 Wayland programs started with WAYLAND_DISPLAY set to KWin's socket

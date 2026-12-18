@@ -16,8 +16,9 @@ hint = "it runs on the GPU screen of a vm (setting gpu), with a Mesa that so far
 # X11 programs. mesa and vulkan-radeon are the GPU drivers; mesa-utils
 # (eglinfo, glxinfo), vulkan-tools (vulkaninfo, vkcube), glmark2 and
 # vkmark measure it. polkit for the unit's rule, kbd for chvt.
+# wl-clipboard: the host's paste (wl-copy, any Wayland desktop).
 [packages]
-arch = ["plasma-desktop", "konsole", "xdg-desktop-portal-kde", "xorg-xwayland", "noto-fonts", "mesa", "vulkan-radeon", "mesa-utils", "vulkan-tools", "glmark2", "vkmark", "polkit", "kbd"]
+arch = ["plasma-desktop", "konsole", "xdg-desktop-portal-kde", "xorg-xwayland", "noto-fonts", "mesa", "vulkan-radeon", "mesa-utils", "vulkan-tools", "glmark2", "vkmark", "polkit", "kbd", "wl-clipboard"]
 
 [notHere]
 debian = "its Mesa has no amdgpu-virtio (the GPU screen needs it); take arch or cachyos"

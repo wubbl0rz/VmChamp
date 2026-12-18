@@ -15,8 +15,6 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
-
-	"github.com/godbus/dbus/v5"
 )
 
 // plasmaSystemctl runs systemctl (a seam for tests, which never run it).
@@ -30,17 +28,36 @@ var plasmaSystemctl = func(args ...string) (string, error) {
 // what it says to w; ErrUsage, ErrHelp, and ErrPlasmaStopped from
 // status if it does not run.
 func Plasma(w io.Writer, args []string) error {
-	if len(args) != 1 {
+	if len(args) == 0 {
 		return ErrUsage
 	}
+	var kb Keyboard
 	switch args[0] {
 	case "-h", "--help", "help":
 		return ErrHelp
 	case "session":
-		return plasmaSessionExec()
+		return plasmaSessionExec(args[1:])
+	case "follow":
+		return plasmaFollow()
 	case "paste":
+		if len(args) != 1 {
+			return ErrUsage
+		}
 		return plasmaPaste(plasmaStdin)
-	case "start", "stop", "status":
+	case "start":
+		switch {
+		case len(args) == 3 && args[1] == "--keyboard":
+			var err error
+			if kb, err = ParseKeyboard(args[2]); err != nil {
+				return err
+			}
+		case len(args) != 1:
+			return ErrUsage
+		}
+	case "stop", "status":
+		if len(args) != 1 {
+			return ErrUsage
+		}
 	default:
 		return ErrUsage
 	}
@@ -73,7 +90,15 @@ func Plasma(w io.Writer, args []string) error {
 		fmt.Fprintln(w, "plasma: stopped")
 		return nil
 	}
+	if kb.Layout != "" {
+		// The session reads it at its start (plasmaSessionExec); an X
+		// session takes it now as well (keyboardX).
+		if err := writeKeyboard(runtimeDir(), kb); err != nil {
+			return err
+		}
+	}
 	if running && plasmaUp() {
+		keyboardX(w, kb)
 		fmt.Fprintln(w, plasmaStatusText(true, logPath))
 		return nil
 	}
@@ -88,7 +113,11 @@ func Plasma(w io.Writer, args []string) error {
 			return fmt.Errorf("systemctl start %s: %v: %s", unit, err, strings.TrimSpace(out))
 		}
 	}
-	return plasmaWait(w, unit, logPath)
+	if err := plasmaWait(w, unit, logPath); err != nil {
+		return err
+	}
+	keyboardX(w, kb)
+	return nil
 }
 
 // plasmaWait waits until KWin takes connections, the unit ends, or
@@ -121,14 +150,20 @@ func plasmaState(unit string) map[string]string {
 	return systemdProps(out)
 }
 
-// plasmaUp tells whether KWin's socket takes connections (a socket left
-// by a KWin that died does not).
-func plasmaUp() bool { return waylandUp(runtimeDir()) }
+// plasmaUp tells whether the session on the GPU screen takes
+// connections: a Wayland compositor's socket (KWin, labwc, ...) or an X
+// display other than the desktop's Xvnc (a socket left by one that died
+// does not count).
+func plasmaUp() bool { return waylandUp(runtimeDir()) || xDisplay(xSocketDir) != "" }
 
 // waylandUp tells whether a Wayland socket (wayland-N) in dir takes
 // connections. KWin takes the first free name, not always wayland-0
 // (live test 2026-12-17: wayland-1).
-func waylandUp(dir string) bool {
+func waylandUp(dir string) bool { return waylandSocket(dir) != "" }
+
+// waylandSocket is the name of the first Wayland socket (wayland-N) in
+// dir that takes connections, "" if none.
+func waylandSocket(dir string) string {
 	socks, _ := filepath.Glob(filepath.Join(dir, plasmaWayland+"[0-9]*"))
 	for _, s := range socks {
 		if strings.HasSuffix(s, ".lock") {
@@ -136,10 +171,35 @@ func waylandUp(dir string) bool {
 		}
 		if c, err := net.DialTimeout("unix", s, time.Second); err == nil {
 			c.Close()
-			return true
+			return filepath.Base(s)
 		}
 	}
-	return false
+	return ""
+}
+
+// xSocketDir is where X servers put their sockets (a var for tests).
+var xSocketDir = "/tmp/.X11-unix"
+
+// xDisplay is the X display (":1") of the lowest X server in dir that
+// takes connections, not the desktop feature's Xvnc (DesktopDisplay);
+// "" if none.
+func xDisplay(dir string) string {
+	socks, _ := filepath.Glob(filepath.Join(dir, "X[0-9]*"))
+	best := -1
+	for _, s := range socks {
+		n, err := strconv.Atoi(strings.TrimPrefix(filepath.Base(s), "X"))
+		if err != nil || n == DesktopDisplay || (best >= 0 && n >= best) {
+			continue
+		}
+		if c, err := net.DialTimeout("unix", s, time.Second); err == nil {
+			c.Close()
+			best = n
+		}
+	}
+	if best < 0 {
+		return ""
+	}
+	return ":" + strconv.Itoa(best)
 }
 
 // runtimeDir is the user's runtime dir (pam_systemd's).
@@ -151,9 +211,13 @@ func runtimeDir() string {
 }
 
 // plasmaSessionExec is the unit's ExecStart, as the user in the new
-// logind session: Plasma's output into PlasmaLogName in the runtime
-// dir (0600, new each start), then exec plasmaSession.
-func plasmaSessionExec() error {
+// logind session: the session's output into PlasmaLogName in the
+// runtime dir (0600, new each start), the host's keyboard layout (start
+// --keyboard) as XKB_DEFAULT_LAYOUT and _VARIANT (read by libxkbcommon
+// in KWin, wlroots and others where the user configured none), then
+// exec argv, or plasmaSession without one (a drop-in may run another
+// session: ExecStart=... session labwc).
+func plasmaSessionExec(argv []string) error {
 	if os.Getenv("INVOCATION_ID") == "" || os.Getenv("XDG_SESSION_ID") == "" {
 		return errors.New("session is the unit's: run vmchamp-plasma start")
 	}
@@ -171,29 +235,43 @@ func plasmaSessionExec() error {
 		}
 	}
 	f.Close()
-	for _, e := range plasmaEnv {
-		k, v, _ := strings.Cut(e, "=")
-		if os.Getenv(k) == "" {
-			os.Setenv(k, v)
+	if kb, ok := readKeyboard(d); ok {
+		os.Setenv("XKB_DEFAULT_LAYOUT", kb.Layout)
+		if kb.Variant != "" {
+			os.Setenv("XKB_DEFAULT_VARIANT", kb.Variant)
+		} else {
+			os.Unsetenv("XKB_DEFAULT_VARIANT")
 		}
 	}
-	argv := plasmaSession
-	if _, err := os.Stat(argv[0]); err != nil {
-		argv = argv[1:]
+	startFollow()
+	if len(argv) == 0 {
+		for _, e := range plasmaEnv {
+			k, v, _ := strings.Cut(e, "=")
+			if os.Getenv(k) == "" {
+				os.Setenv(k, v)
+			}
+		}
+		argv = plasmaSession
+		if _, err := os.Stat(argv[0]); err != nil {
+			argv = argv[1:]
+		}
 	}
-	return syscall.Exec(argv[0], argv, os.Environ())
+	path, err := exec.LookPath(argv[0])
+	if err != nil {
+		return err
+	}
+	return syscall.Exec(path, argv, os.Environ())
 }
 
 // plasmaStdin is what paste reads (a seam for tests).
 var plasmaStdin io.Reader = os.Stdin
 
-// plasmaClipboard sets Plasma's clipboard (a seam for tests).
-var plasmaClipboard = klipperSet
+// plasmaClipboard sets the session's clipboard (a seam for tests).
+var plasmaClipboard = sessionClipboardSet
 
 // plasmaPaste is vmchamp-plasma paste: stdin, valid UTF-8 of at most
-// PlasmaPasteMax bytes, into Plasma's clipboard. Through Klipper (the
-// clipboard of plasmashell), on the session bus: no wl-copy whose
-// process would have to serve the text, nothing to install.
+// PlasmaPasteMax bytes, into the clipboard of the session on the GPU
+// screen, whichever desktop it is (sessionClipboardSet).
 func plasmaPaste(in io.Reader) error {
 	b, err := io.ReadAll(io.LimitReader(in, PlasmaPasteMax+1))
 	if err != nil {
@@ -208,24 +286,189 @@ func plasmaPaste(in io.Reader) error {
 	return plasmaClipboard(string(b))
 }
 
-// klipperSet puts text into Klipper's clipboard on the user's session
-// bus ($XDG_RUNTIME_DIR/bus, also over ssh without a session's env).
-func klipperSet(text string) error {
-	conn, err := dbus.Dial("unix:path=" + filepath.Join(runtimeDir(), "bus"))
+// pasteTool is the program that sets the clipboard of the session on
+// the GPU screen, with its environment: wl-copy for a Wayland session
+// (a live wayland-N in the runtime dir: KWin, labwc, sway, ...), else
+// xclip for an X session (the lowest X display but the desktop's Xvnc).
+// By what the session is, not by which desktop.
+func pasteTool(runtime, xdir, home string) (argv, env []string, err error) {
+	if s := waylandSocket(runtime); s != "" {
+		return []string{"wl-copy"}, []string{"XDG_RUNTIME_DIR=" + runtime, "WAYLAND_DISPLAY=" + s}, nil
+	}
+	if d := xDisplay(xdir); d != "" {
+		env = []string{"DISPLAY=" + d}
+		if a := filepath.Join(home, ".Xauthority"); home != "" {
+			if _, err := os.Stat(a); err == nil {
+				env = append(env, "XAUTHORITY="+a)
+			}
+		}
+		return []string{"xclip", "-selection", "clipboard", "-i"}, env, nil
+	}
+	return nil, nil, errors.New("paste: no desktop session on the GPU screen (no Wayland socket in " + runtime + ", no X display)")
+}
+
+// pastePackage names the package that has a paste tool.
+var pastePackage = map[string]string{"wl-copy": "wl-clipboard", "xclip": "xclip"}
+
+// sessionClipboardSet puts text into the clipboard of the session on the
+// GPU screen (pasteTool). The tool goes on in the background serving the
+// text (wl-copy and xclip fork), in a session of its own so the ssh
+// connection's end does not take it; its output goes to a file, not a
+// pipe this process would wait on.
+func sessionClipboardSet(text string) error {
+	home, _ := os.UserHomeDir()
+	argv, env, err := pasteTool(runtimeDir(), xSocketDir, home)
 	if err != nil {
-		return fmt.Errorf("paste: the session bus: %w", err)
+		return err
 	}
-	defer conn.Close()
-	if err := conn.Auth(nil); err != nil {
-		return fmt.Errorf("paste: the session bus: %w", err)
+	path, err := exec.LookPath(argv[0])
+	if err != nil {
+		return fmt.Errorf("paste: %s is not installed (package %s)", argv[0], pastePackage[argv[0]])
 	}
-	if err := conn.Hello(); err != nil {
-		return fmt.Errorf("paste: the session bus: %w", err)
+	log, err := os.CreateTemp(runtimeDir(), "vmchamp-paste-*.log")
+	if err != nil {
+		return fmt.Errorf("paste: %w", err)
 	}
-	obj := conn.Object("org.kde.klipper", "/klipper")
-	call := obj.Call("org.kde.klipper.klipper.setClipboardContents", 0, text)
-	if call.Err != nil {
-		return fmt.Errorf("paste: Plasma's clipboard (Klipper; does Plasma run? vmchamp-plasma status): %w", call.Err)
+	defer os.Remove(log.Name())
+	defer log.Close()
+	c := exec.Command(path, argv[1:]...)
+	c.Env = append(os.Environ(), env...)
+	c.Stdin = strings.NewReader(text)
+	c.Stdout, c.Stderr = log, log
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := c.Run(); err != nil {
+		b, _ := os.ReadFile(log.Name())
+		return fmt.Errorf("paste: %s: %v: %s", argv[0], err, strings.TrimSpace(string(b)))
 	}
 	return nil
+}
+
+// keyboardX gives an X session on the GPU screen the keyboard layout kb
+// at once (setxkbmap); a Wayland session took it at its start. Failing
+// only says so: the keys still go.
+func keyboardX(w io.Writer, kb Keyboard) {
+	if kb.Layout == "" || waylandUp(runtimeDir()) {
+		return
+	}
+	d := xDisplay(xSocketDir)
+	if d == "" {
+		return
+	}
+	args := []string{"-display", d, kb.Layout}
+	if kb.Variant != "" {
+		args = append(args, "-variant", kb.Variant)
+	}
+	if out, err := exec.Command("setxkbmap", args...).CombinedOutput(); err != nil {
+		fmt.Fprintf(w, "warning: keyboard %s: setxkbmap: %v %s\n", kb, err, strings.TrimSpace(string(out)))
+	}
+}
+
+// startFollow starts plasmaFollow beside the session (it ends with the
+// session's process: Pdeathsig); without it the session runs as well.
+func startFollow() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	c := exec.Command(exe, "internal", "guest", "plasma", "follow")
+	c.Stdout, c.Stderr = os.Stderr, os.Stderr
+	c.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
+	if c.Start() == nil {
+		go c.Wait()
+	}
+}
+
+// followDelay: after a DRM hotplug the compositor probes the connector
+// first (its new preferred mode is the viewer's window size).
+const followDelay = 300 * time.Millisecond
+
+// plasmaFollow is the session's mode follower: the viewer's window size
+// reaches the guest as a new preferred mode of the virtio-gpu connector
+// (a hotplug). KWin switches to it by itself; wlroots compositors
+// (labwc, sway) and X keep the old mode and scale. So on every DRM
+// change event it sets the preferred mode: wlr-randr --preferred for a
+// Wayland session that is not KWin, xrandr --auto for an X session.
+func plasmaFollow() error {
+	if strings.Contains(os.Getenv("XDG_CURRENT_DESKTOP"), "KDE") {
+		return nil
+	}
+	fd, err := syscall.Socket(syscall.AF_NETLINK, syscall.SOCK_DGRAM|syscall.SOCK_CLOEXEC, syscall.NETLINK_KOBJECT_UEVENT)
+	if err != nil {
+		return err
+	}
+	defer syscall.Close(fd)
+	if err := syscall.Bind(fd, &syscall.SockaddrNetlink{Family: syscall.AF_NETLINK, Groups: 1}); err != nil {
+		return err
+	}
+	buf := make([]byte, 8192)
+	for {
+		n, _, err := syscall.Recvfrom(fd, buf, 0)
+		if err != nil {
+			if err == syscall.EINTR {
+				continue
+			}
+			return err
+		}
+		if !drmChange(buf[:n]) {
+			continue
+		}
+		time.Sleep(followDelay)
+		followMode()
+	}
+}
+
+// drmChange tells whether a kernel uevent is a DRM device's change
+// (ACTION=change, SUBSYSTEM=drm: a hotplug).
+func drmChange(ev []byte) bool {
+	var change, drm bool
+	for _, f := range bytes.Split(ev, []byte{0}) {
+		switch string(f) {
+		case "ACTION=change":
+			change = true
+		case "SUBSYSTEM=drm":
+			drm = true
+		}
+	}
+	return change && drm
+}
+
+// drmSysDir is where the connectors are (a var for tests).
+var drmSysDir = "/sys/class/drm"
+
+// connectedOutputs are the names of the connected DRM connectors
+// ("Virtual-1", as compositors and X name them).
+func connectedOutputs(dir string) []string {
+	ms, _ := filepath.Glob(filepath.Join(dir, "card[0-9]*-*", "status"))
+	var outs []string
+	for _, m := range ms {
+		b, err := os.ReadFile(m)
+		if err != nil || strings.TrimSpace(string(b)) != "connected" {
+			continue
+		}
+		name := filepath.Base(filepath.Dir(m))
+		if _, o, ok := strings.Cut(name, "-"); ok {
+			outs = append(outs, o)
+		}
+	}
+	return outs
+}
+
+// followMode sets each connected output to its preferred mode, in the
+// session that runs (pasteTool's choice of Wayland or X).
+func followMode() {
+	rt := runtimeDir()
+	for _, o := range connectedOutputs(drmSysDir) {
+		var c *exec.Cmd
+		if s := waylandSocket(rt); s != "" {
+			c = exec.Command("wlr-randr", "--output", o, "--preferred")
+			c.Env = append(os.Environ(), "WAYLAND_DISPLAY="+s)
+		} else if d := xDisplay(xSocketDir); d != "" {
+			c = exec.Command("xrandr", "-d", d, "--output", o, "--auto")
+		} else {
+			return
+		}
+		if out, err := c.CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "vmchamp follow: %s: %v %s\n", c.Args[0], err, strings.TrimSpace(string(out)))
+		}
+	}
 }
