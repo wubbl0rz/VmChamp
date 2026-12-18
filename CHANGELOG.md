@@ -112,6 +112,9 @@ section after the version it tags).
 - THIRD-PARTY-GO.txt lists the Go modules of the macOS binary too (one
   list for linux/amd64 and darwin/arm64).
 
+- The macOS bundle's THIRD-PARTY.txt carries krun-rutabaga-gfx's own
+  BSD-3-Clause licence; THIRD-PARTY.md names SDL3 and libvncclient.
+
 ## v0.1.0-beta.3 — 2026-12-16
 
 ### New

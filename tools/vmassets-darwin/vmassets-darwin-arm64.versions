@@ -53,7 +53,7 @@ krun-hvf v0.1.0-1.19.8 Apache-2.0
 krun-input v0.1.0 Apache-2.0
 krun-kernel v0.1.0-1.19.8 Apache-2.0
 krun-polly v0.1.0-1.19.8 Apache-2.0
-krun-rutabaga-gfx v0.1.0-1.19.8 
+krun-rutabaga-gfx v0.1.0-1.19.8 license-file src/rutabaga_gfx/LICENSE
 krun-smbios v0.1.0-1.19.8 Apache-2.0
 krun-utils v0.1.0-1.19.8 Apache-2.0
 krun-vmm v0.1.0-1.19.8 Apache-2.0
