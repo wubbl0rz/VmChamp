@@ -28,6 +28,9 @@ section after the version it tags).
 - `vmchamp fork` stopped with Ctrl-C leaves no half copy on the target:
   it cleans up at once, also when only the connection closes.
 
+- In a vm machine that runs vmchamp itself, the machine's own USB rule
+  has its own file: `self status` no longer flags it as foreign lines.
+
 - `vmchamp start` shows each step while the login machine renews the
   Claude Code or Codex login, and goes on as soon as the new token is there.
 

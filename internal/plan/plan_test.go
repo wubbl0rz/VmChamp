@@ -18,6 +18,7 @@ import (
 	"github.com/openshift/imagebuilder"
 
 	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
 func TestBaseDockerfile(t *testing.T) {
@@ -285,7 +286,8 @@ func (m *setupMachine) run(mc Machine) {
 		{"/etc/hostname", filepath.Join(m.dir, "hostname")},
 		{"/etc/hosts", filepath.Join(m.dir, "hosts")},
 		{path0(podmanConfFile), filepath.Join(m.dir, "containers")},
-		{usbUdevRule, filepath.Join(m.dir, "rules.d", "70-vmchamp-usb.rules")},
+		{GuestUSBRule, filepath.Join(m.dir, "rules.d", "70-vmchamp-guest-usb.rules")},
+		{oldUSBRule, filepath.Join(m.dir, "rules.d", "70-vmchamp-usb.rules")},
 		{"/etc/sudoers.d", filepath.Join(m.dir, "sudoers.d")},
 		{"/usr/share/vmchamp", filepath.Join(m.dir, "share")},
 		{setuidOffFile, filepath.Join(m.dir, "setuid-off")},
@@ -1033,6 +1035,58 @@ func TestSetupPodmanConf(t *testing.T) {
 	m.run(mc)
 	if got := m.read(conf); got != "<missing>" {
 		t.Errorf("vm: %q", got)
+	}
+}
+
+// A vm gets GuestUSBRule, a container none; the old path goes only
+// while it holds exactly the old guest rule (then it was ours).
+func TestSetupUSBRule(t *testing.T) {
+	m := newSetupMachine(t)
+	guest := filepath.Join("rules.d", filepath.Base(GuestUSBRule))
+	old := filepath.Join(m.dir, "rules.d", filepath.Base(oldUSBRule))
+	want := "# vmchamp: the USB devices the host passes (setting devices) are the user's.\n" +
+		`SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", OWNER="vmchamp-nobody", MODE="0600"` + "\n"
+	if err := os.MkdirAll(filepath.Dir(old), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mc := Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA", Hostname: "h", Kind: InfoKindVM, OwnKernel: true}
+	for _, c := range []struct {
+		name, old string
+		kept      bool
+	}{
+		{"old guest rule", want, false},
+		{"old guest rule, other user", strings.ReplaceAll(want, "vmchamp-nobody", "max"), true},
+		{"host rules", "# vmchamp: USB access\n" + want, true},
+		{"no newline at the end", strings.TrimSuffix(want, "\n"), true},
+	} {
+		if err := os.WriteFile(old, []byte(c.old), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m.run(mc)
+		if got := m.read(guest); got != want {
+			t.Errorf("%s: guest rule %q", c.name, got)
+		}
+		got := m.read(filepath.Join("rules.d", filepath.Base(oldUSBRule)))
+		if c.kept && got != c.old || !c.kept && got != "<missing>" {
+			t.Errorf("%s: old file %q", c.name, got)
+		}
+	}
+	os.Remove(old)
+	mc.Kind, mc.OwnKernel = InfoKindContainer, false
+	m.run(mc)
+	if got := m.read(guest); got != "<missing>" {
+		t.Errorf("container: %q", got)
+	}
+}
+
+// The guest's rule is not the host's file: a machine that runs vmchamp
+// itself writes usb.RuleFile for its own machines.
+func TestGuestUSBRuleNotHostRule(t *testing.T) {
+	if GuestUSBRule == usb.RuleFile {
+		t.Errorf("GuestUSBRule is usb.RuleFile %s", usb.RuleFile)
+	}
+	if oldUSBRule != usb.RuleFile {
+		t.Errorf("oldUSBRule %s is not usb.RuleFile %s", oldUSBRule, usb.RuleFile)
 	}
 }
 
