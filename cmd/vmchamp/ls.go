@@ -84,6 +84,7 @@ func ls(ctx context.Context, args []string) error {
 	}
 	var rows [][]string
 	home := homeDir()
+	engines := lsEngines(ms)
 	for _, m := range ms {
 		state := m.State
 		switch {
@@ -96,7 +97,13 @@ func ls(ctx context.Context, args []string) error {
 		if anyUsage {
 			row = append(row, cpus[m.Name], mems[m.Name])
 		}
-		rows = append(rows, append(row, ui.Dim(lsWhere(&m, home))))
+		where := lsWhere(&m, home)
+		if engines > 1 && m.Caps().HostEngine {
+			if n := engine.EngineName(m.Engine); n != "" {
+				where += " in " + n
+			}
+		}
+		rows = append(rows, append(row, ui.Dim(where)))
 	}
 	head := []string{"name", "state"}
 	var right []int
@@ -107,6 +114,21 @@ func ls(ctx context.Context, args []string) error {
 	lsHalted(os.Stdout, ms)
 	lsAsks(os.Stdout, ms)
 	return nil
+}
+
+// lsEngines counts the engines the container machines of ms are on: with
+// more than one, ls names each machine's (Colima, Docker Desktop, podman).
+func lsEngines(ms []engine.Machine) int {
+	var hosts []string
+	for _, m := range ms {
+		if !m.Caps().HostEngine || m.Engine.Host == "" {
+			continue
+		}
+		if !slices.ContainsFunc(hosts, func(h string) bool { return engine.SameHost(h, m.Engine.Host) }) {
+			hosts = append(hosts, m.Engine.Host)
+		}
+	}
+	return len(hosts)
 }
 
 func lsWhere(m *engine.Machine, home string) string {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -85,6 +86,29 @@ func TestDirsXDG(t *testing.T) {
 	}
 	if got, _ := DataDir(); got != "/h/.local/share/vmchamp" {
 		t.Errorf("DataDir = %q", got)
+	}
+	want := "/h/.cache/vmchamp"
+	if runtime.GOOS == "darwin" {
+		want = "/h/Library/Caches/vmchamp"
+	}
+	if got, _ := CacheDir(); got != want {
+		t.Errorf("CacheDir = %q, want %q", got, want)
+	}
+	if got := CacheHash("/h", want); got != "" {
+		t.Errorf("CacheHash of the default = %q", got)
+	}
+	// The other OS's default is a cache dir of its own.
+	other := "/h/Library/Caches/vmchamp"
+	if runtime.GOOS == "darwin" {
+		other = "/h/.cache/vmchamp"
+	}
+	if CacheHash("/h", other) == "" {
+		t.Errorf("CacheHash(%s) is the default's", other)
+	}
+	// Relative: refused, as Go does on Linux.
+	t.Setenv("XDG_CACHE_HOME", "rel")
+	if got, err := CacheDir(); err == nil {
+		t.Errorf("relative XDG_CACHE_HOME: %q", got)
 	}
 }
 

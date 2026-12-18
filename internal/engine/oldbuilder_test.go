@@ -16,7 +16,7 @@ import (
 // runtime dir: why project.Reserved has it.
 func TestOldQBuilder(t *testing.T) {
 	home, run := t.TempDir(), t.TempDir()
-	cache := filepath.Join(home, ".cache") // the default cache: no ID in the builder's runtime dir
+	cache := project.CacheHome(home) // the default cache: no ID in the builder's runtime dir
 	t.Setenv("HOME", home)
 	for _, x := range []string{project.DirEnv, "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"} {
 		t.Setenv(x, "")

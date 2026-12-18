@@ -48,6 +48,33 @@ func TestInstall(t *testing.T) {
 	}
 }
 
+// The old file is never written: a running vmchamp keeps its file (macOS
+// kills a process whose signed executable changes in place), and the new
+// one is another file under the same name.
+func TestInstallNewFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "vmchamp")
+	if err := os.WriteFile(path, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	held, err := os.Open(path) // as the running vmchamp holds it
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	before, _ := held.Stat()
+	if err := Install(path, "vmchamp-darwin-arm64", sha256.Sum256([]byte("new")), body("new")); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil || os.SameFile(before, after) {
+		t.Errorf("the same file after the upgrade (%v): written in place", err)
+	}
+	if b, _ := io.ReadAll(held); string(b) != "old" {
+		t.Errorf("the old file reads %q, want it unchanged", b)
+	}
+}
+
 // A refusal changes nothing: the old binary stays, no new file is left.
 func TestInstallRefused(t *testing.T) {
 	dir := t.TempDir()

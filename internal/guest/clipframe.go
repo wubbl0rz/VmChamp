@@ -11,13 +11,14 @@ import (
 )
 
 // The machine's copies on their way to the host's viewer (vmchamp-plasma
-// watch, internal gpu-copy, vmchamp-gpuview --copy) are frames: a line
+// watch, internal gpu-copy, vmchamp-gpuview --copy) are copy frames
+// (not clipwire.go's ClipFrames of a Mac vm's screen): a line
 // with the length in bytes, then the text (UTF-8, no NUL, at most
 // PlasmaPasteMax bytes); a line "-" is a copy that is no text (an image,
 // nothing, too long), which the host leaves out.
 
-// WriteClipFrame writes b as a frame; nil writes "-".
-func WriteClipFrame(w io.Writer, b []byte) error {
+// WriteCopyFrame writes b as a frame; nil writes "-".
+func WriteCopyFrame(w io.Writer, b []byte) error {
 	if b == nil {
 		_, err := io.WriteString(w, "-\n")
 		return err
@@ -26,9 +27,9 @@ func WriteClipFrame(w io.Writer, b []byte) error {
 	return err
 }
 
-// ReadClipFrame reads a frame; nil for "-". io.EOF at the end before a
+// ReadCopyFrame reads a frame; nil for "-". io.EOF at the end before a
 // frame; an error for anything not a frame.
-func ReadClipFrame(r *bufio.Reader) ([]byte, error) {
+func ReadCopyFrame(r *bufio.Reader) ([]byte, error) {
 	line, err := r.ReadString('\n')
 	if err != nil {
 		if err == io.EOF && line == "" {

@@ -121,7 +121,7 @@ func TestRunGPUCopy(t *testing.T) {
 	_, path := gpuPasteProject(t, settings.ClipboardYes)
 	var frames bytes.Buffer
 	for _, b := range [][]byte{[]byte("one"), nil, []byte("a\xff"), []byte("twö\nlines")} {
-		guest.WriteClipFrame(&frames, b)
+		guest.WriteCopyFrame(&frames, b)
 	}
 	machine := frames.String()
 	calls := 0
@@ -166,7 +166,7 @@ func TestRunGPUCopy(t *testing.T) {
 	r := bufio.NewReader(&out)
 	var got []string
 	for {
-		b, err := guest.ReadClipFrame(r)
+		b, err := guest.ReadCopyFrame(r)
 		if err != nil {
 			break
 		}

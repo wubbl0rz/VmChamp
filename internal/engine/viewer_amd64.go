@@ -1,4 +1,4 @@
-//go:build viewer && amd64
+//go:build viewer && amd64 && linux
 
 package engine
 

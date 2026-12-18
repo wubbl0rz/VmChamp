@@ -2,10 +2,12 @@
 /*
  * vmchamp-gpuview: shows the screen of a vmchamp machine, with keyboard,
  * mouse and paste. The source of the frames is QEMU's D-Bus display for
- * vm machines (src_dbus.c) or a VNC server (src_vnc.c: a machine's Xvnc
- * through vmchamp's forward), vmchamp runs it as
+ * vm machines (src_dbus.c, Linux), the display socket of vmchamp-krun for
+ * vm machines on macOS (src_krun.c) or a VNC server (src_vnc.c: a
+ * machine's Xvnc through vmchamp's forward), vmchamp runs it as
  *
  *   vmchamp-gpuview --fd N --title TEXT [--paste ARG]...
+ *   vmchamp-gpuview --krun SOCKET --title TEXT [--clip ARG]...
  *   vmchamp-gpuview --vnc SOCKET --title TEXT
  *
  * --no-clipboard (setting clipboard no): nothing from the host's
@@ -35,6 +37,16 @@
  * tools/release/Dockerfile (stage gpuview), shipped in the viewer bundle;
  * docs/dev/viewer-static.md.
  *
+ * On macOS: desktop OpenGL 2.1 instead of GLES (the same shaders), no
+ * EGL and no dmabufs (src_krun.c sends shared memory), SDL3 linked in
+ * whole (tools/vmassets-darwin/build.sh). Key codes come from SDL's
+ * scancodes (scancode.h), Cmd+V is a paste key too, and the Cmd keys act
+ * as in a Mac program (cmdkeys.h: Cmd+C/V/X/A/Z; Cmd+Q/H/W do nothing,
+ * also not in the viewer's menu, gpuview_mac.m). The window size goes
+ * to the guest in points, not pixels: on a Retina screen the guest's
+ * desktop would be tiny at 2 pixels a point, so the guest gets a mode of
+ * the window's logical size, drawn scaled up.
+ *
  * Exit: 0 when the window is closed (the machine keeps running) or when
  * the source ends (the machine stopped; one line on stderr), 2 for bad
  * arguments, 1 for other errors.
@@ -44,6 +56,8 @@
  * --copy ARG (repeated) is the command that prints the guest's copies
  * (see "copy" below), run while the window is open; none: the source's
  * own way, if it has one.
+ * --clip ARG (repeated) instead is a command that runs as long as the
+ * window and carries the clipboard both ways (see "clipboard channel").
  *
  * Debug: --dump-frame FILE writes the frame shown as PNG (after changes,
  * at most every 200 ms), for tests without a screen grabber.
@@ -70,6 +84,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -77,11 +92,17 @@
 #include <SDL3/SDL.h>
 
 #include "icon.h"
+#include "cmdkeys.h"
 #include "view.h"
+#ifdef __APPLE__
+void mac_menu_keys(void); /* gpuview_mac.m */
+#include "scancode.h"
+#endif
 
 #define PROG "vmchamp-gpuview"
 #define USAGE \
 	"  " PROG " --fd N --title TEXT [--paste ARG]... [--copy ARG]... [--no-clipboard]\n" \
+	"  " PROG " --krun SOCKET --title TEXT [--clip ARG]... [--no-clipboard]\n" \
 	"  " PROG " --vnc SOCKET --title TEXT [--no-clipboard]\n"
 
 #define DRM_MOD_INVALID 0x00ffffffffffffffULL
@@ -93,14 +114,21 @@
 #define CLAMP_(v, lo, hi) ((v) < (lo) ? (lo) : (v) > (hi) ? (hi) : (v))
 
 SourceArgs source_args = { .fd = -1 };
+/* src_krun.c is optional on Linux (only macOS has vmchamp-krun's display) */
+extern const SourceOps src_krun __attribute__((weak));
+
+#ifdef __linux__
 static const SourceOps *src = &src_dbus;
+#else
+static const SourceOps *src = NULL;
+#endif
 
 /* ---- the command queue: sources -> core ---- */
 
 static SDL_Mutex *q_lock;
 static Cmd *q_head, **q_tail = &q_head;
 static bool q_woken;
-static Uint32 ev_wake, ev_paste_done, ev_quit;
+static Uint32 ev_wake, ev_paste_done, ev_quit, ev_clip_ack, ev_clip_end;
 
 Cmd *view_cmd(CmdKind kind, size_t len)
 {
@@ -380,6 +408,12 @@ static void stats_tick(void)
 #define GL_MAX_TEXTURE_SIZE 0x0D33
 #define GL_RENDERER 0x1F01
 
+#ifdef __APPLE__
+#define GL_NAME "OpenGL 2.1"
+#else
+#define GL_NAME "OpenGL ES 2"
+#endif
+
 static struct {
 	void (*GenTextures)(int, unsigned *);
 	void (*DeleteTextures)(int, const unsigned *);
@@ -432,7 +466,9 @@ static const char vs_src[] = "attribute vec2 p;\n"
 			     "attribute vec2 t;\n"
 			     "varying vec2 v;\n"
 			     "void main() { gl_Position = vec4(p, 0.0, 1.0); v = t; }\n";
-static const char fs_src[] = "precision mediump float;\n"
+static const char fs_src[] = "#ifdef GL_ES\n"
+			     "precision mediump float;\n"
+			     "#endif\n"
 			     "uniform sampler2D s;\n"
 			     "uniform mat4 m;\n"
 			     "uniform float a;\n"
@@ -466,7 +502,7 @@ static bool gl_init(void)
 		    L(VertexAttribPointer) && L(EnableVertexAttribArray) && L(DrawArrays) && L(GenFramebuffers) &&
 		    L(DeleteFramebuffers) && L(BindFramebuffer) && L(FramebufferTexture2D) &&
 		    L(CheckFramebufferStatus) && L(ReadPixels) && L(GetIntegerv) && L(GetError) && L(Flush))) {
-		fprintf(stderr, "error: OpenGL ES 2 is incomplete\n");
+		fprintf(stderr, "error: " GL_NAME " is incomplete\n");
 		return false;
 	}
 	(void)L(EGLImageTargetTexture2DOES);
@@ -723,6 +759,10 @@ static bool egl_init(void)
 	if (E.tried)
 		return E.ok;
 	E.tried = true;
+#ifndef __linux__
+	egl_warn("no dmabuf import here");
+	return false;
+#else
 	E.dpy = SDL_EGL_GetCurrentDisplay();
 	if (!E.dpy) {
 		egl_warn("no EGL (GLX)");
@@ -742,6 +782,7 @@ static bool egl_init(void)
 	}
 	E.ok = true;
 	return true;
+#endif
 }
 
 static bool dmabuf_import(Dmabuf *d)
@@ -959,7 +1000,9 @@ static void scanout_map(Cmd *c)
 	surf_clear(&heap);
 	if (fstat(fd, &st) < 0)
 		return;
-	for (int i = 0; i < MAPS_N; i++) {
+	/* macOS's shared memory has no inode: never found again */
+	bool keyed = st.st_ino != 0;
+	for (int i = 0; keyed && i < MAPS_N; i++) {
 		Surf *m = &maps[i];
 		if (m->base && m->dev == st.st_dev && m->ino == st.st_ino && m->off == c->off && m->w == c->w &&
 			m->h == c->h && m->stride == (int)c->stride && m->fmt == c->fmt) {
@@ -1650,6 +1693,11 @@ static void send_ui_info(void)
 	int pw = 0, ph = 0, lw = 0, lh = 0;
 	SDL_GetWindowSizeInPixels(V.win, &pw, &ph);
 	SDL_GetWindowSize(V.win, &lw, &lh);
+#ifdef __APPLE__
+	/* points: a guest mode of the logical size (see the top) */
+	pw = lw;
+	ph = lh;
+#endif
 	if (pw <= 0 || ph <= 0 || (pw == V.ui_w && ph == V.ui_h))
 		return;
 	/* A window opened at the guest size asks for nothing (it would make
@@ -1674,7 +1722,11 @@ static void show_window(void)
 	V.shown = true;
 	timer_off(T_SHOW);
 	if (V.w > 0 && V.h > 0) {
+#ifdef __APPLE__
+		float d = 1; /* a guest pixel is a point (see the top) */
+#else
 		float d = SDL_GetWindowPixelDensity(V.win);
+#endif
 		if (d <= 0)
 			d = 1;
 		SDL_SetWindowSize(V.win, (int)(V.w / d + 0.5f), (int)(V.h / d + 0.5f));
@@ -1724,9 +1776,13 @@ static void release_all(void)
 }
 
 /* The Linux key code of a key event: SDL's raw code is the evdev code on
- * Wayland and the X11 key code (evdev + 8) on X11. */
+ * Wayland and the X11 key code (evdev + 8) on X11. On macOS it is a Mac
+ * key code: the scancode (a USB usage) is mapped instead. */
 static unsigned evdev_of(const SDL_KeyboardEvent *k)
 {
+#ifdef __APPLE__
+	return (unsigned)k->scancode < SDL_arraysize(evdev_from_scancode) ? evdev_from_scancode[k->scancode] : 0;
+#endif
 	if (V.wayland)
 		return k->raw;
 	return k->raw >= 8 ? k->raw - 8u : 0;
@@ -1819,10 +1875,12 @@ static void set_abs(bool abs)
 
 /* ---- paste: the host's clipboard into the guest ----
  *
- * Only on a paste key (Ctrl+V, Ctrl+Shift+V, Shift+Insert) in this
+ * Only on a paste key (Ctrl+V, Ctrl+Shift+V, Shift+Insert; Cmd+V on
+ * macOS) in this
  * window, which has the keyboard then: the host's clipboard text goes to
- * the guest's clipboard first (the --paste command, vmchamp's: over ssh
- * into Plasma's Klipper; no --paste with clipboard=no; or the source's
+ * the guest's clipboard first (the --clip channel, or the --paste
+ * command, vmchamp's: over ssh into Plasma's Klipper; neither with
+ * clipboard=no; or the source's
  * own way), then the key. Nothing goes in the background. Keys typed
  * meanwhile wait, in order. The same text again is not sent again: what
  * the guest copied itself in between then stays its paste. */
@@ -1846,6 +1904,202 @@ typedef struct {
 	bool ok;
 	char *err;
 } PasteJob;
+
+/* ---- the clipboard channel: --clip ARG... ----
+ *
+ * A command (vmchamp internal desktop-clip) that runs as long as the
+ * window, ClipFrames on its stdin and stdout (internal/guest/clipwire.go:
+ * a kind byte, a 32-bit id and length, big endian, then the text). A
+ * paste goes in as 'P' with the paste's number and the guest answers 'K'
+ * (in its clipboard) or 'E' (why not); what a program in the guest
+ * copies comes out as 'C'. One thread reads, a writer thread per paste. */
+
+extern char **environ;
+
+#define CLIP_HDR 9
+
+static const char **clip_argv; /* NULL: no channel */
+static int clip_in = -1, clip_out = -1; /* the command's stdin and stdout */
+static pid_t clip_pid;
+static bool clip_on;           /* it runs (core's) */
+static SDL_Mutex *clip_wlock;  /* one writer at a time */
+static char *clip_text;        /* the paste in flight there and its number */
+static unsigned clip_gen;
+
+typedef struct {
+	unsigned gen;
+	char *text;
+} ClipJob;
+
+static bool io_all(int fd, void *p, size_t n, bool wr)
+{
+	uint8_t *b = p;
+	while (n) {
+		ssize_t r = wr ? write(fd, b, n) : read(fd, b, n);
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r <= 0)
+			return false;
+		b += r;
+		n -= (size_t)r;
+	}
+	return true;
+}
+
+static uint32_t get_be32(const uint8_t *b)
+{
+	return (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3];
+}
+
+/* The answer to paste gen for the core; err NULL: in the guest's
+ * clipboard. */
+static void clip_post_ack(unsigned gen, const char *err)
+{
+	SDL_Event e = { .type = ev_clip_ack };
+	e.user.code = (Sint32)gen;
+	e.user.data1 = err ? SDL_strdup(err) : NULL;
+	SDL_PushEvent(&e);
+}
+
+static int clip_writer(void *d)
+{
+	ClipJob *j = d;
+	size_t n = strlen(j->text);
+	uint8_t h[CLIP_HDR] = { 'P' };
+	be32(h + 1, j->gen);
+	be32(h + 5, (uint32_t)n);
+	SDL_LockMutex(clip_wlock);
+	bool ok = io_all(clip_in, h, CLIP_HDR, true) && io_all(clip_in, j->text, n, true);
+	SDL_UnlockMutex(clip_wlock);
+	if (!ok)
+		clip_post_ack(j->gen, "the clipboard channel ended");
+	SDL_free(j->text);
+	SDL_free(j);
+	return 0;
+}
+
+static int clip_reader(void *d)
+{
+	for (;;) {
+		uint8_t h[CLIP_HDR];
+		if (!io_all(clip_out, h, CLIP_HDR, false))
+			break;
+		uint32_t id = get_be32(h + 1), n = get_be32(h + 5);
+		if (n > PASTE_MAX) {
+			fprintf(stderr, "warning: clipboard: a frame of %u bytes, at most %d\n", n, PASTE_MAX);
+			break;
+		}
+		char *b = SDL_malloc((size_t)n + 1);
+		if (!b || !io_all(clip_out, b, n, false)) {
+			SDL_free(b);
+			break;
+		}
+		b[n] = 0;
+		bool bad = false;
+		switch (h[0]) {
+		case 'K': clip_post_ack(id, NULL); break;
+		case 'E': clip_post_ack(id, *b ? b : "refused"); break;
+		case 'C':
+			/* text only: no NUL inside */
+			if (n && strlen(b) == n) {
+				Cmd *c = view_cmd(C_CLIPBOARD, n);
+				memcpy(c->data, b, n);
+				view_post(c);
+			}
+			break;
+		default: bad = true;
+		}
+		SDL_free(b);
+		if (bad)
+			break;
+	}
+	SDL_Event e = { .type = ev_clip_end };
+	SDL_PushEvent(&e);
+	return 0;
+}
+
+/* Starts the --clip command, its stdin and stdout ours. */
+static void clip_start(void)
+{
+	int in[2] = { -1, -1 }, out[2] = { -1, -1 };
+	if (pipe(in) < 0 || pipe(out) < 0) {
+		fprintf(stderr, "warning: clipboard: %s\n", strerror(errno));
+		return;
+	}
+	/* our ends stay out of other children */
+	fcntl(in[1], F_SETFD, FD_CLOEXEC);
+	fcntl(out[0], F_SETFD, FD_CLOEXEC);
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_adddup2(&fa, in[0], 0);
+	posix_spawn_file_actions_adddup2(&fa, out[1], 1);
+	posix_spawn_file_actions_addclose(&fa, in[0]);
+	posix_spawn_file_actions_addclose(&fa, out[1]);
+	/* not the viewer's blocked signals (sigwait) nor its ignored SIGPIPE */
+	posix_spawnattr_t at;
+	posix_spawnattr_init(&at);
+	sigset_t none, def;
+	sigemptyset(&none);
+	sigemptyset(&def);
+	sigaddset(&def, SIGPIPE);
+	posix_spawnattr_setsigmask(&at, &none);
+	posix_spawnattr_setsigdefault(&at, &def);
+	posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+	int r = posix_spawn(&clip_pid, clip_argv[0], &fa, &at, (char *const *)clip_argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	posix_spawnattr_destroy(&at);
+	close(in[0]);
+	close(out[1]);
+	if (r) {
+		fprintf(stderr, "warning: clipboard: %s: %s\n", clip_argv[0], strerror(r));
+		close(in[1]);
+		close(out[0]);
+		return;
+	}
+	clip_in = in[1];
+	clip_out = out[0];
+	clip_wlock = SDL_CreateMutex();
+	SDL_Thread *t = SDL_CreateThread(clip_reader, "clip", NULL);
+	if (!clip_wlock || !t) {
+		fprintf(stderr, "warning: clipboard: %s\n", SDL_GetError());
+		return;
+	}
+	SDL_DetachThread(t);
+	clip_on = true;
+}
+
+static void paste_flush(void);
+
+/* The guest answered paste gen (err: why it is not in its clipboard). */
+static void clip_ack(unsigned gen, char *err)
+{
+	if (err)
+		fprintf(stderr, "warning: paste: the guest's clipboard was not set: %s\n", err);
+	else if (gen == clip_gen && clip_text) {
+		SDL_free(paste_last);
+		paste_last = clip_text;
+		clip_text = NULL;
+	}
+	if (gen == paste_gen)
+		paste_flush();
+	SDL_free(err);
+}
+
+/* The channel ended: nothing goes in or out any more. */
+static void clip_end(void)
+{
+	if (!clip_on)
+		return;
+	clip_on = false;
+	fprintf(stderr, "warning: clipboard: the channel to the machine ended, no paste and copy any more\n");
+	close(clip_in);
+	close(clip_out);
+	clip_in = clip_out = -1;
+	kill(clip_pid, SIGTERM);
+	waitpid(clip_pid, NULL, 0);
+	if (paste_gen)
+		paste_flush();
+}
 
 static void paste_flush(void)
 {
@@ -1872,6 +2126,10 @@ static bool is_paste_key(const SDL_KeyboardEvent *k)
 	bool ctrl = (m & SDL_KMOD_CTRL) && !(m & ~(SDL_KMOD_CTRL | SDL_KMOD_SHIFT));
 	if (k->key == SDLK_V && ctrl)
 		return true;
+#ifdef __APPLE__
+	if (k->key == SDLK_V && m == SDL_KMOD_GUI) /* Cmd+V */
+		return true;
+#endif
 	bool shift = (m & SDL_KMOD_SHIFT) && !(m & ~SDL_KMOD_SHIFT);
 	return (k->key == SDLK_INSERT || (k->key == SDLK_KP_0 && !(k->mod & SDL_KMOD_NUM))) && shift;
 }
@@ -1949,6 +2207,29 @@ static void paste_start(void)
 			PASTE_MAX);
 		SDL_free(text);
 		paste_flush();
+		return;
+	}
+	if (clip_on) {
+		ClipJob *c = SDL_calloc(1, sizeof(ClipJob));
+		char *copy = SDL_strdup(text);
+		SDL_Thread *t = NULL;
+		if (c && copy) {
+			c->gen = paste_gen;
+			c->text = copy;
+			t = SDL_CreateThread(clip_writer, "clip-paste", c);
+		}
+		if (!t) {
+			fprintf(stderr, "warning: paste: %s\n", SDL_GetError());
+			SDL_free(copy);
+			SDL_free(c);
+			SDL_free(text);
+			paste_flush();
+			return;
+		}
+		SDL_DetachThread(t);
+		SDL_free(clip_text);
+		clip_text = text;
+		clip_gen = paste_gen;
 		return;
 	}
 	if (src->clipboard) {
@@ -2043,7 +2324,7 @@ end:
 static void copy_start(int fd)
 {
 	int p[2];
-	if (pipe2(p, O_CLOEXEC) < 0) {
+	if (pipe(p) < 0 || fcntl(p[0], F_SETFD, FD_CLOEXEC) < 0 || fcntl(p[1], F_SETFD, FD_CLOEXEC) < 0) {
 		fprintf(stderr, "warning: copy: pipe · %s\n", strerror(errno));
 		return;
 	}
@@ -2118,6 +2399,10 @@ static bool fullscreen_key(const SDL_KeyboardEvent *k)
 	return true;
 }
 
+#ifdef __APPLE__
+static CmdKeys CK;
+#endif
+
 static void on_key(const SDL_KeyboardEvent *k)
 {
 	if (fullscreen_key(k))
@@ -2126,16 +2411,25 @@ static void on_key(const SDL_KeyboardEvent *k)
 		return; /* the guest repeats itself */
 	unsigned ev = evdev_of(k);
 	uint32_t sym = keysym_of(k->key);
-	if (paste_gen) {
-		paste_queue(ev, sym, k->down);
-		return;
+	/* A paste key: the host's text first, the keys wait for it. */
+	bool start = k->down && !paste_gen && !V.no_clip && (paste_argv || clip_on || src->clipboard) &&
+		is_paste_key(k);
+#ifdef __APPLE__
+	CkOut o[CK_OUT_MAX];
+	char letter = k->key >= 'a' && k->key <= 'z' ? (char)k->key : 0;
+	int n = cmdkeys_map(&CK, ev, sym, letter, k->down, o);
+#else
+	CkOut o[1] = { { ev, sym, k->down } };
+	int n = 1;
+#endif
+	for (int i = 0; i < n; i++) {
+		if (paste_gen || start)
+			paste_queue(o[i].evdev, o[i].keysym, o[i].down);
+		else
+			key(o[i].evdev, o[i].keysym, o[i].down);
 	}
-	if (k->down && !V.no_clip && (paste_argv || src->clipboard) && is_paste_key(k)) {
-		paste_queue(ev, sym, true);
+	if (start)
 		paste_start();
-		return;
-	}
-	key(ev, sym, k->down);
 }
 
 /* ---- the loop ---- */
@@ -2288,6 +2582,9 @@ static void handle_event(const SDL_Event *e)
 		keyboard_grab();
 		paste_flush();
 		release_all();
+#ifdef __APPLE__
+		cmdkeys_reset(&CK);
+#endif
 		break;
 	case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
 	case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN: keyboard_grab(); break;
@@ -2308,6 +2605,10 @@ static void handle_event(const SDL_Event *e)
 	default:
 		if (e->type == ev_paste_done)
 			paste_done(e->user.data1);
+		else if (e->type == ev_clip_ack)
+			clip_ack((unsigned)e->user.code, e->user.data1);
+		else if (e->type == ev_clip_end)
+			clip_end();
 		else if (e->type == ev_quit)
 			V.quit = true;
 		break;
@@ -2329,9 +2630,16 @@ static int signal_thread(void *d)
 
 static bool window_gl(void)
 {
+#ifdef __APPLE__
+	/* the legacy context: GLSL 1.10 takes the GLES 2 shaders */
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#else
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
 	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
 	SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
@@ -2343,7 +2651,7 @@ static bool window_gl(void)
 	}
 	V.gl = SDL_GL_CreateContext(V.win);
 	if (!V.gl)
-		fprintf(stderr, "error: no OpenGL ES 2 · %s\n", SDL_GetError());
+		fprintf(stderr, "error: no " GL_NAME " · %s\n", SDL_GetError());
 	if (V.gl && gl_init())
 		return true;
 	if (V.gl)
@@ -2395,7 +2703,7 @@ static bool open_window(void)
 		goto done;
 	}
 	if (!window_gl()) {
-		why = "no OpenGL ES 2";
+		why = "no " GL_NAME;
 		if (gl || !window_soft())
 			return false;
 		goto done;
@@ -2411,6 +2719,9 @@ static bool open_window(void)
 	if (!window_soft() && !window_gl())
 		return false;
 done:
+#ifdef __APPLE__
+	mac_menu_keys();
+#endif
 	/* "drawing: GL (AMD Radeon ...)", "drawing: GL (llvmpipe ...)" or
 	 * "drawing: soft (why)": whether the host draws on a GPU. */
 	if (S.on || S.debug) {
@@ -2435,19 +2746,19 @@ static int usage_error(const char *fmt, const char *arg)
 
 int main(int argc, char **argv)
 {
-	const char *fdarg = NULL, *vnc = NULL;
+	const char *fdarg = NULL, *vnc = NULL, *krun = NULL;
 	V.title = "vmchamp";
-	static const char *paste[64], *copy[64];
-	int npaste = 0, ncopy = 0;
+	static const char *paste[64], *copy[64], *clip[64];
+	int npaste = 0, ncopy = 0, nclip = 0;
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i], *v = NULL;
 		if (!strcmp(a, "--no-clipboard")) {
 			V.no_clip = true;
 			continue;
 		}
-		const char *opts[] = { "--fd", "--title", "--dump-frame", "--paste", "--vnc", "--copy" };
+		const char *opts[] = { "--fd", "--title", "--dump-frame", "--paste", "--vnc", "--copy", "--krun", "--clip" };
 		int which = -1;
-		for (int o = 0; o < 6; o++) {
+		for (int o = 0; o < (int)SDL_arraysize(opts); o++) {
 			size_t l = strlen(opts[o]);
 			if (!strncmp(a, opts[o], l) && (a[l] == 0 || a[l] == '=')) {
 				which = o;
@@ -2455,9 +2766,10 @@ int main(int argc, char **argv)
 			}
 		}
 		if (!strcmp(a, "--help") || !strcmp(a, "-h")) {
-			printf("Shows the screen of a vmchamp machine: QEMU's D-Bus display or a VNC desktop.\n"
-			       "vmchamp starts it (start --desktop); fd N is a socket QEMU took with add_client,\n"
-			       "SOCKET a VNC server's Unix socket (security type None).\n\n"
+			printf("Shows the screen of a vmchamp machine: QEMU's D-Bus display, vmchamp-krun's\n"
+			       "display (macOS) or a VNC desktop. vmchamp starts it (start --desktop); fd N is\n"
+			       "a socket QEMU took with add_client, --krun SOCKET vmchamp-krun's display socket,\n"
+			       "--vnc SOCKET a VNC server's Unix socket (security type None).\n\n"
 			       "usage:\n" USAGE);
 			return 0;
 		}
@@ -2480,6 +2792,12 @@ int main(int argc, char **argv)
 			if (ncopy == (int)SDL_arraysize(copy) - 1)
 				return usage_error("too many %s", "--copy");
 			copy[ncopy++] = v;
+		} else if (which == 6)
+			krun = v;
+		else if (which == 7) {
+			if (nclip >= (int)SDL_arraysize(clip) - 1)
+				return usage_error("too many %s", "--clip");
+			clip[nclip++] = v;
 		} else if (npaste < (int)SDL_arraysize(paste) - 1)
 			paste[npaste++] = v;
 		else
@@ -2489,6 +2807,8 @@ int main(int argc, char **argv)
 		paste_argv = paste;
 	if (ncopy && !V.no_clip)
 		copy_argv = copy;
+	if (nclip && !V.no_clip)
+		clip_argv = clip;
 	/* "p · vmchamp · Ctrl+Alt+F: fullscreen": the machine, whose window
 	 * it is, and the one key the viewer has. */
 	static char title[256];
@@ -2497,15 +2817,30 @@ int main(int argc, char **argv)
 	else
 		snprintf(title, sizeof(title), "%s · vmchamp · Ctrl+Alt+F: fullscreen", V.title);
 	V.title = title;
-	if (vnc && (fdarg || npaste || ncopy))
-		return usage_error("%s goes without --fd, --paste and --copy", "--vnc");
-	if (vnc) {
+	if (vnc && (fdarg || npaste || ncopy || krun || nclip))
+		return usage_error("%s goes without --fd, --krun, --paste, --copy and --clip", "--vnc");
+	if (nclip && (npaste || ncopy))
+		return usage_error("%s goes without --paste and --copy", "--clip");
+	if (krun && fdarg)
+		return usage_error("%s goes without --fd", "--krun");
+	if (krun) {
+		if (!&src_krun)
+			return usage_error("%s: this viewer is built without it", "--krun");
+		src = &src_krun;
+		source_args.host = krun;
+		struct stat st;
+		if (stat(krun, &st) < 0 || !S_ISSOCK(st.st_mode))
+			return usage_error("--krun %s is not a socket", krun);
+	} else if (vnc) {
 		src = &src_vnc;
 		source_args.host = vnc;
 		struct stat st;
 		if (stat(vnc, &st) < 0 || !S_ISSOCK(st.st_mode))
 			return usage_error("--vnc %s is not a socket", vnc);
 	} else {
+#ifndef __linux__
+		return usage_error("%s is missing (QEMU's display is Linux only)", "--krun");
+#endif
 		if (!fdarg)
 			return usage_error("%s is missing", "--fd");
 		char *end;
@@ -2532,7 +2867,9 @@ int main(int argc, char **argv)
 	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 	SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
 	SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+#ifdef __linux__
 	SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL, "1");
+#endif
 	SDL_SetHint(SDL_HINT_APP_ID, "vmchamp");
 	/* Alt+Tab goes to the guest while the keyboard is grabbed (X11). */
 	SDL_SetHint(SDL_HINT_ALLOW_ALT_TAB_WHILE_GRABBED, "0");
@@ -2543,9 +2880,11 @@ int main(int argc, char **argv)
 	}
 	const char *drv = SDL_GetCurrentVideoDriver();
 	V.wayland = drv && !strcmp(drv, "wayland");
-	ev_wake = SDL_RegisterEvents(3);
+	ev_wake = SDL_RegisterEvents(5);
 	ev_paste_done = ev_wake + 1;
 	ev_quit = ev_wake + 2;
+	ev_clip_ack = ev_wake + 3;
+	ev_clip_end = ev_wake + 4;
 	q_lock = SDL_CreateMutex();
 
 	const char *stats = getenv("VMCHAMP_GPUVIEW_STATS");
@@ -2581,6 +2920,8 @@ int main(int argc, char **argv)
 		return 1;
 	if (copy_argv)
 		copy_start(source_args.fd);
+	if (clip_argv)
+		clip_start();
 	timer_set(T_SHOW, 1000);
 
 	while (!V.quit) {
@@ -2607,6 +2948,9 @@ int main(int argc, char **argv)
 
 	/* Nothing stays pressed in the guest. */
 	release_all();
+	/* The channel's end: the command ends with its stdin. */
+	if (clip_on)
+		close(clip_in);
 	answer_pending();
 	copy_stop();
 	src->stop();

@@ -3,18 +3,19 @@ package engine
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
 func TestVMHostOK(t *testing.T) {
-	h := VMHost{QEMU: "/q", QEMUVersion: "10.0", Virtiofsd: "/v", KVM: true}
+	h := VMHost{QEMU: "/q", QEMUVersion: "10.0", Virtiofsd: "/v", Accel: true}
 	if !h.OK() {
 		t.Errorf("%+v not OK", h)
 	}
 	for _, f := range []func(*VMHost){
 		func(h *VMHost) { h.QEMU = "" },
 		func(h *VMHost) { h.Virtiofsd = "" },
-		func(h *VMHost) { h.KVM = false },
+		func(h *VMHost) { h.Accel = false },
 	} {
 		c := h
 		f(&c)
@@ -49,6 +50,9 @@ func TestPingCovers(t *testing.T) {
 }
 
 func TestElfInterp(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads the test binary as an ELF file (vm backend, Linux only so far)")
+	}
 	f := filepath.Join(t.TempDir(), "f")
 	os.WriteFile(f, []byte("#!/bin/sh\n"), 0o755)
 	if _, err := elfInterp(f); err == nil {

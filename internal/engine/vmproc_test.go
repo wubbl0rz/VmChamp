@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -135,6 +136,11 @@ func TestVMRuntimeDirRead(t *testing.T) {
 // dir/pidfile.
 func fakeHelper(t *testing.T, dir, exe, pidfile string) *exec.Cmd {
 	t.Helper()
+	if runtime.GOOS == "darwin" {
+		// macOS kills a copy of a system binary (its signature names its
+		// place); a copy of this test binary runs.
+		return fakeSelf(t, dir, exe, pidfile, "60")
+	}
 	bin := filepath.Join(t.TempDir(), exe)
 	src, err := exec.LookPath("sleep")
 	if err != nil {
@@ -289,23 +295,6 @@ func TestSelfIsJustStarted(t *testing.T) {
 		cmd.Wait()
 		if !ok {
 			t.Fatalf("start %d: not told", i)
-		}
-	}
-}
-
-func TestProcState(t *testing.T) {
-	type state struct{ live, forked bool }
-	for stat, want := range map[string]state{
-		"7 (a b) c) R 1 7 7 0 -1 4194304 4 0":      {true, false},
-		"7 (sleep) D 1 7 7 0 -1 4194560 4 0":       {true, false},
-		"7 (engine.test) R 1 7 7 0 -1 4194368 2 0": {true, true}, // forked, before execve
-		"7 (sleep) Z 1 7 7 0 -1 4194564 4 0":       {false, false},
-		"2 (kthreadd) S 0 0 0 0 -1 2129984 0 0":    {false, false},
-		"7 (sleep) R":                              {false, false},
-		"garbage":                                  {false, false},
-	} {
-		if live, forked := procState(stat); (state{live, forked}) != want {
-			t.Errorf("procState(%q) = %v, %v", stat, live, forked)
 		}
 	}
 }

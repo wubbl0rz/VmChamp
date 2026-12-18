@@ -499,6 +499,18 @@ RUN --network=none cd /bundle && sha256sum -c --strict --status /check/viewer-${
 
 FROM viewer-${VIEWER_FROM} AS viewer-bundle
 
+# The macOS bundle (vmchamp-krun with libkrun, signed ad hoc with the
+# hypervisor entitlement and the hardened runtime): only a Mac builds it
+# (tools/vmassets-darwin/build.sh: Apple's SDK and codesign), so a
+# release never does. It is the recorded one, from bundlectx (release.sh
+# fills it from the cache: an earlier release's asset, or a build on a
+# Mac taken in with VMASSETS_URL), and must have the sum of
+# tools/vmassets-darwin/vmassets-darwin-arm64.sha256.
+FROM ${DEBIAN} AS darwin-bundle
+COPY --from=bundlectx vmassets-darwin-arm64.tar.xz /bundle/
+COPY tools/vmassets-darwin/vmassets-darwin-arm64.sha256 /bundle/
+RUN --network=none cd /bundle && sha256sum -c --strict vmassets-darwin-arm64.sha256 && rm vmassets-darwin-arm64.sha256
+
 # ---------------------------------------------------------------------
 # The sources tarball: what the licences of the embedded programs ask
 # for (tools/sources.sh), from the VERSIONS of the bundles above. cargo
@@ -524,7 +536,8 @@ RUN VMASSETS_ENGINE=none VMCHAMP_SOURCES_WORK=/tmp/sources \
 
 FROM ${DEBIAN} AS go
 # go mod download needs the CA certificates (Debian's signed apt).
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+# xz packs the Linux binary the macOS one embeds for its machines.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates xz-utils && rm -rf /var/lib/apt/lists/*
 ARG GO_VERSION
 ARG GO_SHA256
 ADD --checksum=sha256:${GO_SHA256} https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz /tmp/go.tar.gz
@@ -561,6 +574,21 @@ RUN --network=none go run ./tools/licences -check && \
       -o /out/vmchamp-linux-${GOARCH} ./cmd/vmchamp && \
     cp THIRD-PARTY-GO.txt /out/ && /out/vmchamp-linux-${GOARCH} --version
 
+# vmchamp for macOS on Apple Silicon: the macOS bundle, and the
+# linux/arm64 vmchamp its machines run (internal/engine/guestbin, as
+# ../../build.sh does on a Mac). Go's linker signs a darwin/arm64 binary
+# ad hoc itself: it runs without codesign. Its Go modules are a subset of
+# the Linux binary's (THIRD-PARTY-GO.txt covers them).
+FROM src AS build-darwin
+COPY --from=darwin-bundle /bundle/vmassets-darwin-arm64.tar.xz internal/engine/vmassets/
+ARG VERSION
+RUN --network=none set -e; ld="-X github.com/wubbl0rz/VmChamp/internal/version.release=${VERSION}"; \
+    mkdir -p internal/engine/guestbin; \
+    GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$ld" -o internal/engine/guestbin/vmchamp-linux-arm64 ./cmd/vmchamp; \
+    xz -9 -T1 internal/engine/guestbin/vmchamp-linux-arm64; \
+    GOOS=darwin GOARCH=arm64 go build -trimpath -tags guestbin,vmassets -ldflags "$ld" \
+      -o /out/vmchamp-darwin-arm64 ./cmd/vmchamp
+
 # ---------------------------------------------------------------------
 # The .deb and the .rpm (tools/nfpm.yaml): the binary, the completions
 # it prints for its packaged path, the licence files.
@@ -596,7 +624,7 @@ RUN --network=none set -e; \
     VMCHAMP_VERSION=${VERSION} nfpm package -f nfpm.yaml -p rpm -t /out/vmchamp-${VERSION}-1.x86_64.rpm
 
 # ---------------------------------------------------------------------
-# SHA256SUMS of the seven release files (minisign signs it afterwards, on
+# SHA256SUMS of the nine release files (minisign signs it afterwards, on
 # the maintainer's machine), and the AUR files with its sums.
 
 FROM ${DEBIAN} AS sums
@@ -604,12 +632,15 @@ ARG GOARCH
 ARG VERSION
 WORKDIR /r
 COPY --from=build /out/ ./
+COPY --from=build-darwin /out/ ./
+COPY --from=darwin-bundle /bundle/ ./
 COPY --from=bundle /bundle/vmassets-${GOARCH}.tar.xz ./
 COPY --from=viewer-bundle /bundle/viewer-${GOARCH}.tar.xz ./
 COPY --from=sources /out/vmchamp-${VERSION}-sources.tar.xz ./
 COPY --from=packages /out/ ./
 RUN --network=none sha256sum vmchamp-linux-${GOARCH} vmassets-${GOARCH}.tar.xz viewer-${GOARCH}.tar.xz vmchamp-${VERSION}-sources.tar.xz \
-      THIRD-PARTY-GO.txt vmchamp_${VERSION}_${GOARCH}.deb vmchamp-${VERSION}-1.x86_64.rpm > SHA256SUMS
+      THIRD-PARTY-GO.txt vmchamp_${VERSION}_${GOARCH}.deb vmchamp-${VERSION}-1.x86_64.rpm \
+      vmchamp-darwin-arm64 vmassets-darwin-arm64.tar.xz > SHA256SUMS
 
 FROM ${ARCH} AS aur
 WORKDIR /src

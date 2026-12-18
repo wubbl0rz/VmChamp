@@ -172,6 +172,7 @@ func TestKnownEndpoints(t *testing.T) {
 // Docker's group for Docker, never for Podman: rootful Podman's socket
 // is root's, the hint is rootless Podman.
 func TestPermissionHints(t *testing.T) {
+	linuxTexts(t)
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
 	t.Setenv("HOME", "/home/u")
 	for _, c := range []struct {
@@ -191,6 +192,8 @@ func TestPermissionHints(t *testing.T) {
 	if got := PermissionHint(Endpoint{Host: "tcp://10.0.0.1:2375", Kind: KindPodman}); strings.Contains(got, "group docker") {
 		t.Errorf("recorded podman: %q", got)
 	}
+	defer func(o string) { hostOS = o }(hostOS)
+	hostOS = "linux"
 	if got := StartHint(Endpoint{Host: "unix:///run/user/1000/podman/podman.sock"}); !strings.Contains(got, "systemctl --user enable --now podman.socket") || !strings.Contains(got, "loginctl enable-linger") {
 		t.Errorf("start rootless podman: %q", got)
 	}
@@ -202,6 +205,7 @@ func TestPermissionHints(t *testing.T) {
 // F3, end to end: the container backend's error for rootful Podman's
 // socket (not the user's) says rootless Podman, not group docker.
 func TestDeniedPodmanSocket(t *testing.T) {
+	linuxTexts(t)
 	if os.Geteuid() == 0 {
 		t.Skip("root connects to any socket")
 	}
@@ -239,6 +243,7 @@ func TestDeniedPodmanSocket(t *testing.T) {
 // The recorded engine that does not answer: the error names it and how
 // to start it; no other engine stands in.
 func TestRecordedEngineDown(t *testing.T) {
+	linuxTexts(t)
 	freshClients(t)
 	dir := sockDir(t)
 	if err := os.MkdirAll(filepath.Join(dir, "podman"), 0o755); err != nil {
@@ -254,7 +259,7 @@ func TestRecordedEngineDown(t *testing.T) {
 		t.Fatal("no error")
 	}
 	msg := err.Error()
-	for _, want := range []string{gone + " (the project settings) does not answer", "the machine is on podman at " + gone, "systemctl --user enable --now podman.socket"} {
+	for _, want := range []string{gone + " (the project settings) does not answer", "the machine is on podman at " + gone, StartHint(Endpoint{Host: gone})} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("%q lacks %q", msg, want)
 		}

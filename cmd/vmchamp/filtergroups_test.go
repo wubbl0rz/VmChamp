@@ -304,6 +304,7 @@ func TestFilterComplete(t *testing.T) {
 // The scripts hand words to vmchamp internal complete and take candidates
 // whole: bash after a ':', a target's ':' without a space.
 func TestDynamicCompletionShells(t *testing.T) {
+	needBash4(t)
 	dir := t.TempDir()
 	old := compExe
 	t.Cleanup(func() { compExe = old })

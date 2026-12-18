@@ -12,10 +12,15 @@ import (
 )
 
 // TestVMAssetsRecorded: the embedded bundle matches tools/qemu-static/vmassets-<goarch>.sha256
-// (build.sh VMASSETS_UPDATE=1 writes it; see docs/dev/qemu-static.md).
+// (build.sh VMASSETS_UPDATE=1 writes it; see docs/dev/qemu-static.md), on
+// macOS tools/vmassets-darwin/vmassets-darwin-<goarch>.sha256.
 func TestVMAssetsRecorded(t *testing.T) {
-	name := "vmassets-" + runtime.GOARCH + ".tar.xz"
-	b, err := os.ReadFile("../../tools/qemu-static/vmassets-" + runtime.GOARCH + ".sha256")
+	dir, base := "../../tools/qemu-static/", "vmassets-"+runtime.GOARCH
+	if runtime.GOOS == "darwin" {
+		dir, base = "../../tools/vmassets-darwin/", "vmassets-darwin-"+runtime.GOARCH
+	}
+	name := base + ".tar.xz"
+	b, err := os.ReadFile(dir + base + ".sha256")
 	if os.IsNotExist(err) {
 		t.Skipf("no recorded sum for %s", runtime.GOARCH)
 	}

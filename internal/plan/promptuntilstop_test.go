@@ -30,6 +30,7 @@ func TestInfoSetupUntilStop(t *testing.T) {
 // A switch until stop shows " (internet until stop)" in the mode's
 // color; root's likewise; a bad mode shows nothing of it.
 func TestPromptUntilStop(t *testing.T) {
+	linuxTools(t)
 	t.Parallel()
 	me := whoami(t)
 	rec := []byte("name=m\nnetwork=internet\nnetwork_after=filtered\n")

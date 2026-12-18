@@ -3,9 +3,11 @@ package project
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // DirEnv names the variable that moves vmchamp's config, cache and data
@@ -66,8 +68,8 @@ func DataDir() (string, error) {
 }
 
 // CacheDir is vmchamp's cache dir: $VMCHAMP_DIR/cache, else
-// os.UserCacheDir()/vmchamp. It holds images, layers, downloads, and the
-// projects' logs and locks.
+// $XDG_CACHE_HOME/vmchamp, else CacheHome(~)/vmchamp. It holds images,
+// layers, downloads, and the projects' logs and locks.
 func CacheDir() (string, error) {
 	root, err := Root()
 	if err != nil {
@@ -76,22 +78,43 @@ func CacheDir() (string, error) {
 	if root != "" {
 		return filepath.Join(root, "cache"), nil
 	}
-	cache, err := os.UserCacheDir()
+	cache, err := userCacheDir()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(cache, "vmchamp"), nil
 }
 
+// userCacheDir is os.UserCacheDir, but on macOS too $XDG_CACHE_HOME wins
+// (Go's ignores it there), as XDG_CONFIG_HOME and XDG_DATA_HOME do.
+func userCacheDir() (string, error) {
+	if d := os.Getenv("XDG_CACHE_HOME"); d != "" && runtime.GOOS == "darwin" {
+		if !filepath.IsAbs(d) {
+			return "", errors.New("path in $XDG_CACHE_HOME is relative")
+		}
+		return d, nil
+	}
+	return os.UserCacheDir()
+}
+
+// CacheHome is where home's caches go without XDG_CACHE_HOME: Apple's
+// place on macOS, ~/.cache else.
+func CacheHome(home string) string {
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Library", "Caches")
+	}
+	return filepath.Join(home, ".cache")
+}
+
 // CacheHash names the cache dir cacheDir for home: "" for the default one
-// (~/.cache/vmchamp, by whatever path leads to it), else 12 hex digits of
-// its hash. What one user's cache dirs share (the runtime dir) and what
+// (CacheHome(home)/vmchamp, by whatever path leads to it), else 12 hex
+// digits of its hash. What one user's cache dirs share (the runtime dir) and what
 // belongs to one cache dir (the builder vm: its disk and lock are in it)
 // is kept apart by it. The config dir is not in it: setups with their own
 // config and one cache share the builder.
 func CacheHash(home, cacheDir string) string {
 	dir := resolved(cacheDir)
-	if cacheDir == "" || home != "" && dir == resolved(filepath.Join(home, ".cache", "vmchamp")) {
+	if cacheDir == "" || home != "" && dir == resolved(filepath.Join(CacheHome(home), "vmchamp")) {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(dir))

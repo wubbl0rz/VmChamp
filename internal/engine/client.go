@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,27 +95,43 @@ func NewClientAt(ctx context.Context, ep Endpoint) (*docker.Client, error) {
 		return nil, fmt.Errorf("engine %s (%s): %w", ep.Host, ep.Source, err)
 	}
 	if err := cli.PingWithContext(ctx); err != nil {
-		return nil, &downError{ep: ep, err: err}
+		return nil, &downError{ep: ep, err: err, gone: ep.Named() && OnMac() && socketGone(ep.Host)}
 	}
 	return cli, nil
 }
 
 // ErrDefaultEngineDown: an unconfigured default socket does not answer (e.g.
-// not in group docker). Unlike a named engine it may count as none, so
-// builds go to the builder VM (connectError).
+// not in group docker), or on a Mac a named engine's socket is not there at
+// all (Docker Desktop or Colima quit: its context stays the current one).
+// Unlike a named engine that is there but fails, it may count as none, so
+// builds go to the builder VM (useBuilder). On Linux a named engine is the
+// user's to fix, gone or not.
 var ErrDefaultEngineDown = errors.New("the host's default engine does not answer")
 
 // GroupHint is what to do about permission denied on the engine's socket.
 const GroupHint = "add yourself to group docker (sudo usermod -aG docker $USER) and log in again, or use sg docker"
 
-// downError is a failed ping of ep; it also matches ErrDefaultEngineDown for a default socket.
+// downError is a failed ping of ep; it also matches ErrDefaultEngineDown for
+// a default socket, and on a Mac for a named one whose socket file is gone.
 type downError struct {
-	ep  Endpoint
-	err error
+	ep   Endpoint
+	err  error
+	gone bool
 }
 
 func (e *downError) Error() string {
 	return fmt.Sprintf("engine %s (%s) does not answer: %v", e.ep.Host, e.ep.Source, e.err)
+}
+
+// socketGone tells whether host is a unix socket whose file is not there:
+// its engine is not running, rather than failing.
+func socketGone(host string) bool {
+	path, ok := strings.CutPrefix(host, "unix://")
+	if !ok {
+		return false
+	}
+	_, err := os.Lstat(path)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // DownEndpoint is the endpoint of NewClient's downError err.
@@ -127,7 +144,7 @@ func DownEndpoint(err error) (ep Endpoint, ok bool) {
 }
 
 func (e *downError) Unwrap() []error {
-	if e.ep.Source == defaultSource {
+	if e.ep.Source == defaultSource || e.gone {
 		return []error{e.err, ErrDefaultEngineDown}
 	}
 	return []error{e.err}
@@ -160,17 +177,11 @@ func DownReason(err error) string {
 	return strings.Join(strings.Fields(err.Error()), " ")
 }
 
-// defaultSockets are tried in order when nothing is configured: Docker
-// (rootful, Desktop, rootless), then Podman (rootless, rootful).
-var defaultSockets = []string{
-	"/var/run/docker.sock",
-	"~/.docker/run/docker.sock",
-	"$XDG_RUNTIME_DIR/docker.sock",
-	"$XDG_RUNTIME_DIR/podman/podman.sock",
-	"/run/podman/podman.sock",
-}
+// defaultSockets are tried in order when nothing is configured
+// (socketsFor: Linux's or the Mac's).
+var defaultSockets = socketsFor(hostOS)
 
-var ErrNoEngine = errors.New("no container engine found: install Docker (or run Podman's `podman system service`), or point DOCKER_HOST at one")
+var ErrNoEngine = errors.New(noEngineText(hostOS))
 
 // errTLSEngine refuses a TLS engine: it is on another host (supported.go).
 func errTLSEngine(src string) error {
@@ -193,10 +204,7 @@ func ResolveEndpoint(getenv func(string) string, exists func(string) bool) (Endp
 		}
 		return Endpoint{Host: h, Source: "$DOCKER_HOST"}, nil
 	}
-	configDir := getenv("DOCKER_CONFIG")
-	if configDir == "" {
-		configDir = expandHome("~/.docker", getenv)
-	}
+	configDir := dockerConfigDir(getenv)
 	name := getenv("DOCKER_CONTEXT")
 	if name == "" {
 		name = currentContext(configDir)

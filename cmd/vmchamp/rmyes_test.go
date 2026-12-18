@@ -35,6 +35,7 @@ func TestRmYes(t *testing.T) {
 
 	// No terminal: refused, nothing removed.
 	_, errOut, code := runMain(t, "rm", "-m", "rmyes")
+	skipNoEngine(t, errOut)
 	if code == 0 || !strings.Contains(errOut, "no terminal to answer: ") || !strings.Contains(errOut, "pass --yes") {
 		t.Errorf("rm without a terminal: %d %q", code, errOut)
 	}
@@ -49,5 +50,14 @@ func TestRmYes(t *testing.T) {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("rm %s kept the settings: %v", flag, err)
 		}
+	}
+}
+
+// skipNoEngine skips a test whose vmchamp needs an engine (or KVM) that
+// this host has not, or that does not run, by what it said.
+func skipNoEngine(t *testing.T, errOut string) {
+	t.Helper()
+	if strings.Contains(errOut, "can run no machines") || strings.Contains(errOut, "does not answer") {
+		t.Skip(errOut)
 	}
 }

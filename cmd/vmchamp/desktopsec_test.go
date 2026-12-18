@@ -4,11 +4,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
@@ -80,9 +82,13 @@ func TestDesktopForwardSSHRoundTrip(t *testing.T) {
 func TestDesktopViewerArgs(t *testing.T) {
 	for _, off := range []bool{false, true} {
 		args := desktopViewerArgs(false, off, "app", "/run/d.sock")
-		for _, want := range []string{"-SendPrimary=0", "-SetPrimary=0", "-SecurityTypes=None"} {
-			if !slices.Contains(args, want) {
-				t.Errorf("clipOff %v: no %s in %q", off, want, args)
+		if !slices.Contains(args, "-SecurityTypes=None") {
+			t.Errorf("clipOff %v: no -SecurityTypes=None in %q", off, args)
+		}
+		// macOS's vncviewer has no PRIMARY options and ends on them.
+		for _, primary := range []string{"-SendPrimary=0", "-SetPrimary=0"} {
+			if got, want := slices.Contains(args, primary), runtime.GOOS != "darwin"; got != want {
+				t.Errorf("clipOff %v: %s %v, want %v, in %q", off, primary, got, want, args)
 			}
 		}
 		if got := slices.Contains(args, "-AcceptClipboard=0"); got != off {
@@ -124,6 +130,17 @@ func TestDesktopViewerArgs(t *testing.T) {
 	os.WriteFile(path, []byte("{{{ broken"), 0o600)
 	if !desktopClipOff(p) {
 		t.Error("unreadable settings: clipboard not off")
+	}
+}
+
+// Without XDG_RUNTIME_DIR the socket dir is in engine's runtime dir of
+// the user (on macOS not the long temp dir, too long for sockets).
+func TestDesktopSocketDirEngineRun(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	run := t.TempDir()
+	t.Setenv(engine.TestUserRunEnv, run)
+	if dir, err := desktopSocketDir(); err != nil || dir != filepath.Join(run, "vmchamp", "desktop") {
+		t.Errorf("got %q %v, want it in %s", dir, err, run)
 	}
 }
 

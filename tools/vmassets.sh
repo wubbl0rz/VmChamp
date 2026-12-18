@@ -20,6 +20,11 @@
 # own cache folder (vmchamp-build/viewer). VMASSETS_BUILD and VMASSETS_URL
 # apply to it too.
 #
+# The goarch darwin-arm64 is the bundle for macOS (vmchamp-krun with
+# libkrun, tools/vmassets-darwin, recorded and built there). Releases ship
+# it as an asset; one no release has yet is built on a Mac only, and comes
+# to a Linux host (a release) by VMASSETS_URL (also file://).
+#
 # The cache is content-addressed (<cache>/<sha256>.tar.xz, checked on every
 # use) and shared by all clones: ${XDG_CACHE_HOME:-~/.cache}/vmchamp-build/
 # vmassets, not vmchamp/ (where vmchamp unpacks bundles); VMASSETS_CACHE
@@ -61,7 +66,12 @@ fetch() {
 	fi
 }
 
-sum_of() { sha256sum "$1" | cut -d' ' -f1; }
+# sum_of file: its sha256 (older macOS has only shasum).
+if command -v sha256sum >/dev/null; then
+	sum_of() { sha256sum "$1" | cut -d' ' -f1; }
+else
+	sum_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
+fi
 
 # latest_tag: the tag of GitHub's latest release (empty if unknown).
 latest_tag() {
@@ -95,13 +105,19 @@ goarch_of() {
 	echo "$g"
 }
 
-# setup goarch: sets name, record, want, cache, placed, built, builder
-# and cutout (whether a release binary without the asset may hold it:
-# v0.1.0-beta's, for vmassets only).
+# setup goarch: sets name, record, want, cache, placed, built, builder,
+# with (what builds it) and cutout (whether a release binary without the
+# asset may hold it: v0.1.0-beta's, for vmassets only).
 setup() {
 	goarch=$(goarch_of "${1:-}")
 	name=$kind-$goarch.tar.xz
-	if [ "$kind" = viewer ]; then
+	with="docker buildx"
+	if [ "$kind-$goarch" = vmassets-darwin-arm64 ]; then
+		dir=tools/vmassets-darwin
+		update="VMASSETS_BUILD=1 VMASSETS_UPDATE=1 ./build.sh"
+		cutout=
+		with="on a Mac, $dir/build.sh"
+	elif [ "$kind" = viewer ]; then
 		dir=tools/viewer-static
 		update="VMASSETS_BUILD=1 VIEWER_UPDATE=1 ./build.sh"
 		cutout=
@@ -184,7 +200,7 @@ plan() {
 	setup "${1:-}"
 	s=$(short "$want")
 	if [ "${VMASSETS_BUILD:-}" = 1 ]; then
-		echo "build $s… · VMASSETS_BUILD=1: built here (docker buildx)"
+		echo "build $s… · VMASSETS_BUILD=1: built here ($with)"
 		return 0
 	fi
 	if in_cache; then
@@ -230,7 +246,7 @@ plan() {
 		echo "offline $s… · GitHub's releases not reachable: cannot tell whether a release has it"
 		return 0
 	fi
-	echo "build $s… · new: no release has it${notes:+ (${notes#; })}; built here (docker buildx)"
+	echo "build $s… · new: no release has it${notes:+ (${notes#; })}; built here ($with)"
 }
 
 # build_it: tools/qemu-static/build.sh (or viewer-static's), which checks
@@ -263,7 +279,7 @@ get() {
 		tmp=$(mktemp -d "$cache/.get.XXXXXX")
 		trap 'rm -rf "$tmp"' EXIT
 		trap 'exit 1' HUP INT TERM
-		hint="to build it here: VMASSETS_BUILD=1 ./build.sh (docker buildx)"
+		hint="to build it here: VMASSETS_BUILD=1 ./build.sh ($with)"
 		if [ -n "${VMASSETS_URL:-}" ]; then
 			url=${VMASSETS_URL%/}/$name
 			echo "downloading $url"

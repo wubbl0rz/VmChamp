@@ -25,6 +25,7 @@ func existsIn(paths ...string) func(string) bool {
 }
 
 func TestResolveEndpointOrder(t *testing.T) {
+	linuxTexts(t)
 	home := t.TempDir()
 	for _, c := range []struct {
 		name   string

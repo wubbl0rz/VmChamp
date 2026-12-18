@@ -60,6 +60,7 @@ func whoami(t *testing.T) string {
 
 // Each mode colors user@machine; an unknown mode or no InfoFile leaves it uncolored.
 func TestPromptModes(t *testing.T) {
+	linuxTools(t)
 	me := whoami(t)
 	host, _ := os.Hostname()
 	host, _, _ = strings.Cut(host, ".")
@@ -96,6 +97,7 @@ func TestPromptRoot(t *testing.T) {
 
 // A mode changed in place shows at the next prompt.
 func TestPromptModeChanges(t *testing.T) {
+	linuxTools(t)
 	got := promptBash(t, []byte("name=m\nnetwork=internet\n"),
 		`a=${PS1@P}; printf 'name=m\nnetwork=closed\n' > machine; for c in "${PROMPT_COMMAND[@]}"; do eval "$c"; done; b=${PS1@P}; `+
 			`[[ $a == *'[01;38;5;114m'* && $b == *'[01;38;5;245m'* ]] && echo changed`, false)
@@ -107,6 +109,7 @@ func TestPromptModeChanges(t *testing.T) {
 // Our prompt wins over the distros' /etc/skel/.bashrc at the first
 // prompt; the user's own PS1 and later PROMPT_COMMAND stay.
 func TestPromptDistroDefaults(t *testing.T) {
+	linuxTools(t)
 	debianSkel := `color_prompt=yes
 if [ "$color_prompt" = yes ]; then
     PS1='${debian_chroot:+($debian_chroot)}\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '

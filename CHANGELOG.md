@@ -21,15 +21,77 @@ section after the version it tags).
 - The VNC desktop's xterm copies to the host with Ctrl+Shift+C only, not
   on every selection.
 
+- **macOS on Apple Silicon** (preview, macOS 15+): `vmchamp-darwin-arm64`
+  in each release. vm machines run on libkrun, built in (thanks to thurti
+  for PR 29); container machines on Colima, OrbStack or Docker Desktop.
+  More: guide/macos.md.
+
+- `start --desktop` on a Mac: a vm machine shows its desktop in vmchamp's own
+  window (the machine's screen, host keyboard layout); containers use TigerVNC.
+
+- Mac desktop window: the clipboard both ways (copies out only while it has
+  the focus) and Cmd+C/V/X/A/Z as on a Mac. More: guide/macos.md#the-desktop.
+
+- macOS: vm machines get the USB devices of `devices` over USB/IP,
+  through vmchamp's USB helper (a launchd daemon setup installs with
+  sudo). More: guide/macos.md#usb-devices.
+
+- macOS: theme `auto` asks the terminal, as on Linux; without an answer
+  it follows the Mac's dark mode.
+
+- macOS: `vmchamp-notify --popup` shows a dialog with an OK button, not a
+  notice.
+
+- macOS: `vmchamp mounts open` mounts a dir of a machine with the Mac's
+  own NFS client: no sudo, no macFUSE. More: guide/mounts.md#on-a-mac.
+
+- macOS: a vm machine's disk file shrinks while it runs, when the guest
+  frees space (not only at `stop`).
+
+- `VMCHAMP_KRUN` names another `vmchamp-krun`, the helper that runs VMs
+  on macOS (for development).
+
 ### Changed
+
+- On a Mac, `status` and `setup` name the app a container machine runs
+  in (`container in Docker Desktop`), with the kernel of the engine VM
+  instead of the host's. `ls` names the engine of each machine when they
+  are on more than one (also docker and podman on Linux).
+
+- `self repair` on a Mac removes the machines' vmchamp of earlier
+  versions, which each upgrade left in the cache.
+
+- On an arm64 host, `distro=arch` and `distro=cachyos` say that they
+  have no arm64 image, instead of an unknown name.
+
+- On a Mac, `self status --verbose` says where the engine comes from (a
+  docker context) and names other engines that answer, with the switch.
+
+- On a Mac, a new container machine names its engine when other engines
+  answer too (Docker Desktop's install makes its context current).
 
 - `vmchamp setup` and `vmchamp self status` list an installed but
   stopped engine too, as `not running`, also when no engine runs at all.
+  On a Mac each of Colima, OrbStack and Docker Desktop.
+
+- setup on a Mac: with backend `vm`, alma8 is grey, `container only here`.
 
 - `vmchamp features new` makes the file and opens no editor, with a
   terminal or without: `vmchamp features edit` opens it.
 
 ### Fixed
+
+- `start --desktop` on a Mac: a viewer that ends at once is an error with
+  what it said; before, no window came up and start said nothing.
+
+- On a Mac, a docker context whose engine is not running at all (Docker
+  Desktop quit, its context still current) no longer stops vm builds.
+
+- On a Mac, a vm machine can no longer boot twice: its vm process holds a
+  lock on the disk while it runs (libkrun locks none, unlike QEMU).
+
+- A container machine whose network helper fails to start is stopped,
+  not left running without it.
 
 - `vmchamp fork` works with a target whose ~/.bashrc prints something,
   and with a RemoteCommand or forwards in your ssh config for it.
@@ -51,6 +113,20 @@ section after the version it tags).
 
 - `vmchamp start` shows each step while the login machine renews the
   Claude Code or Codex login, and goes on as soon as the new token is there.
+
+### Internal
+
+- macOS hosts: process checks, runtime dir and the machines' vmchamp per
+  arch behind per-OS code; engines found on a Mac (Colima, OrbStack,
+  Docker Desktop), notices through osascript; Linux unchanged.
+
+- Unit tests keep out of the user's cache and runtime dirs (macOS too).
+
+- THIRD-PARTY-GO.txt lists the Go modules of the macOS binary too (one
+  list for linux/amd64 and darwin/arm64).
+
+- The macOS bundle's THIRD-PARTY.txt carries krun-rutabaga-gfx's own
+  BSD-3-Clause licence; THIRD-PARTY.md names SDL3 and libvncclient.
 
 ## v0.1.0-beta.3 — 2026-12-16
 

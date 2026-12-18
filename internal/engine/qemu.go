@@ -1,0 +1,139 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"time"
+)
+
+// qemu is the hypervisor of Linux: QEMU with KVM, a virtiofsd per share and
+// vhost-device-vsock. Its argv is in vmargs.go, its control socket's
+// protocol in qmp.go.
+type qemu struct{}
+
+func (qemu) name() string    { return "qemu" }
+func (qemu) pidFile() string { return qemuPidFile }
+func (qemu) errFile() string { return qemuErrFile }
+
+func (qemu) helpers() []string {
+	return []string{"qemu", "virtiofsd", "vsockwatch", "vsockd", "consoled"}
+}
+
+func (qemu) leftovers() []string {
+	return []string{qmpSockFile, statsQMPFile, usbQMPFile, displayQMPFile, qemuErrFile}
+}
+
+// start starts virtiofsd per share, vsockd and consoled as needed, then qemu.
+func (qemu) start(ctx context.Context, spec VMSpec) (int, error) {
+	dir := spec.RuntimeDir
+	for _, sh := range spec.Shares {
+		if err := startVirtiofsd(ctx, dir, sh, spec.shareSocket(sh)); err != nil {
+			return 0, fmt.Errorf("share %s: %w", sh.Dir, err)
+		}
+	}
+	if spec.Vsock {
+		if err := startVsockd(ctx, dir); err != nil {
+			return 0, err
+		}
+	}
+	if spec.ConsoleCap {
+		if err := startConsoled(ctx, dir, spec.ConsoleLog); err != nil {
+			return 0, err
+		}
+	}
+	return startQemu(ctx, spec)
+}
+
+// startQemu starts a detached qemu and waits for its pidfile and QMP socket.
+func startQemu(ctx context.Context, spec VMSpec) (int, error) {
+	dir := spec.RuntimeDir
+	bin, _, data, _, err := VMTools()
+	if err != nil {
+		return 0, fmt.Errorf("qemu: %w", err)
+	}
+	args := qemuArgs(spec, hostCPUVendor())
+	if data != "" {
+		args = append([]string{"-L", data}, args...)
+	}
+	errf, err := os.Create(filepath.Join(dir, qemuErrFile))
+	if err != nil {
+		return 0, err
+	}
+	defer errf.Close()
+	cmd := exec.Command(bin, args...)
+	if spec.GPU != "" {
+		if cmd, err = gpuQemuCmd(spec, bin, data, args); err != nil {
+			return 0, fmt.Errorf("qemu: %w", err)
+		}
+	}
+	cmd.Stdout, cmd.Stderr = errf, errf
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return 0, fmt.Errorf("qemu: %w", err)
+	}
+	exited := make(chan struct{})
+	go func() { cmd.Wait(); close(exited) }() // reaps it while we live
+	ready := func() bool {
+		pid, ok := vmAlive(dir)
+		return ok && pid == cmd.Process.Pid && isSocket(filepath.Join(dir, qmpSockFile))
+	}
+	if err := waitFor(ctx, 10*time.Second, exited, ready); err != nil {
+		cmd.Process.Kill()
+		return 0, fmt.Errorf("qemu: %w%s", err, logTail(errf.Name()))
+	}
+	return cmd.Process.Pid, nil
+}
+
+// qmpDo runs f on run's main QMP socket.
+func qmpDo(ctx context.Context, run string, f func(*qmpClient, context.Context) error) error {
+	q, err := dialQMP(ctx, filepath.Join(run, qmpSockFile))
+	if err != nil {
+		return err
+	}
+	defer q.Close()
+	return f(q, ctx)
+}
+
+func (qemu) powerdown(ctx context.Context, run string) error {
+	return qmpDo(ctx, run, (*qmpClient).SystemPowerdown)
+}
+
+func (qemu) quit(ctx context.Context, run string) error {
+	return qmpDo(ctx, run, (*qmpClient).Quit)
+}
+
+func (qemu) status(ctx context.Context, run string) (st string, err error) {
+	err = qmpDo(ctx, run, func(q *qmpClient, ctx context.Context) error {
+		st, err = q.QueryStatus(ctx)
+		return err
+	})
+	return st, err
+}
+
+func (qemu) cont(ctx context.Context, run string) error {
+	return qmpDo(ctx, run, (*qmpClient).Cont)
+}
+
+func (qemu) wakeup(ctx context.Context, run string) error {
+	return qmpDo(ctx, run, (*qmpClient).SystemWakeup)
+}
+
+func (qemu) use(_ context.Context, _ string, pid int) (vmUse, error) { return procUse(pid) }
+
+func (qemu) vsockUp(run string) bool { return vsockUp(run) }
+
+func (qemu) dialVsock(ctx context.Context, run string, port uint32) (net.Conn, error) {
+	return DialHybridVsock(ctx, filepath.Join(vsockdDir(run), vsockUDSSock), port)
+}
+
+func (qemu) lack() string { return noVMsReason(kvmLack("/dev/kvm"), vmReady, DetectVMHost) }
+
+// preflight: virtiofsd's sandbox may be refused here.
+func (qemu) preflight(ctx context.Context) error { return VirtiofsdReady(ctx) }
+
+func (qemu) caps() Caps { return vmCaps }

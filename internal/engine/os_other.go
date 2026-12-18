@@ -1,14 +1,13 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package engine
 
-// Non-Linux stubs: the vm backend is Linux-only; these let the rest build.
+// Stubs for other systems (os_linux.go, os_darwin.go): they let the rest build.
 
 import (
 	"errors"
 	"os"
 	"syscall"
-	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -23,12 +22,3 @@ func pingSocket() (int, error) {
 
 // dieWithParent: no Pdeathsig here; the child outlives a killed parent.
 func dieWithParent() *syscall.SysProcAttr { return nil }
-
-// openProc: no pidfds or /proc here, so no vm helper is ever found running.
-func openProc(pid int, name, dir string) (*vmProc, bool) { return nil, false }
-
-func (p *vmProc) close() {}
-
-func (p *vmProc) signal(sig unix.Signal) { unix.Kill(p.pid, sig) }
-
-func (p *vmProc) wait(d time.Duration) bool { return false }

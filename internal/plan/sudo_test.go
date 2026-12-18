@@ -12,6 +12,7 @@ import (
 
 // Setup grants sudo; NoSudo removes the sudoers file and root groups (sudo, docker; not users).
 func TestSetupSudo(t *testing.T) {
+	linuxTools(t)
 	m := newSetupMachine(t)
 	mc := Machine{User: "max", PubKey: "ssh-ed25519 AAAA", Hostname: "p"}
 	m.run(mc)
@@ -45,6 +46,7 @@ func TestSetupSudo(t *testing.T) {
 // NoSudo strips setuid/setgid bits except SetuidKeep's and those in
 // rootless Podman's storage, every start; sudo gives them back.
 func TestSetupSetuidOff(t *testing.T) {
+	linuxTools(t)
 	m := newSetupMachine(t)
 	modes := map[string]os.FileMode{
 		"usr/bin/sudo":        0o755 | os.ModeSetuid,

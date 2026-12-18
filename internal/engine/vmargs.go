@@ -64,6 +64,10 @@ type VMSpec struct {
 	MachineDir string
 	GPUMemMiB  int    // the GPU memory budget (GPUMemMiB)
 	GPUNode    string // the host's render node (GPURenderNode)
+	// Display: a screen (2D), a keyboard and a tablet, which
+	// vmchamp-gpuview shows (DisplaySocket). Only libkrun on macOS has it
+	// (krunSpec); QEMU ignores it.
+	Display bool
 }
 
 // VMDisk is a raw disk image. Serial is its virtio serial: the guest's

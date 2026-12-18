@@ -95,7 +95,7 @@ show.
 | `name` | machine name (ssh host NAME.vmchamp, in another setup NAME.ID.vmchamp); default: the directory name. Unique; fixed once the machine exists |
 | `backend` | `vm`: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; `container`: a container of the host's engine (Docker or Podman), for hosts without VMs; it shares the host's kernel |
 | `engine` | container only: which engine; ←→ goes through docker's and podman's. One that answers here shows its version and socket. If docker or podman has none that takes container machines, it is grey with why (`not installed`, `not running`, `no access`, or one that cannot: `in its own VM`, `rootful only`, `rootless only`), also when no engine socket is there at all; the line below the form says more, and the form does not save it. A stopped engine shows only `not running`: start it yourself, then run setup again. Another engine makes the machine anew there |
-| `linux` | the Linux and its version; see [distros](distros.md) |
+| `linux` | the Linux and its version; see [distros](distros.md). On a Mac with backend `vm`, alma8 is grey (`container only here`) and the form does not save it |
 | `size` | vm only: `small` (2 CPUs, 4 GiB), `medium` (4, 8 GiB; default), `large` (8, 16 GiB), `max`. The steps depend on the host: only those that fit it are offered (no `large` on a small host), `max` always |
 | `network` | `all`: everything; `internet`: the internet only, no LAN or host; `filtered`: only what you allow (`vmchamp filter`); `closed`: no network. While the machine runs, also `internet (until stop)` and `all (until stop)`: only until it stops, the saved mode stays; each only when it is not the saved mode, neither from `closed`. See [network modes](network.md) |
 | `sudo` | `yes`: sudo without a password (default); `no`: no sudo, no root at all (below) |
@@ -111,7 +111,7 @@ Under advanced (Enter opens it):
 | `cpus`, `memory` | vm only: a custom size |
 | `disk` | vm only: 10 to 2048 GiB, default 100, for the image, packages and Docker's data; the host holds only what is written. A disk only grows: a smaller one is a new machine |
 | `git` | take over the host's git identity; default yes |
-| `nested` | vm only: VMs inside the machine (nested KVM); the user joins group `kvm` |
+| `nested` | vm only: VMs inside the machine (nested KVM); the user joins group `kvm`. On a Mac from M3 and macOS 15 on |
 | `clone` | `/work` is a git repo of the machine itself (below) |
 | `clipboard` | `yes`: `vmchamp-copy` sets the host clipboard with a notification; `quiet`: without; `no`: refused, and the desktop's viewer passes no text between host and machine; applies at once |
 | `notify` | `yes` (default): `vmchamp-notify` shows its notices on this host's desktop, or in your ssh terminal; `no`: nothing; applies at once |
@@ -215,6 +215,9 @@ A QEMU VM with the distro's own kernel, the default where possible. It needs
 built into vmchamp. Base disks are made in a builder VM. Where AppArmor
 restricts user namespaces, see [AppArmor and virtiofsd](self.md#apparmor-and-virtiofsd).
 
+On a Mac it is libkrun instead of QEMU, also built in, and needs Apple Silicon
+and macOS 14 ([macOS](install.md#macos)).
+
 ### Backend container
 
 A container on the host's engine, for hosts without VMs. It shares the host's
@@ -223,6 +226,9 @@ kernel, takes the host's memory minus 2 GiB, and has no disk size or nested.
 - Supported: rootful Docker and rootless Podman with cgroup v2. Refused:
   rootful Podman, rootless Docker, userns-remap, cgroup v1, remote engines
   (tcp, Docker Desktop, Colima).
+- On a Mac that is different: there Colima, OrbStack and Docker Desktop are
+  accepted (Docker Desktop is not tested). The engine runs in one Linux VM,
+  and all container machines share its kernel; with vm each has its own.
 - A container stays on its engine, whatever `DOCKER_HOST` says. Picking another
   engine in setup recreates the machine there; settings, home and rules stay.
 - New user namespaces and kernel keyrings are refused, unless a feature needs
@@ -244,7 +250,7 @@ one. If you have no access to a picked device on the host, setup asks
 when it saves. The setting keeps
 `vendor:product:serial` (`vmchamp setup devices=0fcf:1009:A1B2`,
 `devices=none`): a device without a serial is picked only while just one
-of its kind is plugged in.
+of its kind is plugged in. Not on a Mac: macOS keeps USB devices to itself.
 
 - **Live.** While the machine runs, vmchamp plugs a picked device in when
   it appears and out when it goes, also after a replug. `vmchamp status`

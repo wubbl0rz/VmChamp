@@ -25,6 +25,8 @@ import (
 	"strings"
 
 	docker "github.com/fsouza/go-dockerclient"
+
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 )
 
 // ContainerSSH returns c, a netd-forwarded connection whose sshd already
@@ -139,11 +141,11 @@ func dialNetdForward(ctx context.Context, ep Endpoint, eng, name string) io.Read
 
 // netdForwards tells whether netd pid serves name on ep with its ssh forward on port.
 func netdForwards(pid int, ep Endpoint, name string, port int) bool {
-	b, err := procCmdline(pid)
+	b, err := hostproc.Cmdline(pid)
 	if err != nil {
 		return false
 	}
-	return netdArgsForward(strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00"), ep, name, port)
+	return netdArgsForward(hostproc.Args(b), ep, name, port)
 }
 
 func netdArgsForward(argv []string, ep Endpoint, name string, port int) bool {

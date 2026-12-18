@@ -79,8 +79,9 @@ out)
 	[ "${FAKE_BUILD:-}" != fail ] || { echo "fake build: failed" >&2; exit 1; }
 	[ "$from" != recorded ] || [ -s "$ctx/vmassets-amd64.tar.xz" ] || { echo "fake build: no bundle in $ctx" >&2; exit 1; }
 	[ "$vfrom" != recorded ] || [ -s "$ctx/viewer-amd64.tar.xz" ] || { echo "fake build: no viewer bundle in $ctx" >&2; exit 1; }
+	[ -s "$ctx/vmassets-darwin-arm64.tar.xz" ] || { echo "fake build: no macOS bundle in $ctx" >&2; exit 1; }
 	cd "$dest"
-	for f in vmchamp-linux-amd64 vmassets-amd64.tar.xz viewer-amd64.tar.xz vmchamp-$ver-sources.tar.xz THIRD-PARTY-GO.txt vmchamp_${ver}_amd64.deb vmchamp-$ver-1.x86_64.rpm; do
+	for f in vmchamp-linux-amd64 vmassets-amd64.tar.xz viewer-amd64.tar.xz vmchamp-darwin-arm64 vmassets-darwin-arm64.tar.xz vmchamp-$ver-sources.tar.xz THIRD-PARTY-GO.txt vmchamp_${ver}_amd64.deb vmchamp-$ver-1.x86_64.rpm; do
 		echo "$f" >"$f"
 	done
 	sha256sum vmchamp-linux-amd64 vmassets-amd64.tar.xz viewer-amd64.tar.xz vmchamp-$ver-sources.tar.xz THIRD-PARTY-GO.txt vmchamp_${ver}_amd64.deb vmchamp-$ver-1.x86_64.rpm >SHA256SUMS
@@ -144,6 +145,8 @@ outer:
 	write(t, filepath.Join(r, "tools/qemu-static/vmassets-amd64.sha256"), sum+"  vmassets-amd64.tar.xz\n", 0o644)
 	vsum := strings.Repeat("cd", 32)
 	write(t, filepath.Join(r, "tools/viewer-static/viewer-amd64.sha256"), vsum+"  viewer-amd64.tar.xz\n", 0o644)
+	dsum := strings.Repeat("ef", 32)
+	write(t, filepath.Join(r, "tools/vmassets-darwin/vmassets-darwin-arm64.sha256"), dsum+"  vmassets-darwin-arm64.tar.xz\n", 0o644)
 	cache := filepath.Join(d, "cache")
 	write(t, filepath.Join(r, "tools/vmassets.sh"), `#!/bin/sh
 c=`+cache+` s=`+sum+` plan=${FAKE_PLAN:-cache abababab… · cached}
@@ -151,6 +154,7 @@ if [ "$1" = --viewer ]; then
 	shift
 	c=`+cache+`/viewer s=`+vsum+` plan=${FAKE_VIEWER_PLAN:-cache cdcdcdcd… · cached}
 fi
+[ "$2" != darwin-arm64 ] || s=`+dsum+` plan=${FAKE_DARWIN_PLAN:-cache efefefef… · cached}
 case $1 in
 plan) echo "$plan" ;;
 get) mkdir -p $c && echo bundle >$c/$s.tar.xz ;;
@@ -285,6 +289,16 @@ func TestReleaseCheckFails(t *testing.T) {
 	s := newSandbox(t)
 	out, err := s.run(t, []string{"FAKE_CHECK=fail"}, "--yes", "--no-repo", "v9.9.9")
 	mustFail(t, out, err, "the checks in the build container failed", "THIRD-PARTY-GO.txt is stale")
+	s.untouched(t)
+}
+
+// A release never builds the macOS bundle (only a Mac can): one that is
+// not here and no release has stops the preflight, before any tag.
+func TestReleaseNoDarwinBundle(t *testing.T) {
+	s := newSandbox(t)
+	out, err := s.run(t, []string{"FAKE_DARWIN_PLAN=build efefefef… · new: no release has it; built here (on a Mac)"}, "--yes", "--no-repo", "v9.9.9")
+	mustFail(t, out, err, "the macOS bundle efefefef… is not here and no release has it",
+		"build it on a Mac (tools/vmassets-darwin/build.sh), then here: VMASSETS_URL=file://<its out folder> tools/vmassets.sh get darwin-arm64")
 	s.untouched(t)
 }
 

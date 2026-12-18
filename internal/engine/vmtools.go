@@ -19,7 +19,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// vmAssets is the embedded vmassets-<goarch>.tar.xz (tools/qemu-static),
+// vmAssets is the embedded vmassets-<goarch>.tar.xz (tools/qemu-static), on
+// macOS vmassets-darwin-<goarch>.tar.xz (tools/vmassets-darwin, kruntool.go);
 // nil when built without the vmassets tag.
 var vmAssets []byte
 
@@ -28,6 +29,9 @@ const (
 	SourceEmbedded = "embedded"
 	SourceEnv      = "env"
 )
+
+// krunBin runs a vm on macOS (cmd/vmchamp-krun).
+const krunBin = "vmchamp-krun"
 
 var errVMToolMissing = errors.New("not found")
 
@@ -274,7 +278,7 @@ func untarXZ(dir string, b []byte) error {
 			}
 		case tar.TypeReg:
 			mode := os.FileMode(0o644)
-			if b := filepath.Base(name); b == "virtiofsd" || b == vsockdName || b == viewerBin || b == gpuViewBin || strings.HasPrefix(b, "qemu-system-") {
+			if b := filepath.Base(name); b == "virtiofsd" || b == vsockdName || b == viewerBin || b == krunBin || b == gpuViewBin || strings.HasPrefix(b, "qemu-system-") {
 				mode = 0o755
 			}
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

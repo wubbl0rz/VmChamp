@@ -20,12 +20,10 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
-
-// sunPathMax is sockaddr_un's sun_path size, the NUL included.
-const sunPathMax = 108
 
 // sockNameMax fits the longest socket name in a runtime dir (vsock/vsock-vu.sock).
 const sockNameMax = 24
@@ -36,6 +34,7 @@ var helperExes = map[string][]string{
 	"qemu":      {qemuBin},
 	"virtiofsd": {"virtiofsd"},
 	"vsockd":    {vsockdName},
+	"krun":      {krunBin},
 }
 
 // selfHelpers maps pidfile names of vmchamp's own helpers to their
@@ -54,16 +53,14 @@ var supervisors = []string{"vsockwatch"}
 // (or a path in it) among its arguments. A reused pid fails that (dir is a
 // private 0700 dir), and so does a zombie (no argv).
 func selfIs(pid int, sub, dir string) bool {
-	proc := "/proc/" + strconv.Itoa(pid)
-	var st unix.Stat_t
-	if unix.Stat(proc, &st) != nil || int(st.Uid) != os.Getuid() {
+	if uid, ok := hostproc.UID(pid); !ok || uid != os.Getuid() {
 		return false
 	}
-	b, err := procCmdline(pid)
+	b, err := hostproc.Cmdline(pid)
 	if err != nil {
 		return false
 	}
-	s, args := internalSub(strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00"))
+	s, args := internalSub(hostproc.Args(b))
 	if s != sub {
 		return false
 	}
@@ -71,54 +68,6 @@ func selfIs(pid int, sub, dir string) bool {
 	return slices.ContainsFunc(args, func(a string) bool {
 		return a == dir || strings.HasPrefix(a, dir+"/")
 	})
-}
-
-// cmdlineWait bounds procCmdline's wait for a process in execve.
-const cmdlineWait = time.Second
-
-// procCmdline is /proc/<pid>/cmdline once the process is past execve. Right
-// after cmd.Start the child may still show its parent's argv (PF_FORKNOEXEC
-// set) and then briefly none, so a live user process is waited for up to
-// cmdlineWait; a zombie or kernel thread never gets one.
-func procCmdline(pid int) ([]byte, error) {
-	proc := "/proc/" + strconv.Itoa(pid)
-	end := time.Now().Add(cmdlineWait)
-	for wait := 100 * time.Microsecond; ; wait = min(2*wait, 10*time.Millisecond) {
-		// stat first: once it shows the exec done, cmdline is the new one.
-		st, err := os.ReadFile(proc + "/stat")
-		if err != nil {
-			return nil, err
-		}
-		b, err := os.ReadFile(proc + "/cmdline")
-		if err != nil || time.Now().After(end) {
-			return b, err
-		}
-		live, forked := procState(string(st))
-		if !live || len(b) > 0 && !forked {
-			return b, nil
-		}
-		time.Sleep(wait)
-	}
-}
-
-// procState parses a /proc/<pid>/stat line: live means it has or will have an
-// argv (not dead, zombie or kernel thread), forked that it has not exec'd since fork.
-func procState(stat string) (live, forked bool) {
-	i := strings.LastIndexByte(stat, ')')
-	if i < 0 {
-		return false, false
-	}
-	// f[0] is field 3 (state), f[6] field 9 (flags).
-	f := strings.Fields(stat[i+1:])
-	if len(f) < 7 || strings.ContainsAny(f[0], "ZXx") {
-		return false, false
-	}
-	flags, err := strconv.ParseUint(f[6], 10, 64)
-	const pfForkNoExec, pfKthread = 0x40, 0x00200000
-	if err != nil || flags&pfKthread != 0 {
-		return false, false
-	}
-	return true, flags&pfForkNoExec != 0
 }
 
 // helperIs tells whether pid is the helper of pidfile name in dir.
@@ -216,13 +165,13 @@ func PortsDirs() []string {
 	return dirs
 }
 
-// portsBases are the parents of PortsDir: logind's, then /tmp's.
+// portsBases are the parents of PortsDir: userRunDir's, then /tmp's.
 func portsBases() []string {
 	return []string{filepath.Join(userRunDir(), "vmchamp"), filepath.Join(portsTmp, "vmchamp-"+strconv.Itoa(os.Getuid()))}
 }
 
 // userBase is the user's vmchamp dir independent of $XDG_RUNTIME_DIR and
-// $TMPDIR (logind's if present, else /tmp's), for what every vmchamp of the
+// $TMPDIR (userRunDir's if present, else /tmp's), for what every vmchamp of the
 // user must find: the ports registry and container netds' runtime dirs.
 func userBase() string {
 	bases := portsBases()
@@ -232,20 +181,27 @@ func userBase() string {
 	return bases[1]
 }
 
-// userRunOK tells whether logind's dir of the user exists and is theirs.
+// userRunOK tells whether userRunDir exists and is the user's.
 func userRunOK() bool {
 	var st unix.Stat_t
 	x := userRunDir()
 	return unix.Stat(x, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR && int(st.Uid) == os.Getuid()
 }
 
-// userRunDir is logind's runtime dir of the user; tests override it.
+// userRunDir is the user's runtime dir (osUserRunDir: logind's on
+// Linux); tests override it.
 var userRunDir = func() string {
 	if d := os.Getenv(TestUserRunEnv); d != "" {
 		return d
 	}
-	return "/run/user/" + strconv.Itoa(os.Getuid())
+	return osUserRunDir()
 }
+
+// UserRunDir is the user's runtime dir apart from $XDG_RUNTIME_DIR:
+// logind's on Linux, darwinRunDir on macOS (made if missing), "" else.
+// What the host keeps for this boot goes there when $XDG_RUNTIME_DIR is
+// unset or unusable.
+func UserRunDir() string { return userRunDir() }
 
 // TestUserRunEnv (tests only) replaces logind's runtime dir so other
 // packages' tests keep out of the registry every vmchamp of the user shares.
@@ -256,7 +212,7 @@ var portsTmp = "/tmp"
 
 // vmRuntimePath is vmRuntimeDir's dir and its parent, made or not.
 func vmRuntimePath(name string) (base, dir string) {
-	// Without $XDG_RUNTIME_DIR (cron, su, a service) use logind's dir if there:
+	// Without $XDG_RUNTIME_DIR (cron, su, a service; macOS) use userRunDir if there:
 	// else machines started from a session would look stopped.
 	for _, x := range []string{os.Getenv("XDG_RUNTIME_DIR"), userRunDir()} {
 		if !filepath.IsAbs(x) {
@@ -376,16 +332,14 @@ func readPid(path string) (int, error) {
 
 // exeIs tells whether pid runs one of exes (base names); not a reused pid or zombie.
 func exeIs(pid int, exes []string) bool {
-	proc := "/proc/" + strconv.Itoa(pid)
-	p, err := os.Readlink(proc + "/exe")
+	p, err := hostproc.Exe(pid)
 	if err != nil {
 		// /proc/<pid>/exe is denied under another gid (sg docker, newgrp) by the
 		// kernel's ptrace check; argv[0] of our own process is readable.
-		var st unix.Stat_t
-		if unix.Stat(proc, &st) != nil || int(st.Uid) != os.Getuid() {
+		if uid, ok := hostproc.UID(pid); !ok || uid != os.Getuid() {
 			return false
 		}
-		b, err := procCmdline(pid)
+		b, err := hostproc.Cmdline(pid)
 		if err != nil || len(b) == 0 {
 			return false
 		}
@@ -409,16 +363,36 @@ func helperPid(path string) (int, bool) {
 	return pid, true
 }
 
-// vmAlive returns the machine's qemu pid if it runs.
+// vmAlive returns the pid of the machine's vm process if it runs.
 func vmAlive(runtimeDir string) (int, bool) {
-	return helperPid(filepath.Join(runtimeDir, qemuPidFile))
+	return helperPid(filepath.Join(runtimeDir, hyper.pidFile()))
 }
 
-// vmProc waits by pidfd, so there are no pid reuse races.
-type vmProc struct {
-	pid int
-	fd  int
+// vmProc is an open helper process (hostproc.Proc: a pidfd on Linux, so
+// no pid reuse races).
+type vmProc struct{ p *hostproc.Proc }
+
+// openProc opens pid if it still is the helper of pidfile name in the
+// runtime dir dir (helperIs).
+func openProc(pid int, name, dir string) (*vmProc, bool) {
+	p, err := hostproc.Open(pid)
+	if err != nil {
+		return nil, false
+	}
+	if !helperIs(pid, name, dir) { // checked after the open: p is this process
+		p.Close()
+		return nil, false
+	}
+	return &vmProc{p}, true
 }
+
+func (p *vmProc) close() { p.p.Close() }
+
+func (p *vmProc) signal(sig unix.Signal) { p.p.Signal(sig) }
+
+// wait tells whether the process ended within d. For a child, ended means
+// a zombie: the caller reaps it.
+func (p *vmProc) wait(d time.Duration) bool { return p.p.Wait(d) }
 
 // kill ends p: SIGTERM, then SIGKILL after grace.
 func (p *vmProc) kill(grace time.Duration) {
@@ -474,9 +448,8 @@ func vmCleanup(runtimeDir string) []int {
 	return pids
 }
 
-// vmStart ends stale helpers in the runtime dir, starts virtiofsd per share,
-// vsockd and consoled as needed, then qemu, all detached, and returns qemu's
-// pid once its pidfile and QMP socket exist. The caller's forwarder
+// vmStart ends stale helpers in the runtime dir and starts spec on this
+// host's hypervisor, returning the vm process's pid. The caller's forwarder
 // (spec.NetSocket) must already listen. A running machine is an error.
 func vmStart(ctx context.Context, spec VMSpec) (int, error) {
 	if err := checkSpec(spec); err != nil {
@@ -489,8 +462,8 @@ func vmStart(ctx context.Context, spec VMSpec) (int, error) {
 	if err := ownDir(dir); err != nil {
 		return 0, err
 	}
-	killHelpers(dir, "qemu", "virtiofsd", "vsockwatch", "vsockd", "consoled")
-	for _, f := range []string{qmpSockFile, statsQMPFile, usbQMPFile, displayQMPFile, qemuErrFile} {
+	killHelpers(dir, hyper.helpers()...)
+	for _, f := range hyper.leftovers() {
 		os.Remove(filepath.Join(dir, f))
 	}
 	if spec.NetSocket != "" {
@@ -498,32 +471,11 @@ func vmStart(ctx context.Context, spec VMSpec) (int, error) {
 			return 0, fmt.Errorf("vm %s: no network socket %s", spec.Name, spec.NetSocket)
 		}
 	}
-	ok := false
-	defer func() {
-		if !ok {
-			killHelpers(dir, "qemu", "virtiofsd", "vsockwatch", "vsockd", "consoled")
-		}
-	}()
-	for _, sh := range spec.Shares {
-		if err := startVirtiofsd(ctx, dir, sh, spec.shareSocket(sh)); err != nil {
-			return 0, fmt.Errorf("vm %s: share %s: %w", spec.Name, sh.Dir, err)
-		}
-	}
-	if spec.Vsock {
-		if err := startVsockd(ctx, dir); err != nil {
-			return 0, fmt.Errorf("vm %s: %w", spec.Name, err)
-		}
-	}
-	if spec.ConsoleCap {
-		if err := startConsoled(ctx, dir, spec.ConsoleLog); err != nil {
-			return 0, fmt.Errorf("vm %s: %w", spec.Name, err)
-		}
-	}
-	pid, err := startQemu(ctx, spec)
+	pid, err := hyper.start(ctx, spec)
 	if err != nil {
+		killHelpers(dir, hyper.helpers()...)
 		return 0, fmt.Errorf("vm %s: %w", spec.Name, err)
 	}
-	ok = true
 	return pid, nil
 }
 
@@ -661,46 +613,6 @@ func pinError(err error) error {
 	return err
 }
 
-// startQemu starts a detached qemu and waits for its pidfile and QMP socket.
-func startQemu(ctx context.Context, spec VMSpec) (int, error) {
-	dir := spec.RuntimeDir
-	bin, _, data, _, err := VMTools()
-	if err != nil {
-		return 0, fmt.Errorf("qemu: %w", err)
-	}
-	args := qemuArgs(spec, hostCPUVendor())
-	if data != "" {
-		args = append([]string{"-L", data}, args...)
-	}
-	errf, err := os.Create(filepath.Join(dir, qemuErrFile))
-	if err != nil {
-		return 0, err
-	}
-	defer errf.Close()
-	cmd := exec.Command(bin, args...)
-	if spec.GPU != "" {
-		if cmd, err = gpuQemuCmd(spec, bin, data, args); err != nil {
-			return 0, fmt.Errorf("qemu: %w", err)
-		}
-	}
-	cmd.Stdout, cmd.Stderr = errf, errf
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		return 0, fmt.Errorf("qemu: %w", err)
-	}
-	exited := make(chan struct{})
-	go func() { cmd.Wait(); close(exited) }() // reaps it while we live
-	ready := func() bool {
-		pid, ok := vmAlive(dir)
-		return ok && pid == cmd.Process.Pid && isSocket(filepath.Join(dir, qmpSockFile))
-	}
-	if err := waitFor(ctx, 10*time.Second, exited, ready); err != nil {
-		cmd.Process.Kill()
-		return 0, fmt.Errorf("qemu: %w%s", err, logTail(errf.Name()))
-	}
-	return cmd.Process.Pid, nil
-}
-
 // waitFor polls cond until it holds, exited closes or d passes: the helpers
 // signal readiness only by the file they create.
 func waitFor(ctx context.Context, d time.Duration, exited <-chan struct{}, cond func() bool) error {
@@ -742,46 +654,41 @@ func logTail(path string) string {
 	return ": " + s
 }
 
-// vmStop powers the guest down via QMP (repeated every 5 s) up to timeout
-// (not at all a guest that does not run), then quit, SIGTERM, SIGKILL; then ends the helpers and removes the runtime dir.
+// vmStop powers the guest down (repeated every 5 s) up to timeout (not at
+// all a guest that does not run), then quit, SIGTERM, SIGKILL; then ends the helpers and removes the runtime dir.
 func vmStop(ctx context.Context, runtimeDir string, timeout time.Duration) error {
 	defer vmCleanup(runtimeDir)
 	pid, ok := vmAlive(runtimeDir)
 	if !ok {
 		return nil
 	}
-	p, ok := openProc(pid, "qemu", runtimeDir)
+	p, ok := openVM(pid, runtimeDir)
 	if !ok {
 		return nil
 	}
 	defer p.close()
-	qmpCall := func(f func(*qmpClient, context.Context) error) error {
+	call := func(f func(context.Context, string) error) error {
 		c, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		q, err := dialQMP(c, filepath.Join(runtimeDir, qmpSockFile))
-		if err != nil {
-			return err
-		}
-		defer q.Close()
-		return f(q, c)
+		return f(c, runtimeDir)
 	}
 	// A guest that does not run (QEMU paused it after a failed disk write,
 	// it is paused, it crashed) cannot answer the power button: no grace
 	// time for it. One that sleeps is woken for it.
 	var st string
-	qmpCall(func(q *qmpClient, c context.Context) (err error) { st, err = q.QueryStatus(c); return })
+	call(func(c context.Context, run string) (err error) { st, err = hyper.status(c, run); return })
 	switch st {
 	case "", "running":
 	case "suspended":
-		qmpCall((*qmpClient).SystemWakeup)
+		call(hyper.wakeup)
 	default:
 		timeout = 0
 	}
 	// A press before the guest's logind is up gets lost, so press again.
 	pressed := false
 	for end := time.Now().Add(timeout); time.Until(end) > 0; {
-		if qmpCall((*qmpClient).SystemPowerdown) != nil {
-			// QMP gone: qemu may just have ended, powered off.
+		if call(hyper.powerdown) != nil {
+			// No answer: the vm may just have ended, powered off.
 			if pressed && p.wait(time.Second) {
 				return nil
 			}
@@ -792,12 +699,12 @@ func vmStop(ctx context.Context, runtimeDir string, timeout time.Duration) error
 			return nil
 		}
 	}
-	if qmpCall((*qmpClient).Quit) == nil && p.wait(5*time.Second) {
+	if call(hyper.quit) == nil && p.wait(5*time.Second) {
 		return nil
 	}
 	p.kill(5 * time.Second)
 	if !p.wait(0) {
-		return fmt.Errorf("qemu %d does not end", pid)
+		return fmt.Errorf("%s %d does not end", hyper.name(), pid)
 	}
 	return nil
 }

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 )
 
 // The lock file of a bridge says who holds it, as Lock and SetReady write
@@ -118,7 +120,7 @@ func Holding(path string) (h Holder, ok bool, err error) {
 	} else if err != nil {
 		return Holder{}, false, err
 	}
-	if h.PID == 0 || !hasOpen(h.PID, path) {
+	if h.PID == 0 || !hostproc.HasOpen(h.PID, path) {
 		return Holder{}, false, nil
 	}
 	return h, true, nil
@@ -243,7 +245,7 @@ func Stop(path string) error {
 		case pid == os.Getpid():
 			return errors.New("bridge: the lock is held by this process")
 		case !signaled:
-			if !hasOpen(pid, path) {
+			if !hostproc.HasOpen(pid, path) {
 				return fmt.Errorf("bridge: process %d holds no lock %s: not stopped", pid, path)
 			}
 			if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
@@ -252,7 +254,7 @@ func Stop(path string) error {
 			syscall.Kill(pid, syscall.SIGCONT)
 			signaled = true
 		case !killed && time.Now().After(deadline):
-			if !hasOpen(pid, path) {
+			if !hostproc.HasOpen(pid, path) {
 				return fmt.Errorf("bridge: process %d holds no lock %s: not stopped", pid, path)
 			}
 			if err := killGroup(pid); err != nil && !errors.Is(err, syscall.ESRCH) {
@@ -326,21 +328,8 @@ func Ready(path string) bool {
 	return err == nil && h.Ready && Running(path) && !procStopped(h.PID)
 }
 
-// procStopped tells whether process pid is stopped (state T or t in
-// /proc/<pid>/stat); not knowing is no.
-func procStopped(pid int) bool {
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return false
-	}
-	// pid (comm) state …: comm may hold anything, the state follows its
-	// last ')'.
-	i := strings.LastIndexByte(string(b), ')')
-	if i < 0 || i+2 >= len(b) {
-		return false
-	}
-	return b[i+2] == 'T' || b[i+2] == 't'
-}
+// procStopped tells whether process pid is stopped; not knowing is no.
+func procStopped(pid int) bool { return hostproc.Stopped(pid) }
 
 // ErrGone is how WaitReady ends when the bridge it waits for is gone
 // before it was ready.

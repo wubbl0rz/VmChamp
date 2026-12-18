@@ -99,6 +99,7 @@ func selfBrief(sections []check.Section) []string {
 		}
 	}
 	add("/dev/kvm", "")
+	add("hypervisor", "") // macOS
 	add("machines", "")
 	add("total", " used")
 	add("free space", " free")

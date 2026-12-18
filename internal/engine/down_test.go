@@ -104,9 +104,32 @@ func TestNewClientDown(t *testing.T) {
 	if err == nil || errors.Is(err, ErrDefaultEngineDown) || !PermissionDenied(err) {
 		t.Errorf("DOCKER_HOST, denied: %v", err)
 	}
+
+	// Named, but its socket is not there. On Linux still the user's to
+	// fix: an error, no builder VM (review R2).
+	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "docker.sock"))
+	onHost(t, "linux")
+	_, err = NewClient(ctx)
+	if err == nil || errors.Is(err, ErrDefaultEngineDown) {
+		t.Errorf("linux, DOCKER_HOST, no socket: %v", err)
+	}
+	if use, uerr := useBuilder(err, true); use || uerr == nil {
+		t.Errorf("linux, DOCKER_HOST, no socket: builder %v, %v", use, uerr)
+	}
+	// On a Mac (Docker Desktop quit, its context still the current one): no
+	// engine, so vm bases build in the builder.
+	onHost(t, "darwin")
+	_, err = NewClient(ctx)
+	if !errors.Is(err, ErrDefaultEngineDown) {
+		t.Errorf("mac, DOCKER_HOST, no socket: %v", err)
+	}
+	if use, uerr := useBuilder(err, true); !use || uerr != nil {
+		t.Errorf("mac, DOCKER_HOST, no socket: builder %v, %v", use, uerr)
+	}
 }
 
 func TestUseBuilder(t *testing.T) {
+	linuxTexts(t)
 	denied := &downError{ep: Endpoint{Host: "unix:///d", Source: defaultSource}, err: errors.New("connect: permission denied")}
 	refused := &downError{ep: Endpoint{Host: "unix:///d", Source: defaultSource}, err: errors.New("cannot connect")}
 	named := &downError{ep: Endpoint{Host: "unix:///d", Source: "$DOCKER_HOST"}, err: errors.New("connect: permission denied")}
@@ -141,6 +164,7 @@ func TestUseBuilder(t *testing.T) {
 }
 
 func TestConnectError(t *testing.T) {
+	linuxTexts(t)
 	denied := &downError{ep: Endpoint{Host: "unix:///d", Source: defaultSource}, err: errors.New("connect: permission denied")}
 	other := errors.New("docker context x has no docker endpoint")
 	for _, c := range []struct {
@@ -150,7 +174,7 @@ func TestConnectError(t *testing.T) {
 		want  error  // errors.Is the returned error
 		text  string // in the returned error
 	}{
-		{"no engine, no vm", ErrNoEngine, false, ErrNoMachines, "no usable /dev/kvm"},
+		{"no engine, no vm", ErrNoEngine, false, ErrNoMachines, NoVMs},
 		{"no engine, vm", ErrNoEngine, true, ErrNoEngine, ""},
 		{"denied", denied, false, denied, "usermod -aG docker"},
 		{"other", other, false, other, ""},

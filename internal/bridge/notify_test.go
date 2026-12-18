@@ -288,3 +288,13 @@ func TestRunNotifyPopup(t *testing.T) {
 		t.Errorf("off: %q, %d popups", got, len(pops))
 	}
 }
+
+// The log names the Notification Center on macOS, the wire word elsewhere.
+func TestShownBy(t *testing.T) {
+	if got := shownBy(NoticeDBus, "darwin"); got != "the Notification Center" {
+		t.Errorf("darwin: %q", got)
+	}
+	if got := shownBy(NoticeDBus, "linux"); got != NoticeDBus {
+		t.Errorf("linux: %q", got)
+	}
+}

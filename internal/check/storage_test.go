@@ -146,7 +146,7 @@ func TestStorageVM(t *testing.T) {
 		labels[it.Label] = it
 	}
 	vm := labels["vm backend"].Brief
-	for _, w := range []string{"builder 1.0 MiB", "base disks 1.0 MiB", "machines 1.0 MiB", "qemu 1.0 MiB"} {
+	for _, w := range []string{"builder 1.0 MiB", "base disks 1.0 MiB", "machines 1.0 MiB", vmToolsPart + " 1.0 MiB"} {
 		if !strings.Contains(vm, w) {
 			t.Errorf("vm line %q lacks %q", vm, w)
 		}

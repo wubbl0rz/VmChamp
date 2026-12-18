@@ -131,6 +131,7 @@ func TestInfoScript(t *testing.T) {
 
 // Setup records the machine in InfoFile, anew at every start.
 func TestSetupInfo(t *testing.T) {
+	linuxTools(t)
 	m := newSetupMachine(t)
 	mc := Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA", Hostname: "my-proj",
 		Name: "my_proj", SSH: "my_proj.1a2b.vmchamp", Kind: InfoKindVM, OwnKernel: true, CanNest: true, Linux: "debian-oldstable", Network: "all", HostAlias: "10.0.2.254",

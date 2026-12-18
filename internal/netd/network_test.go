@@ -70,10 +70,63 @@ docker0	000011AC	00000000	0001	0	0	0	0000FFFF	0	0	0
 tun0	0000000A	00000000	0001	0	0	0	000000FF	0	0	0
 bad	0000000A	00000000	0001	0	0	0	FF00FFFF	0	0	0
 `
-	got := parseRoutes(strings.NewReader(route))
+	got := routeNetworks(parseProcRoutes(strings.NewReader(route)))
 	want := []netip.Prefix{netip.MustParsePrefix("10.0.2.0/24"), netip.MustParsePrefix("172.17.0.0/16"), netip.MustParsePrefix("10.0.0.0/8")}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// Only the default routes' gateways, little-endian hex, each once; not the
+// zero gateway.
+func TestDefaultGateways(t *testing.T) {
+	t.Parallel()
+	route := `Iface	Destination	Gateway 	Flags	RefCnt	Use	Metric	Mask		MTU	Window	IRTT
+eth0	00000000	01006064	0003	0	0	0	00000000	0	0	0
+eth0	00006064	00000000	0001	0	0	0	FCFFFFFF	0	0	0
+wlan0	00000000	0101A8C0	0003	0	0	600	00000000	0	0	0
+eth1	00000000	01006064	0003	0	0	100	00000000	0	0	0
+tun0	00000000	00000000	0001	0	0	0	00000000	0	0	0
+docker0	000011AC	00000000	0001	0	0	0	0000FFFF	0	0	0
+`
+	got := defaultGateways(parseProcRoutes(strings.NewReader(route)))
+	want := []netip.Addr{netip.MustParseAddr("100.96.0.1"), netip.MustParseAddr("192.168.1.1")}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// A routing socket's messages as routes: a host route is a /32, the
+// default route a /0 with its gateway, a link route has no gateway;
+// skipped ones, non-prefix masks and non-IPv4 destinations are none.
+func TestRibRouteOf(t *testing.T) {
+	t.Parallel()
+	a := netip.MustParseAddr
+	for _, c := range []struct {
+		in   ribRoute
+		want Route
+		ok   bool
+	}{
+		{ribRoute{dst: a("0.0.0.0"), gateway: a("192.168.1.1"), mask: a("0.0.0.0")}, Route{netip.MustParsePrefix("0.0.0.0/0"), a("192.168.1.1")}, true},
+		{ribRoute{dst: a("192.168.1.0"), mask: a("255.255.255.0")}, Route{Dst: netip.MustParsePrefix("192.168.1.0/24")}, true},
+		{ribRoute{dst: a("10.8.0.1"), gateway: a("10.8.0.2"), host: true}, Route{netip.MustParsePrefix("10.8.0.1/32"), a("10.8.0.2")}, true},
+		{ribRoute{dst: a("10.1.2.3"), mask: a("255.0.0.0")}, Route{Dst: netip.MustParsePrefix("10.0.0.0/8")}, true},
+		{ribRoute{dst: a("10.0.0.0")}, Route{Dst: netip.MustParsePrefix("10.0.0.0/32")}, true},
+		{ribRoute{dst: a("192.168.1.7"), host: true, skip: true}, Route{}, false},
+		{ribRoute{dst: a("10.0.0.0"), mask: a("255.0.255.0")}, Route{}, false},
+		{ribRoute{dst: a("::1"), host: true}, Route{}, false},
+	} {
+		got, ok := ribRouteOf(c.in)
+		if got != c.want || ok != c.ok {
+			t.Errorf("%+v: %v %v, want %v %v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+	rs := []Route{{netip.MustParsePrefix("0.0.0.0/0"), a("192.168.1.1")}, {Dst: netip.MustParsePrefix("192.168.1.0/24")}}
+	if got := routeNetworks(rs); !slices.Equal(got, []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}) {
+		t.Errorf("routeNetworks: %v", got)
+	}
+	if got := defaultGateways(rs); !slices.Equal(got, []netip.Addr{a("192.168.1.1")}) {
+		t.Errorf("defaultGateways: %v", got)
 	}
 }
 

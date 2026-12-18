@@ -22,11 +22,6 @@ var builderPackages = []string{
 	"policycoreutils",
 }
 
-// builderInitrdModules go into the builder's own initrd (MODULES=list).
-var builderInitrdModules = []string{
-	"virtio_pci", "virtio_blk", "virtio_net", "virtio_console", "ext4", "virtiofs", "vsock", "vmw_vsock_virtio_transport",
-}
-
 // The builder's data disk (by its virtio serial), formatted on first boot.
 const (
 	builderDataSerial = "vmchamp-data"
@@ -173,7 +168,7 @@ var bootstrapScript = lines(
 	`rm -f /etc/resolv.conf`,
 	`cp /run/resolv.conf /etc/resolv.conf`,
 	`sed -i 's/^MODULES=.*/MODULES=list/' /etc/initramfs-tools/initramfs.conf`,
-	`printf '%s\n' `+strings.Join(builderInitrdModules, " ")+` > /etc/initramfs-tools/modules`,
+	`printf '%s\n' `+strings.Join(hostGuest.builderInitrd, " ")+` > /etc/initramfs-tools/modules`,
 	`# After its deps (kmod, initramfs-tools): apt would download it again.`,
 	`dpkg -i `+bootstrapKernelDeb,
 	`[ -s "/boot/vmlinuz-$V" ] && [ -s "/boot/initrd.img-$V" ]`,

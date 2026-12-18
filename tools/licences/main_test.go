@@ -15,6 +15,12 @@ func TestUpToDate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Homebrew's Go keeps its LICENSE outside of GOROOT.
+	if std, err := stdlib(root); err == nil {
+		if _, err := os.Stat(filepath.Join(std.Dir, "LICENSE")); err != nil {
+			t.Skipf("this Go has no LICENSE in GOROOT %s (Homebrew's): the files are made with an upstream Go", std.Dir)
+		}
+	}
 	if err := Check(root); err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +70,7 @@ func TestClassify(t *testing.T) {
 		"Redistribution and use in source and binary forms ... THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS":                   "BSD-2-Clause",
 		"Mozilla Public License Version 2.0\n==================================":                                                     "MPL-2.0",
 		"## COPYING ##\n\n`SPDX-License-Identifier: BSD-3-Clause AND MPL-2.0`\n":                                                     "BSD-3-Clause AND MPL-2.0",
+		"Permission to use, copy, modify, and distribute this software for any\npurpose with or without fee is hereby granted":       "ISC",
 		"All rights reserved. Do what you want.":                                                                                     "",
 	} {
 		if got := Classify(text); got != want {

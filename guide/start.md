@@ -43,7 +43,7 @@ Run vmchamp as your own user. As root every command refuses, except
 `completion`, `skill` and `self upgrade`. The machine user has your uid and
 group, so files in `/work` and the home stay yours.
 
-- The vm backend needs you in group `kvm`.
+- The vm backend needs you in group `kvm` (on a Mac in none).
 - The container backend needs group `docker`, or rootless Podman:
 
 ```sh
@@ -138,6 +138,11 @@ never opens one.
   a fraction of the CPU (`VMCHAMP_GPUVIEW_RENDER=gl` or `soft` chooses).
   Without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, as over ssh)
   `--desktop` fails and names `--no-viewer`.
+- On a Mac vmchamp has no viewer of its own: `brew install tiger-vnc`. That
+  one draws the desktop into a quarter of its window on a Retina display, so
+  vmchamp runs a copy of it from a small app in its cache, which turns Retina
+  off for it: the size is right, the text a little soft. An updated viewer
+  gets a new copy. A viewer in `VMCHAMP_VNCVIEWER` runs as it is.
 - `--no-viewer` prints the host's socket for a viewer of your choice
   (`vncviewer SOCKET`) and holds the forward until Ctrl+C. For programs:
   [unattended desktop](unattended.md#vmchamp-unattended-desktop).
@@ -244,7 +249,8 @@ Each has `--help` in the machine; `vmchamp-info` lists the first four.
 window with an OK button instead: on the X display of your ssh login to the
 host that you used last, else on that of `vmchamp start`. Over ssh it needs
 trusted X11 forwarding: `ssh -Y`, or `ForwardX11Trusted yes` in
-`~/.ssh/config` (`ssh -X` hides what the window draws with). If no window
+`~/.ssh/config` (`ssh -X` hides what the window draws with). On a Mac it is
+a dialog with an OK button in the session you are logged in to. If no window
 shows, the text goes out as a notice.
 
 ### The shell

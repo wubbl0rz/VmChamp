@@ -80,6 +80,7 @@ func describe(cs []Candidate) string {
 // refused one left out; a kind without a usable one once, with why.
 // EngineCandidates (start without a record) stays the named one alone.
 func TestEngineChoices(t *testing.T) {
+	linuxTexts(t)
 	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	freshClients(t)
 	noPrograms(t)
@@ -158,6 +159,7 @@ func TestEngineChoices(t *testing.T) {
 // their own, rootful Podman), denied sockets, a socket elsewhere than an
 // engine for machines would be.
 func TestMissingWhy(t *testing.T) {
+	linuxTexts(t)
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
 	none := func(string) (string, error) { return "", errors.New("no") }
 	desktop := Candidate{Endpoint: Endpoint{Host: "unix:///home/u/.docker/run/docker.sock", Kind: KindDocker}, Refused: "the engine runs … in a VM of its own",

@@ -65,6 +65,9 @@ func devicesRow(s *Settings, h Host) ui.Row {
 			return ""
 		},
 		Locked: func() string {
+			if c := engine.CapsOf(s.Backend); c.Kind == engine.KindVM && !c.USB && s.Devices == "" {
+				return "a vm gets no USB devices on this system"
+			}
 			if len(sub) == 0 {
 				return "no USB devices on this host"
 			}
@@ -141,7 +144,7 @@ func DevicesWithoutAccess(s *Settings, h Host) []usb.Spec {
 
 // detectUSB fills h's USB devices and which this user may open.
 func (h *Host) detectUSB() {
-	h.USB, _ = usb.Scan(usb.SysRoot)
+	h.USB, _ = usb.Host()
 	h.USBUsable = map[string]bool{}
 	for _, d := range h.USB {
 		h.USBUsable[d.Port] = usb.Usable(d)

@@ -41,6 +41,7 @@ func TestDistroFromRegistry(t *testing.T) {
 // Arch keeps the image's pacman.conf and mirrorlist, drops NoExtract (for
 // the locales) and keeps signature checks.
 func TestArchInstall(t *testing.T) {
+	linuxTools(t)
 	if Arch.From != "docker.io/library/archlinux:latest" || !slices.Equal(Arch.Arches, []string{"amd64"}) {
 		t.Errorf("arch: %s %v", Arch.From, Arch.Arches)
 	}
@@ -77,13 +78,25 @@ func TestArchInstall(t *testing.T) {
 	}
 }
 
+// EL8's arm64 kernel has 64K pages, which no Mac runs; it does elsewhere, and others do here.
+func TestVMError(t *testing.T) {
+	for _, d := range slices.Concat(Distros, MoreDistros) {
+		for _, h := range [][2]string{{"darwin", "arm64"}, {"darwin", "amd64"}, {"linux", "arm64"}, {"linux", "amd64"}} {
+			err := d.VMError(h[0], h[1])
+			if want := d.Name == "alma8" && h == [2]string{"darwin", "arm64"}; (err != nil) != want {
+				t.Errorf("%s on %s: %v", d.Name, h, err)
+			}
+		}
+	}
+}
+
 // A distro without an image for the host's arch is refused, naming the ones it has.
 func TestArchError(t *testing.T) {
 	arch := DistroByName("arch")
 	if err := arch.ArchError("amd64"); err != nil {
 		t.Errorf("arch on amd64: %v", err)
 	}
-	if err := arch.ArchError("arm64"); err == nil || !strings.Contains(err.Error(), "arch has no image for arm64 (only amd64)") || !strings.Contains(err.Error(), "vmchamp setup") {
+	if err := arch.ArchError("arm64"); err == nil || !strings.Contains(err.Error(), "arch has no image for arm64 (only amd64)") || !strings.Contains(err.Error(), "take debian, ubuntu, fedora in vmchamp setup") {
 		t.Errorf("arch on arm64: %v", err)
 	}
 	if err := DistroByName("debian").ArchError("arm64"); err != nil {

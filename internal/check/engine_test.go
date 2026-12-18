@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -135,8 +136,11 @@ func TestImageItemsAfterRebuild(t *testing.T) {
 }
 
 func TestStartHint(t *testing.T) {
+	if engine.OnMac() {
+		t.Skip("Linux start hints; engine.TestMacProduct covers the Mac")
+	}
 	for src, want := range map[string]string{
-		"default socket":        "systemctl start docker",
+		"default socket":        startDocker,
 		"$DOCKER_HOST":          "unset DOCKER_HOST",
 		"docker context colima": "docker context use default",
 	} {
@@ -182,7 +186,7 @@ func TestEngineHost(t *testing.T) {
 	for _, it := range s.Items {
 		got[it.Label] = it
 	}
-	if it := got["container engine"]; it.Status != OK || it.Brief != "docker 27.3.1" {
+	if it := got["container engine"]; it.Status != OK || it.Brief != "docker 27.3.1 · $DOCKER_HOST" {
 		t.Errorf("engine: %+v", it)
 	}
 	if it := got["dangling images"]; !strings.Contains(it.Hint, "docker image prune") {
@@ -251,23 +255,28 @@ func TestEngineVM(t *testing.T) {
 		return strings.Join(l, ", ")
 	}
 	s := Engine(&Env{Ctx: context.Background(), Backend: engine.BackendVM})
-	if got := labels(s); got != "container engine, qemu builder, builder data disk, vm base disks" {
+	if got := labels(s); got != "container engine, "+builderLabel+", builder data disk, vm base disks" {
 		t.Errorf("vm: %s", got)
 	}
 	if b := s.Items[1].Brief; b != "(none yet)" {
 		t.Errorf("vm: %q", b)
 	}
 	s = Engine(&Env{Ctx: context.Background()})
-	if got := labels(s); got != "container engine, qemu builder, builder data disk, vm base disks" {
+	if got := labels(s); got != "container engine, "+builderLabel+", builder data disk, vm base disks" {
 		t.Errorf("no project: %s", got)
 	}
 	s = Engine(&Env{Ctx: context.Background(), Backend: engine.BackendContainer})
-	// Rootful (the fake): root in the machine is root on /work.
-	if got := labels(s); got != "container engine, rootful engine" {
+	// Rootful (the fake): root in the machine is root on /work, but on a
+	// Mac, whose engines' VM gives root's files to the host user.
+	rootful := ", rootful engine"
+	if runtime.GOOS == "darwin" {
+		rootful = ""
+	}
+	if got := labels(s); got != "container engine"+rootful {
 		t.Errorf("docker: %s", got)
 	}
 	s = Engine(&Env{Ctx: context.Background(), Backend: engine.BackendContainer, Verbose: true})
-	if got := labels(s); got != "container engine, rootful engine, qemu builder, builder data disk, vm base disks" {
+	if got := labels(s); got != "container engine"+rootful+", "+builderLabel+", builder data disk, vm base disks" {
 		t.Errorf("docker verbose: %s", got)
 	}
 }
@@ -302,6 +311,9 @@ func TestEngineUnreachable(t *testing.T) {
 }
 
 func TestUnusableItems(t *testing.T) {
+	if engine.OnMac() {
+		t.Skip("Linux hints and the qemu builder; engine.TestMac* cover the Mac")
+	}
 	deny := errors.New(`Get "http://unix.sock/_ping": dial unix /var/run/docker.sock: connect: permission denied`)
 	refused := docker.ErrConnectionRefused
 	def := engine.Endpoint{Host: "unix:///var/run/docker.sock", Source: "default socket"}
@@ -328,9 +340,9 @@ func TestUnusableItems(t *testing.T) {
 		{"default, denied, no project", def, deny, "", true, Warn, "not usable (permission denied)", "sg docker", true},
 		{"default, denied, container backend", def, deny, "container", true, Fail, "does not answer (permission denied)", "usermod -aG docker", false},
 		{"DOCKER_HOST, denied", dh, deny, "vm", true, Fail, "($DOCKER_HOST) does not answer (permission denied)", "usermod -aG docker", false},
-		{"default, refused, vm", def, refused, "vm", true, Warn, "not usable (connection refused)", "systemctl start docker", true},
+		{"default, refused, vm", def, refused, "vm", true, Warn, "not usable (connection refused)", startDocker, true},
 		{"default, denied, no kvm", def, deny, "vm", false, Fail, "does not answer (permission denied)", "usermod -aG docker", false},
-		{"default, refused, no kvm", def, refused, "", false, Fail, "does not answer (connection refused)", "systemctl start docker", false},
+		{"default, refused, no kvm", def, refused, "", false, Fail, "does not answer (connection refused)", startDocker, false},
 	} {
 		its, built := unusableItems(c.ep, wrap(c.ep, c.err), c.backend, fakeBuilder(c.canVM))
 		it := its[0]

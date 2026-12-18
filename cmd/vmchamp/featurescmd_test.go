@@ -352,7 +352,7 @@ func TestListFeatures(t *testing.T) {
 	}
 	// The requires column fits podman's two entries.
 	for _, want := range []string{"rg           yours     debian,ubuntu,fedora  any                                               ripgrep", "build        built-in  all                   any                                               C/C++", "docker       built-in  all                   vm                                                Docker", "vmchamp      built-in  all                   vm; docker|podman|kvm                             vmchamp", "podman       built-in  all                   not container on alma8; not with docker on alma8  rootless", "bad.toml",
-		"\nyours are in " + dir + " · vmchamp features new NAME\n"} {
+		"\nyours are in " + tildePath(dir) + " · vmchamp features new NAME\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("list %q, want %q", got, want)
 		}

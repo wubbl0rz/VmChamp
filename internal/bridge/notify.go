@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"time"
 	"unicode"
@@ -155,7 +156,7 @@ func (s *server) notify(req Request) (string, error) {
 				s.log.requestf("notify request %s: the popup ended: %s", id, result)
 			})
 			if way == NoticePopup {
-				s.log.requestf("notify request %s: %d runes shown by %s", req.ID, utf8.RuneCountInString(body), way)
+				s.log.requestf("notify request %s: %d runes shown by %s", req.ID, utf8.RuneCountInString(body), shownBy(way, runtime.GOOS))
 				return way, nil
 			}
 			s.log.requestf("notify request %s: no popup (%s), a notice instead", req.ID, why)
@@ -165,7 +166,15 @@ func (s *server) notify(req Request) (string, error) {
 	if way == NoticeNone {
 		s.log.requestf("notify request %s: nobody to tell (%s)", req.ID, why)
 	} else {
-		s.log.requestf("notify request %s: %d runes shown by %s", req.ID, utf8.RuneCountInString(body), way)
+		s.log.requestf("notify request %s: %d runes shown by %s", req.ID, utf8.RuneCountInString(body), shownBy(way, runtime.GOOS))
 	}
 	return way, nil
+}
+
+// shownBy names way for the log: NoticeDBus is the Notification Center on macOS.
+func shownBy(way, goos string) string {
+	if way == NoticeDBus && goos == "darwin" {
+		return "the Notification Center"
+	}
+	return way
 }

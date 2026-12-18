@@ -1,0 +1,967 @@
+diff --git a/include/libkrun.h b/include/libkrun.h
+index e6d44ba..54dfd93 100644
+--- a/include/libkrun.h
++++ b/include/libkrun.h
+@@ -676,6 +676,48 @@ int32_t krun_set_gpu_render_server_fd(uint32_t ctx_id, int render_server_fd);
+  */
+ int32_t krun_add_display(uint32_t ctx_id, uint32_t width, uint32_t height);
+ 
++/* Limits of a size given to krun_display_resize(). */
++#define KRUN_DISPLAY_RESIZE_MIN_WIDTH 320
++#define KRUN_DISPLAY_RESIZE_MIN_HEIGHT 200
++#define KRUN_DISPLAY_RESIZE_MAX_WIDTH 8192
++#define KRUN_DISPLAY_RESIZE_MAX_HEIGHT 8192
++
++/**
++ * Changes the size of a display, also while the VM runs, as if another monitor was plugged in.
++ *
++ * Before krun_start_enter() it changes the size given to krun_add_display(). Once krun_start_enter()
++ * was called (it may run in another thread), the display's size and its generated EDID (preferred
++ * mode = the new size) change at once and the guest gets a display event (virtio-gpu
++ * VIRTIO_GPU_EVENT_DISPLAY in events_read and a configuration change interrupt). A guest that
++ * follows hotplug events (Linux: the virtio-gpu driver reads the display info and EDID again and
++ * tells DRM clients: fbcon, X11 RandR, Wayland compositors) then sets the new mode, and libkrun calls
++ * the display backend's configure_scanout with it. The guest may as well keep its mode or pick
++ * another one: configure_scanout tells what it did. The display event stays in events_read until
++ * the guest clears it (events_clear).
++ *
++ * The size is clamped to KRUN_DISPLAY_RESIZE_MIN_WIDTH x KRUN_DISPLAY_RESIZE_MIN_HEIGHT ..
++ * KRUN_DISPLAY_RESIZE_MAX_WIDTH x KRUN_DISPLAY_RESIZE_MAX_HEIGHT and the width is rounded down to
++ * a multiple of 8. Sizes over 4095 or with a pixel clock over 655 MHz get their mode in a DisplayID
++ * extension of the EDID.
++ *
++ * Thread safety: can be called from any thread, also concurrently with itself and while the VM
++ * runs; calls are serialized and the last one wins. It doesn't wait for the guest.
++ *
++ * Arguments:
++ *  "ctx_id"      - the configuration context ID.
++ *  "display_id"  - the ID of the display (range: 0 to KRUN_MAX_DISPLAYS - 1)
++ *  "width"       - the new width in pixels
++ *  "height"      - the new height in pixels
++ *
++ * Returns:
++ *  Zero on success or a negative error number on failure:
++ *   -ENOENT  no such context (after krun_start_enter(): or the VM has no gpu device);
++ *   -EINVAL  no such display, or a width or height of 0;
++ *   -ENOTSUP the display has an EDID blob from krun_display_set_edid(), or libkrun was built
++ *            without gpu.
++ */
++int32_t krun_display_resize(uint32_t ctx_id, uint32_t display_id, uint32_t width, uint32_t height);
++
+ /**
+  * Configure a custom EDID blob for a display
+  *
+diff --git a/src/devices/src/virtio/gpu/device.rs b/src/devices/src/virtio/gpu/device.rs
+index d666cf3..ac8d2c7 100644
+--- a/src/devices/src/virtio/gpu/device.rs
++++ b/src/devices/src/virtio/gpu/device.rs
+@@ -13,9 +13,10 @@ use super::defs;
+ use super::defs::uapi;
+ use super::defs::uapi::virtio_gpu_config;
+ use super::worker::Worker;
+-use crate::virtio::display::DisplayInfo;
++use crate::virtio::display::DisplayControl;
+ use crate::virtio::InterruptTransport;
+ use krun_display::DisplayBackend;
++use std::sync::Arc;
+ #[cfg(target_os = "macos")]
+ use utils::worker_message::WorkerMessage;
+ 
+@@ -42,7 +43,7 @@ pub struct Gpu {
+     #[cfg(target_os = "macos")]
+     map_sender: Sender<WorkerMessage>,
+     export_table: Option<ExportTable>,
+-    displays: Box<[DisplayInfo]>,
++    display_control: Arc<DisplayControl>,
+     display_backend: DisplayBackend<'static>,
+     blob_alignment: u32,
+ }
+@@ -51,7 +52,7 @@ impl Gpu {
+     pub fn new(
+         virgl_flags: u32,
+         render_server_fd: Option<RawFd>,
+-        displays: Box<[DisplayInfo]>,
++        display_control: Arc<DisplayControl>,
+         display_backend: DisplayBackend<'static>,
+         #[cfg(target_os = "macos")] map_sender: Sender<WorkerMessage>,
+     ) -> super::Result<Gpu> {
+@@ -65,7 +66,7 @@ impl Gpu {
+             #[cfg(target_os = "macos")]
+             map_sender,
+             export_table: None,
+-            displays,
++            display_control,
+             display_backend,
+             // Blobs are mapped into the guest in host pages, which can be
+             // larger than the guest's (16 KiB on Apple silicon).
+@@ -169,9 +170,9 @@ impl VirtioDevice for Gpu {
+ 
+     fn read_config(&self, offset: u64, mut data: &mut [u8]) {
+         let config = virtio_gpu_config {
+-            events_read: 0,
++            events_read: self.display_control.events_read(),
+             events_clear: 0,
+-            num_scanouts: self.displays.len() as u32,
++            num_scanouts: self.display_control.num_scanouts(),
+             num_capsets: 5,
+             blob_alignment: self.blob_alignment,
+         };
+@@ -190,6 +191,12 @@ impl VirtioDevice for Gpu {
+     }
+ 
+     fn write_config(&mut self, offset: u64, data: &[u8]) {
++        // events_clear: the driver acknowledges events_read.
++        if offset == 4 && data.len() == 4 {
++            let events = u32::from_le_bytes(data.try_into().unwrap());
++            self.display_control.clear_events(events);
++            return;
++        }
+         warn!(
+             "gpu: guest driver attempted to write device config (offset={:x}, len={:x})",
+             offset,
+@@ -216,6 +223,8 @@ impl VirtioDevice for Gpu {
+             None => panic!("virtio_gpu: missing SHM region"),
+         };
+ 
++        self.display_control.set_interrupt(interrupt.clone());
++
+         // cursor queue not used by worker
+         let worker = Worker::new(
+             control_q,
+@@ -227,7 +236,7 @@ impl VirtioDevice for Gpu {
+             #[cfg(target_os = "macos")]
+             self.map_sender.clone(),
+             self.export_table.take(),
+-            self.displays.clone(),
++            self.display_control.clone(),
+             self.display_backend,
+         );
+         worker.run();
+@@ -250,14 +259,15 @@ impl VirtioDevice for Gpu {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+-    use crate::display::NoopDisplayBackend;
++    use crate::virtio::display::NoopDisplayBackend;
+     use krun_display::IntoDisplayBackend;
+ 
+     #[test]
+     fn blob_alignment_offered() {
+         let gpu = Gpu::new(
+             0,
+-            Box::new([]),
++            None,
++            DisplayControl::new(Box::new([])),
+             NoopDisplayBackend::into_display_backend(None),
+             #[cfg(target_os = "macos")]
+             crossbeam_channel::unbounded().0,
+diff --git a/src/devices/src/virtio/gpu/display.rs b/src/devices/src/virtio/gpu/display.rs
+index 5bc6b17..acdae14 100644
+--- a/src/devices/src/virtio/gpu/display.rs
++++ b/src/devices/src/virtio/gpu/display.rs
+@@ -1,4 +1,8 @@
++use std::sync::{Arc, Mutex, MutexGuard};
++
+ use super::edid::EdidInfo;
++use super::protocol::VIRTIO_GPU_EVENT_DISPLAY;
++use crate::virtio::InterruptTransport;
+ use krun_display::{
+     DisplayBackendBasicFramebuffer, DisplayBackendError, DisplayBackendNew, Rect, ResourceFormat,
+ };
+@@ -62,6 +66,135 @@ impl DisplayInfo {
+ 
+ pub const MAX_DISPLAYS: usize = VIRTIO_GPU_MAX_SCANOUTS as usize;
+ 
++/// Limits of a size given to [`resize_display`]: 8192 is also the largest
++/// mode Linux's virtio-gpu driver takes.
++pub const RESIZE_MIN_WIDTH: u32 = 320;
++pub const RESIZE_MIN_HEIGHT: u32 = 200;
++pub const RESIZE_MAX_WIDTH: u32 = 8192;
++pub const RESIZE_MAX_HEIGHT: u32 = 8192;
++
++#[derive(Debug, PartialEq, Eq)]
++pub enum DisplayResizeError {
++    /// No display with this id.
++    InvalidDisplayId,
++    /// A width or height of 0.
++    InvalidSize,
++    /// The display has an EDID blob from the user, which can't follow.
++    EdidProvided,
++}
++
++/// The size a display gets for a requested one: clamped to the limits, the
++/// width rounded down to a multiple of 8.
++pub fn clamp_display_size(width: u32, height: u32) -> (u32, u32) {
++    (
++        width.clamp(RESIZE_MIN_WIDTH, RESIZE_MAX_WIDTH) & !7,
++        height.clamp(RESIZE_MIN_HEIGHT, RESIZE_MAX_HEIGHT),
++    )
++}
++
++/// Changes the size of displays[display_id] (see [`clamp_display_size`]);
++/// returns the size it got.
++pub fn resize_display(
++    displays: &mut [DisplayInfo],
++    display_id: u32,
++    width: u32,
++    height: u32,
++) -> Result<(u32, u32), DisplayResizeError> {
++    let display = displays
++        .get_mut(display_id as usize)
++        .ok_or(DisplayResizeError::InvalidDisplayId)?;
++    if width == 0 || height == 0 {
++        return Err(DisplayResizeError::InvalidSize);
++    }
++    if let DisplayInfoEdid::Provided(_) = display.edid {
++        return Err(DisplayResizeError::EdidProvided);
++    }
++    let (width, height) = clamp_display_size(width, height);
++    display.width = width;
++    display.height = height;
++    Ok((width, height))
++}
++
++/// The displays of a running gpu device. The device (config space), its
++/// worker (GET_DISPLAY_INFO, GET_EDID, SET_SCANOUT) and krun_display_resize
++/// (any thread of the VMM's user) share it.
++pub struct DisplayControl {
++    state: Mutex<DisplayControlState>,
++}
++
++struct DisplayControlState {
++    displays: Box<[DisplayInfo]>,
++    events_read: u32,
++    interrupt: Option<InterruptTransport>,
++}
++
++impl DisplayControl {
++    pub fn new(displays: Box<[DisplayInfo]>) -> Arc<Self> {
++        Arc::new(Self {
++            state: Mutex::new(DisplayControlState {
++                displays,
++                events_read: 0,
++                interrupt: None,
++            }),
++        })
++    }
++
++    // Nothing panics while holding the lock, but a poisoned one must not
++    // take the display down either.
++    fn state(&self) -> MutexGuard<'_, DisplayControlState> {
++        self.state.lock().unwrap_or_else(|e| e.into_inner())
++    }
++
++    pub fn num_scanouts(&self) -> u32 {
++        self.state().displays.len() as u32
++    }
++
++    pub fn displays(&self) -> Box<[DisplayInfo]> {
++        self.state().displays.clone()
++    }
++
++    pub fn display(&self, display_id: u32) -> Option<DisplayInfo> {
++        self.state().displays.get(display_id as usize).cloned()
++    }
++
++    /// virtio_gpu_config.events_read.
++    pub fn events_read(&self) -> u32 {
++        self.state().events_read
++    }
++
++    /// A write of virtio_gpu_config.events_clear.
++    pub fn clear_events(&self, events: u32) {
++        self.state().events_read &= !events;
++    }
++
++    /// The device is active: a resize from now on interrupts the guest.
++    pub fn set_interrupt(&self, interrupt: InterruptTransport) {
++        self.state().interrupt = Some(interrupt);
++    }
++
++    /// Changes the size of a display, as a hotplug of another monitor: the
++    /// guest gets VIRTIO_GPU_EVENT_DISPLAY and a config change interrupt,
++    /// then reads the display info and EDID again.
++    pub fn resize(
++        &self,
++        display_id: u32,
++        width: u32,
++        height: u32,
++    ) -> Result<(u32, u32), DisplayResizeError> {
++        let (size, interrupt) = {
++            let mut state = self.state();
++            let size = resize_display(&mut state.displays, display_id, width, height)?;
++            state.events_read |= VIRTIO_GPU_EVENT_DISPLAY;
++            (size, state.interrupt.clone())
++        };
++        // Outside the lock: the guest's config read takes it.
++        if let Some(interrupt) = interrupt {
++            interrupt.signal_config_change();
++        }
++        Ok(size)
++    }
++}
++
+ pub struct NoopDisplayBackend;
+ 
+ impl DisplayBackendNew<()> for NoopDisplayBackend {
+@@ -100,3 +233,61 @@ impl DisplayBackendBasicFramebuffer for NoopDisplayBackend {
+         Err(DisplayBackendError::InvalidScanoutId)
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::legacy::DummyIrqChip;
++    use crate::virtio::VIRTIO_MMIO_INT_CONFIG;
++    use std::sync::atomic::Ordering;
++
++    #[test]
++    fn resize_clamps_and_rounds() {
++        assert_eq!(clamp_display_size(1, 1), (320, 200));
++        assert_eq!(clamp_display_size(1366, 768), (1360, 768));
++        assert_eq!(clamp_display_size(99999, 99999), (8192, 8192));
++        let mut displays = [DisplayInfo::new(1280, 800)];
++        assert_eq!(resize_display(&mut displays, 0, 1001, 701), Ok((1000, 701)));
++        assert_eq!((displays[0].width, displays[0].height), (1000, 701));
++        assert_eq!(
++            resize_display(&mut displays, 1, 800, 600),
++            Err(DisplayResizeError::InvalidDisplayId)
++        );
++        assert_eq!(
++            resize_display(&mut displays, 0, 0, 600),
++            Err(DisplayResizeError::InvalidSize)
++        );
++        displays[0].edid = DisplayInfoEdid::Provided(Box::new([0; 128]));
++        assert_eq!(
++            resize_display(&mut displays, 0, 800, 600),
++            Err(DisplayResizeError::EdidProvided)
++        );
++    }
++
++    #[test]
++    fn resize_raises_display_event_and_interrupt() {
++        let control = DisplayControl::new(Box::new([DisplayInfo::new(1280, 800)]));
++        // Not active yet: only the size and the event.
++        assert_eq!(control.resize(0, 1920, 1080), Ok((1920, 1080)));
++        assert_eq!(control.events_read(), VIRTIO_GPU_EVENT_DISPLAY);
++        control.clear_events(VIRTIO_GPU_EVENT_DISPLAY);
++        assert_eq!(control.events_read(), 0);
++
++        let interrupt =
++            InterruptTransport::new(DummyIrqChip::new().into(), "gpu".into()).unwrap();
++        control.set_interrupt(interrupt.clone());
++        assert_eq!(control.resize(0, 2560, 1600), Ok((2560, 1600)));
++        assert_eq!(control.events_read(), VIRTIO_GPU_EVENT_DISPLAY);
++        assert_ne!(
++            interrupt.status().load(Ordering::SeqCst) & VIRTIO_MMIO_INT_CONFIG as usize,
++            0
++        );
++        let display = control.display(0).unwrap();
++        assert_eq!((display.width, display.height), (2560, 1600));
++        // The EDID follows the new size.
++        let edid = display.edid_bytes();
++        assert_eq!(edid[56], (2560 & 0xff) as u8);
++        assert_eq!(edid[58] >> 4, (2560 >> 8) as u8);
++        assert_eq!(control.resize(1, 800, 600), Err(DisplayResizeError::InvalidDisplayId));
++    }
++}
+diff --git a/src/devices/src/virtio/gpu/edid.rs b/src/devices/src/virtio/gpu/edid.rs
+index 218636b..24ab7f7 100644
+--- a/src/devices/src/virtio/gpu/edid.rs
++++ b/src/devices/src/virtio/gpu/edid.rs
+@@ -26,6 +26,13 @@ const DEFAULT_VERTICAL_FRONT_PORCH: u16 = 1;
+ const DEFAULT_HORIZONTAL_SYNC_PULSE: u16 = 192;
+ const DEFAULT_VERTICAL_SYNC_PULSE: u16 = 3;
+ const MILLIMETERS_PER_INCH: f32 = 25.4;
++// A detailed timing descriptor has 12 bits for the active pixels and lines,
++// 12 bits for the size in millimeters and 16 bits for the pixel clock in
++// 10 kHz steps. Larger modes go into a DisplayID extension block (as QEMU
++// does), whose clock has 24 bits and whose sizes have 16.
++const DTD_MAX_ACTIVE: u32 = 4095;
++const DTD_MAX_CLOCK: u64 = 0xFFFF;
++const DTD_MAX_MILLIMETERS: u16 = 4095;
+ 
+ #[derive(Copy, Clone)]
+ pub struct EdidInfo {
+@@ -71,16 +78,37 @@ impl EdidInfo {
+     }
+ 
+     pub fn width_centimeters(&self) -> u8 {
+-        (self.width_millimeters / 10) as u8
++        (self.width_millimeters / 10).min(255) as u8
+     }
+ 
+     pub fn height_centimeters(&self) -> u8 {
+-        (self.height_millimeters / 10) as u8
++        (self.height_millimeters / 10).min(255) as u8
++    }
++
++    /// The pixel clock of the mode in 10 kHz steps, rounded to 100 kHz.
++    fn clock_10khz(&self) -> u64 {
++        let htotal = u64::from(self.width) + u64::from(self.horizontal_blanking);
++        let vtotal = u64::from(self.height) + u64::from(self.vertical_blanking);
++        let clock = u64::from(self.refresh_rate) * htotal * vtotal / 10000;
++        (clock + 5) / 10 * 10
++    }
++
++    /// Whether a detailed timing descriptor can hold the mode at all.
++    fn fits_dtd_size(&self) -> bool {
++        self.width <= DTD_MAX_ACTIVE && self.height <= DTD_MAX_ACTIVE
++    }
++
++    /// Whether the mode needs the DisplayID extension: too large for a
++    /// detailed timing descriptor, or its clock is (the descriptor then
++    /// holds the same size at a lower refresh rate).
++    fn needs_displayid(&self) -> bool {
++        !self.fits_dtd_size() || self.clock_10khz() > DTD_MAX_CLOCK
+     }
+ 
+     pub fn bytes(self) -> Box<[u8]> {
+-        let mut edid_box: Box<[u8]> = vec![0; EDID_DATA_LENGTH].into_boxed_slice();
+-        let edid = &mut edid_box[..];
++        let blocks = if self.needs_displayid() { 2 } else { 1 };
++        let mut edid_box: Box<[u8]> = vec![0; EDID_DATA_LENGTH * blocks].into_boxed_slice();
++        let (edid, extension) = edid_box.split_at_mut(EDID_DATA_LENGTH);
+ 
+         populate_header(edid);
+         populate_edid_version(edid);
+@@ -89,17 +117,78 @@ impl EdidInfo {
+ 
+         // 4 available descriptor blocks
+         let block0 = &mut edid[54..72];
+-        populate_detailed_timing(block0, &self);
++        if self.fits_dtd_size() {
++            populate_detailed_timing(block0, &self);
++        } else {
++            populate_dummy_descriptor(block0);
++        }
+ 
+         let block1 = &mut edid[72..90];
+         populate_display_name(block1);
+ 
++        if blocks > 1 {
++            // Number of extension blocks.
++            edid[126] = 1;
++            populate_displayid(extension, &self);
++            calculate_checksum(extension);
++        }
++
+         calculate_checksum(edid);
+ 
+         edid_box
+     }
+ }
+ 
++// A descriptor that holds nothing (tag 0x10), for the first one when the
++// mode is too large for a detailed timing descriptor.
++fn populate_dummy_descriptor(edid_block: &mut [u8]) {
++    edid_block.fill(0);
++    edid_block[3] = 0x10;
++}
++
++// A DisplayID 1.2 extension block with one Type I detailed timing: the mode
++// at its refresh rate, preferred. Linux reads it (drm_mode_displayid_detailed),
++// as for QEMU's large displays.
++fn populate_displayid(ext: &mut [u8], info: &EdidInfo) {
++    ext.fill(0);
++    // DisplayID extension block tag.
++    ext[0] = 0x70;
++    // DisplayID section: revision 1.2, bytes of data blocks, product type
++    // (standalone display), no extension sections.
++    ext[1] = 0x12;
++    ext[2] = 3 + 20;
++    ext[3] = 0x03;
++    ext[4] = 0;
++    // Type I detailed timing data block: tag, revision, payload bytes.
++    ext[5] = 0x03;
++    ext[6] = 0x00;
++    ext[7] = 20;
++    // The fields hold the value minus 1.
++    let clock = info.clock_10khz().clamp(1, 1 << 24) - 1;
++    ext[8..11].copy_from_slice(&(clock as u32).to_le_bytes()[..3]);
++    // Preferred timing, aspect ratio undefined.
++    ext[11] = 0x88;
++    let field = |v: u32| (v.clamp(1, 0x10000) - 1) as u16;
++    let timing = [
++        field(info.width),
++        field(info.horizontal_blanking.into()),
++        field(info.horizontal_front.into()),
++        field(info.horizontal_sync.into()),
++        field(info.height),
++        field(info.vertical_blanking.into()),
++        field(info.vertical_front.into()),
++        field(info.vertical_sync.into()),
++    ];
++    for (i, v) in timing.iter().enumerate() {
++        ext[12 + i * 2..14 + i * 2].copy_from_slice(&v.to_le_bytes());
++    }
++    // Checksum of the DisplayID section (from its revision byte through
++    // the checksum byte itself).
++    let end = 1 + 4 + ext[2] as usize;
++    let sum = ext[1..end].iter().fold(0u8, |s, b| s.wrapping_add(*b));
++    ext[end] = 0u8.wrapping_sub(sum);
++}
++
+ fn populate_display_name(edid_block: &mut [u8]) {
+     // Display Product Name String Descriptor Tag
+     edid_block[0..5].clone_from_slice(&[0x00, 0x00, 0x00, 0xFC, 0x00]);
+@@ -148,11 +237,9 @@ fn populate_detailed_timing(edid_block: &mut [u8], info: &EdidInfo) {
+     //    if flags & DBLSCAN: refresh /= 2
+     //    if vscan > 1: refresh /= vscan
+     //
+-    let htotal = info.width + (info.horizontal_blanking as u32);
+-    let vtotal = info.height + (info.vertical_blanking as u32);
+-    let mut clock: u16 = ((info.refresh_rate * htotal * vtotal) / 10000) as u16;
+-    // Round to nearest 10khz.
+-    clock = ((clock + 5) / 10) * 10;
++    // A clock too high for the descriptor gives the same size at a lower
++    // refresh rate; the DisplayID extension then has the real one.
++    let clock = info.clock_10khz().min(DTD_MAX_CLOCK) as u16;
+     edid_block[0..2].copy_from_slice(&clock.to_le_bytes());
+ 
+     let width_lsb: u8 = (info.width & 0xFF) as u8;
+@@ -198,11 +285,13 @@ fn populate_detailed_timing(edid_block: &mut [u8], info: &EdidInfo) {
+         | (horizontal_sync_msb << 4)
+         | (horizontal_front_msb << 6);
+ 
+-    let width_millimeters_lsb: u8 = (info.width_millimeters & 0xFF) as u8; // least sig 8 bits
+-    let width_millimeters_msb: u8 = ((info.width_millimeters >> 8) & 0xF) as u8; // most sig 4 bits
++    let width_millimeters = info.width_millimeters.min(DTD_MAX_MILLIMETERS);
++    let height_millimeters = info.height_millimeters.min(DTD_MAX_MILLIMETERS);
++    let width_millimeters_lsb: u8 = (width_millimeters & 0xFF) as u8; // least sig 8 bits
++    let width_millimeters_msb: u8 = ((width_millimeters >> 8) & 0xF) as u8; // most sig 4 bits
+ 
+-    let height_millimeters_lsb: u8 = (info.height_millimeters & 0xFF) as u8; // least sig 8 bits
+-    let height_millimeters_msb: u8 = ((info.height_millimeters >> 8) & 0xF) as u8; // most sig 4 bits
++    let height_millimeters_lsb: u8 = (height_millimeters & 0xFF) as u8; // least sig 8 bits
++    let height_millimeters_msb: u8 = ((height_millimeters >> 8) & 0xF) as u8; // most sig 4 bits
+ 
+     edid_block[12] = width_millimeters_lsb;
+     edid_block[13] = height_millimeters_lsb;
+@@ -320,3 +409,81 @@ const fn gcd(x: u32, y: u32) -> u32 {
+         _ => gcd(y, x % y),
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn edid(width: u32, height: u32) -> Box<[u8]> {
++        EdidInfo::new(width, height, &EdidParams::default()).bytes()
++    }
++
++    fn checksum_ok(block: &[u8]) -> bool {
++        block.iter().fold(0u8, |s, b| s.wrapping_add(*b)) == 0
++    }
++
++    // Active pixels and lines of the first detailed timing descriptor.
++    fn dtd_size(edid: &[u8]) -> (u32, u32) {
++        let d = &edid[54..72];
++        (
++            u32::from(d[2]) | (u32::from(d[4] >> 4) << 8),
++            u32::from(d[5]) | (u32::from(d[7] >> 4) << 8),
++        )
++    }
++
++    #[test]
++    fn standard_size_has_one_block() {
++        let e = edid(1920, 1080);
++        assert_eq!(e.len(), 128);
++        assert!(checksum_ok(&e));
++        assert_eq!(e[126], 0);
++        assert_eq!(dtd_size(&e), (1920, 1080));
++        // 60 Hz: (1920+560)*(1080+50)*60 = 168.1 MHz.
++        assert_eq!(u16::from_le_bytes([e[54], e[55]]), 16810);
++    }
++
++    #[test]
++    fn any_size_in_the_limits_is_valid() {
++        // Used to overflow (the clock in u32) or to cut sizes over 4095.
++        let mut sizes = vec![(320, 200), (1366, 768), (1000, 1000), (4095, 4095), (8192, 8192)];
++        for w in (320..=8192).step_by(8 * 37) {
++            for h in (200..=8192).step_by(41) {
++                sizes.push((w, h));
++            }
++        }
++        for (w, h) in sizes {
++            let e = edid(w, h);
++            assert!(checksum_ok(&e[..128]), "{w}x{h}");
++            if e.len() > 128 {
++                assert_eq!(e.len(), 256);
++                assert_eq!(e[126], 1);
++                assert!(checksum_ok(&e[128..]), "{w}x{h}");
++                let did = &e[128..];
++                assert_eq!(did[0], 0x70);
++                let end = 1 + 4 + did[2] as usize;
++                assert!(checksum_ok(&did[1..=end]), "{w}x{h}");
++                let w2 = u32::from(u16::from_le_bytes([did[12], did[13]])) + 1;
++                let h2 = u32::from(u16::from_le_bytes([did[20], did[21]])) + 1;
++                assert_eq!((w2, h2), (w, h));
++            }
++            if w <= 4095 && h <= 4095 {
++                assert_eq!(dtd_size(&e), (w, h), "{w}x{h}");
++            } else {
++                assert_eq!(e.len(), 256, "{w}x{h}");
++            }
++        }
++    }
++
++    #[test]
++    fn large_size_goes_into_displayid() {
++        let e = edid(5120, 2880);
++        assert_eq!(e.len(), 256);
++        // The first descriptor is a dummy, not a cut-off mode.
++        assert_eq!(&e[54..58], &[0, 0, 0, 0x10]);
++        let did = &e[128..];
++        assert_eq!(did[11] & 0x80, 0x80, "preferred");
++        let clock = u32::from_le_bytes([did[8], did[9], did[10], 0]) + 1;
++        // (5120+560)*(2880+50)*60 = 998.5 MHz.
++        assert_eq!(clock, 99850);
++    }
++}
+diff --git a/src/devices/src/virtio/gpu/virtio_gpu.rs b/src/devices/src/virtio/gpu/virtio_gpu.rs
+index 68a45f8..032da66 100644
+--- a/src/devices/src/virtio/gpu/virtio_gpu.rs
++++ b/src/devices/src/virtio/gpu/virtio_gpu.rs
+@@ -43,7 +43,7 @@ use utils::worker_message::WorkerMessage;
+ use vm_memory::{GuestAddress, GuestMemory, GuestMemoryMmap};
+ 
+ use super::{GpuError, Result};
+-use crate::virtio::display::DisplayInfo;
++use crate::virtio::display::DisplayControl;
+ use crate::virtio::fs::ExportTable;
+ use crate::virtio::gpu::protocol::VIRTIO_GPU_FLAG_INFO_RING_IDX;
+ use crate::virtio::{InterruptTransport, VirtioShmRegion};
+@@ -158,7 +158,7 @@ pub struct VirtioGpu {
+     #[cfg(target_os = "macos")]
+     map_sender: Sender<WorkerMessage>,
+     scanouts: [Option<VirtioGpuScanout>; VIRTIO_GPU_MAX_SCANOUTS as usize],
+-    displays: Box<[DisplayInfo]>,
++    display_control: Arc<DisplayControl>,
+     display_backend: DisplayBackendInstance,
+ }
+ 
+@@ -323,7 +323,7 @@ impl VirtioGpu {
+         render_server_fd: Option<RawFd>,
+         #[cfg(target_os = "macos")] map_sender: Sender<WorkerMessage>,
+         export_table: Option<ExportTable>,
+-        displays: Box<[DisplayInfo]>,
++        display_control: Arc<DisplayControl>,
+         display_backend: DisplayBackend,
+     ) -> Self {
+         let fence_state = Arc::new(Mutex::new(Default::default()));
+@@ -359,7 +359,7 @@ impl VirtioGpu {
+             resources: Default::default(),
+             fence_state,
+             scanouts: Default::default(),
+-            displays,
++            display_control,
+             display_backend,
+             #[cfg(target_os = "macos")]
+             map_sender,
+@@ -488,8 +488,8 @@ impl VirtioGpu {
+         };
+ 
+         let display_info = self
+-            .displays
+-            .get(scanout_id as usize)
++            .display_control
++            .display(scanout_id)
+             .ok_or(ErrInvalidScanoutId)?;
+ 
+         self.display_backend.configure_scanout(
+@@ -572,7 +572,8 @@ impl VirtioGpu {
+ 
+     pub fn display_info(&self) -> VirtioGpuResult {
+         let display_info = self
+-            .displays
++            .display_control
++            .displays()
+             .iter()
+             .map(|d| (d.width, d.height, true))
+             .collect();
+@@ -582,8 +583,8 @@ impl VirtioGpu {
+ 
+     pub fn get_edid(&self, scanout_id: u32) -> VirtioGpuResult {
+         let display = self
+-            .displays
+-            .get(scanout_id as usize)
++            .display_control
++            .display(scanout_id)
+             .ok_or(ErrInvalidScanoutId)?;
+ 
+         Ok(OkEdid(display.edid_bytes()))
+diff --git a/src/devices/src/virtio/gpu/worker.rs b/src/devices/src/virtio/gpu/worker.rs
+index f32d68e..267f1d8 100644
+--- a/src/devices/src/virtio/gpu/worker.rs
++++ b/src/devices/src/virtio/gpu/worker.rs
+@@ -22,7 +22,7 @@ use super::protocol::{
+     virtio_gpu_ctrl_hdr, virtio_gpu_mem_entry, GpuCommand, GpuResponse, VirtioGpuResult,
+ };
+ use super::virtio_gpu::VirtioGpu;
+-use crate::virtio::display::DisplayInfo;
++use crate::virtio::display::DisplayControl;
+ use crate::virtio::fs::ExportTable;
+ use crate::virtio::gpu::protocol::{VIRTIO_GPU_FLAG_FENCE, VIRTIO_GPU_FLAG_INFO_RING_IDX};
+ use crate::virtio::gpu::virtio_gpu::VirtioGpuRing;
+@@ -41,7 +41,7 @@ pub struct Worker {
+     #[cfg(target_os = "macos")]
+     map_sender: Sender<WorkerMessage>,
+     export_table: Option<ExportTable>,
+-    displays: Box<[DisplayInfo]>,
++    display_control: Arc<DisplayControl>,
+     display_backend: DisplayBackend<'static>,
+ }
+ 
+@@ -56,7 +56,7 @@ impl Worker {
+         render_server_fd: Option<RawFd>,
+         #[cfg(target_os = "macos")] map_sender: Sender<WorkerMessage>,
+         export_table: Option<ExportTable>,
+-        displays: Box<[DisplayInfo]>,
++        display_control: Arc<DisplayControl>,
+         display_backend: DisplayBackend<'static>,
+     ) -> Self {
+         // Clone the eventfd so we have our own file description, then set it to blocking mode.
+@@ -78,7 +78,7 @@ impl Worker {
+             #[cfg(target_os = "macos")]
+             map_sender,
+             export_table,
+-            displays,
++            display_control,
+             display_backend,
+         }
+     }
+@@ -100,7 +100,7 @@ impl Worker {
+             #[cfg(target_os = "macos")]
+             self.map_sender.clone(),
+             self.export_table.take(),
+-            self.displays.clone(),
++            self.display_control.clone(),
+             self.display_backend,
+         );
+ 
+diff --git a/src/libkrun/src/lib.rs b/src/libkrun/src/lib.rs
+index cd98467..1cbc2c2 100644
+--- a/src/libkrun/src/lib.rs
++++ b/src/libkrun/src/lib.rs
+@@ -67,7 +67,12 @@ use vmm::vmm_config::vsock::VsockDeviceConfig;
+ use aws_nitro::enclave::NitroEnclave;
+ 
+ #[cfg(feature = "gpu")]
+-use devices::virtio::display::{DisplayInfoEdid, PhysicalSize, MAX_DISPLAYS};
++use devices::virtio::display::{
++    resize_display, DisplayControl, DisplayInfoEdid, DisplayResizeError, PhysicalSize,
++    MAX_DISPLAYS,
++};
++#[cfg(feature = "gpu")]
++use std::sync::Arc;
+ #[cfg(feature = "input")]
+ use krun_input::{InputConfigBackend, InputEventProviderBackend};
+ 
+@@ -463,6 +468,11 @@ fn with_cfg(ctx_id: u32, f: impl FnOnce(&mut ContextConfig) -> i32) -> i32 {
+ 
+ static CTX_MAP: Lazy<Mutex<HashMap<u32, ContextConfig>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+ static CTX_IDS: AtomicI32 = AtomicI32::new(0);
++// The displays of contexts that krun_start_enter took out of CTX_MAP, for
++// krun_display_resize. Lock order: DISPLAY_CONTROLS, then CTX_MAP.
++#[cfg(feature = "gpu")]
++static DISPLAY_CONTROLS: Lazy<Mutex<HashMap<u32, Arc<DisplayControl>>>> =
++    Lazy::new(|| Mutex::new(HashMap::new()));
+ 
+ fn log_level_to_filter_str(level: u32) -> &'static str {
+     match level {
+@@ -1749,6 +1759,44 @@ pub unsafe extern "C" fn krun_add_display(_ctx_id: u32, _width: u32, _height: u3
+     -libc::ENOTSUP
+ }
+ 
++#[cfg(feature = "gpu")]
++#[no_mangle]
++pub extern "C" fn krun_display_resize(
++    ctx_id: u32,
++    display_id: u32,
++    width: u32,
++    height: u32,
++) -> i32 {
++    let controls = DISPLAY_CONTROLS.lock().unwrap_or_else(|e| e.into_inner());
++    let result = if let Some(control) = controls.get(&ctx_id) {
++        control.resize(display_id, width, height)
++    } else {
++        let mut ctx_map = CTX_MAP.lock().unwrap_or_else(|e| e.into_inner());
++        let Some(cfg) = ctx_map.get_mut(&ctx_id) else {
++            return -libc::ENOENT;
++        };
++        resize_display(&mut cfg.vmr.displays, display_id, width, height)
++    };
++    match result {
++        Ok(_) => KRUN_SUCCESS,
++        Err(DisplayResizeError::InvalidDisplayId) | Err(DisplayResizeError::InvalidSize) => {
++            -libc::EINVAL
++        }
++        Err(DisplayResizeError::EdidProvided) => -libc::ENOTSUP,
++    }
++}
++
++#[cfg(not(feature = "gpu"))]
++#[no_mangle]
++pub extern "C" fn krun_display_resize(
++    _ctx_id: u32,
++    _display_id: u32,
++    _width: u32,
++    _height: u32,
++) -> i32 {
++    -libc::ENOTSUP
++}
++
+ #[cfg(feature = "gpu")]
+ #[no_mangle]
+ pub extern "C" fn krun_display_set_refresh_rate(
+@@ -2935,11 +2983,26 @@ pub extern "C" fn krun_start_enter(ctx_id: u32) -> i32 {
+         }
+     };
+ 
++    // Held until the displays are registered, so krun_display_resize finds
++    // the context in CTX_MAP or here.
++    #[cfg(feature = "gpu")]
++    let mut display_controls = DISPLAY_CONTROLS.lock().unwrap_or_else(|e| e.into_inner());
++
+     let mut ctx_cfg = match CTX_MAP.lock().unwrap().remove(&ctx_id) {
+         Some(ctx_cfg) => ctx_cfg,
+         None => return -libc::ENOENT,
+     };
+ 
++    #[cfg(feature = "gpu")]
++    {
++        if ctx_cfg.gpu_virgl_flags.is_some() {
++            let control = DisplayControl::new(Box::from(&ctx_cfg.vmr.displays[..]));
++            ctx_cfg.vmr.display_control = Some(control.clone());
++            display_controls.insert(ctx_id, control);
++        }
++        drop(display_controls);
++    }
++
+     if ctx_cfg.vmr.external_kernel.is_none()
+         && ctx_cfg.vmr.kernel_bundle.is_none()
+         && ctx_cfg.vmr.firmware_config.is_none()
+@@ -3245,3 +3308,42 @@ mod test_shutdown_eventfd {
+         assert_eq!(krun_free_ctx(ctx), KRUN_SUCCESS);
+     }
+ }
++
++#[cfg(all(test, feature = "gpu", not(feature = "tee")))]
++mod test_display_resize {
++    use super::*;
++
++    #[test]
++    fn resize_before_start_changes_the_config() {
++        let ctx = unsafe { krun_create_ctx() } as u32;
++        assert_eq!(unsafe { krun_add_display(ctx, 1280, 800) }, 0);
++        assert_eq!(krun_display_resize(ctx, 0, 1366, 768), KRUN_SUCCESS);
++        {
++            let ctx_map = CTX_MAP.lock().unwrap();
++            let display = &ctx_map.get(&ctx).unwrap().vmr.displays[0];
++            assert_eq!((display.width, display.height), (1360, 768));
++        }
++        assert_eq!(krun_display_resize(ctx, 1, 800, 600), -libc::EINVAL);
++        assert_eq!(krun_display_resize(ctx, 0, 0, 600), -libc::EINVAL);
++        assert_eq!(krun_free_ctx(ctx), KRUN_SUCCESS);
++        assert_eq!(krun_display_resize(ctx, 0, 800, 600), -libc::ENOENT);
++    }
++
++    #[test]
++    fn resize_after_start_reaches_the_running_displays() {
++        // What krun_start_enter registers.
++        let ctx = u32::MAX - 7;
++        let control = DisplayControl::new(Box::new([
++            devices::virtio::gpu::display::DisplayInfo::new(1280, 800),
++        ]));
++        DISPLAY_CONTROLS
++            .lock()
++            .unwrap()
++            .insert(ctx, control.clone());
++        assert_eq!(krun_display_resize(ctx, 0, 2000, 1000), KRUN_SUCCESS);
++        let display = control.display(0).unwrap();
++        assert_eq!((display.width, display.height), (2000, 1000));
++        assert_ne!(control.events_read(), 0);
++        DISPLAY_CONTROLS.lock().unwrap().remove(&ctx);
++    }
++}
+diff --git a/src/vmm/src/builder.rs b/src/vmm/src/builder.rs
+index 0281dd0..a3ec4d7 100644
+--- a/src/vmm/src/builder.rs
++++ b/src/vmm/src/builder.rs
+@@ -76,7 +76,7 @@ use crate::vstate::{Error as VstateError, Vcpu, VcpuConfig, Vm};
+ use arch::{ArchMemoryInfo, InitrdConfig};
+ use device_manager::shm::ShmManager;
+ #[cfg(feature = "gpu")]
+-use devices::virtio::display::DisplayInfo;
++use devices::virtio::display::DisplayControl;
+ #[cfg(feature = "gpu")]
+ use devices::virtio::display::NoopDisplayBackend;
+ #[cfg(not(any(feature = "tee", feature = "aws-nitro")))]
+@@ -1056,7 +1056,10 @@ pub fn build_microvm(
+             intc.clone(),
+             virgl_flags,
+             vm_resources.gpu_render_server_fd,
+-            Box::from(&vm_resources.displays[..]),
++            vm_resources
++                .display_control
++                .clone()
++                .unwrap_or_else(|| DisplayControl::new(Box::from(&vm_resources.displays[..]))),
+             display_backend,
+             #[cfg(target_os = "macos")]
+             _sender.clone(),
+@@ -2361,7 +2364,7 @@ fn attach_gpu_device(
+     intc: IrqChip,
+     virgl_flags: u32,
+     render_server_fd: Option<RawFd>,
+-    displays: Box<[DisplayInfo]>,
++    display_control: Arc<DisplayControl>,
+     display_backend: DisplayBackend<'static>,
+     #[cfg(target_os = "macos")] map_sender: Sender<WorkerMessage>,
+ ) -> std::result::Result<(), StartMicrovmError> {
+@@ -2371,7 +2374,7 @@ fn attach_gpu_device(
+         devices::virtio::Gpu::new(
+             virgl_flags,
+             render_server_fd,
+-            displays,
++            display_control,
+             display_backend,
+             #[cfg(target_os = "macos")]
+             map_sender,
+diff --git a/src/vmm/src/resources.rs b/src/vmm/src/resources.rs
+index 1417848..aa3fa39 100644
+--- a/src/vmm/src/resources.rs
++++ b/src/vmm/src/resources.rs
+@@ -31,7 +31,9 @@ use crate::vstate::VcpuConfig;
+ #[cfg(not(feature = "tee"))]
+ use devices::virtio::balloon::FreePageReportingMode;
+ #[cfg(feature = "gpu")]
+-use devices::virtio::display::DisplayInfo;
++use devices::virtio::display::{DisplayControl, DisplayInfo};
++#[cfg(feature = "gpu")]
++use std::sync::Arc;
+ #[cfg(feature = "tee")]
+ use kbs_types::Tee;
+ #[cfg(feature = "gpu")]
+@@ -168,6 +170,10 @@ pub struct VmResources {
+     pub display_backend: Option<DisplayBackend<'static>>,
+     #[cfg(feature = "gpu")]
+     pub displays: Vec<DisplayInfo>,
++    /// The displays while the VM runs, shared with krun_display_resize.
++    /// Without it the gpu device gets its own from displays.
++    #[cfg(feature = "gpu")]
++    pub display_control: Option<Arc<DisplayControl>>,
+     #[cfg(feature = "input")]
+     pub input_backends: Vec<(
+         krun_input::InputConfigBackend<'static>,
+@@ -440,6 +446,8 @@ mod tests {
+             display_backend: None,
+             #[cfg(feature = "gpu")]
+             displays: Vec::new(),
++            #[cfg(feature = "gpu")]
++            display_control: None,
+             #[cfg(feature = "input")]
+             input_backends: Vec::new(),
+             #[cfg(feature = "snd")]

@@ -30,9 +30,11 @@ func internalCommands() map[string]func(context.Context, []string) error {
 		"desktop-view":     runDesktopView,  // start --desktop's viewer and its forward
 		"gpu-paste":        runGPUPaste,     // the GPU viewer's paste into the machine
 		"gpu-copy":         runGPUCopy,      // the machine's copies for the GPU viewer
+		"desktop-clip":     runDesktopClip,  // the clipboard of a Mac vm's screen viewer
 		"login-start":      loginStart,      // auth's start of the login machine
 		"login-make":       loginMake,       // its first start
 		"login-stop":       loginStop,       // its stop
+		"nfs-serve":        runNFSServe,     // mounts open on a Mac
 	}
 }
 

@@ -130,11 +130,47 @@ table generated with keycodemapdb (from QEMU 11.1.4's
 `subprojects/keycodemapdb`, https://gitlab.com/keycodemap/keycodemapdb):
 GPL-2.0-or-later or BSD-3-Clause, used under BSD-3-Clause.
 
+## The bundle for macOS
+
+vmchamp for macOS (`vmchamp-darwin-arm64`) carries
+`vmassets-darwin-arm64.tar.xz` instead of the bundles above, with three
+programs: `vmchamp-krun`, the USB helper `vmchamp-usbd` and the desktop
+window `vmchamp-gpuview`. Their own source is vmchamp's
+(`cmd/vmchamp-krun`, `cmd/vmchamp-usbd`, `cmd/vmchamp-gpuview`, GPLv3);
+libkrun, libusb, SDL3, libvncclient and the Go standard library
+(BSD-3-Clause) are linked into them. Releases ship the bundle as an asset too.
+`tools/vmassets-darwin/build.sh` builds it; every crate with its licence
+is in the bundle's `VERSIONS`
+(`tools/vmassets-darwin/vmassets-darwin-arm64.versions`).
+
+| Part | Version | License | Upstream |
+|---|---|---|---|
+| libkrun, patched, without its guest init and without libkrunfw | v1.19.8 (commit c4d283c233bc0ae1993c289ec2a1b4da2242f1f8) | Apache-2.0 | https://github.com/libkrun/libkrun |
+| The Rust crates it is built with (`Cargo.lock`) | as locked | each crate's own (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0) | https://crates.io |
+| The Rust standard library | Rust 1.100.1 | MIT OR Apache-2.0 | https://www.rust-lang.org |
+| krun-rutabaga-gfx (libkrun's copy of crosvm's rutabaga_gfx), in libkrun | v1.19.8 | BSD-3-Clause | https://github.com/libkrun/libkrun |
+| libusb, in `vmchamp-usbd` | 1.0.30 (sha256 fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf) | LGPL-2.1-or-later | https://github.com/libusb/libusb |
+| SDL3, in `vmchamp-gpuview` | 3.4.22 (sha256 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427) | Zlib | https://github.com/libsdl-org/SDL |
+| libvncclient of LibVNCServer, in `vmchamp-gpuview` | 0.9.15 (sha256 62352c7795e231dfce044beb96156065a05a05c974e5de9e023d688d8ff675d7) | GPL-2.0-or-later | https://github.com/LibVNC/libvncserver |
+
+Our patches (`tools/vmassets-darwin/patches/`) are under the license of
+the files they change, Apache-2.0.
+
+All of these are compatible with the GPLv3. libusb (LGPL-2.1) is linked
+statically into a GPLv3 program whose whole source, with the build script
+that relinks it against any libusb, is vmchamp's; the others but
+libvncclient ask for no source with a binary, but for their notices: the bundle's `THIRD-PARTY.txt` has the
+licence texts and NOTICE files of every crate (krun-rutabaga-gfx's own
+too), of libkrun, SDL3, LibVNCServer, Rust's and Go's standard library.
+libvncclient (GPL-2.0-or-later) is used under the GPLv3; its source is at
+the link above, and build.sh rebuilds `vmchamp-gpuview` with it.
+
 ## Go modules linked into vmchamp
 
 vmchamp's binary is built with Go and links the Go standard library and
-the Go modules below (those of the release build, linux/amd64). Unlike
-the bundle, they are part of the vmchamp program; all their licences are
+the Go modules below (those of the release builds, linux/amd64 and
+darwin/arm64, in one list). Unlike the bundle, they are part of the
+vmchamp program; all their licences are
 compatible with the GPLv3. Their licence texts, and the NOTICE files of
 the Apache-2.0 modules that have one, are in `THIRD-PARTY-GO.txt`, which
 each release ships next to the binary and in the sources tarball. The
@@ -176,13 +212,17 @@ when they are out of date.
 | github.com/docker/docker-credential-helpers | v0.9.13 | MIT |
 | github.com/docker/go-units | v0.5.0 | Apache-2.0 |
 | github.com/fsouza/go-dockerclient | v1.13.3 | BSD-2-Clause |
+| github.com/go-git/go-billy/v5 | v5.9.2 | Apache-2.0 |
 | github.com/godbus/dbus/v5 | v5.2.4 | BSD-2-Clause |
 | github.com/google/btree | v1.1.3 | Apache-2.0 |
 | github.com/google/go-containerregistry | v0.22.1 | Apache-2.0 |
+| github.com/google/uuid | v1.6.0 | BSD-3-Clause |
+| github.com/hashicorp/golang-lru/v2 | v2.0.7 | MPL-2.0 |
 | github.com/insomniacslk/dhcp | v0.0.0-20261014062924-c6bb46ad3f3a | BSD-3-Clause |
 | github.com/jezek/xgb | v1.3.1 | BSD-3-Clause |
 | github.com/klauspost/compress | v1.20.5 | Apache-2.0 |
 | github.com/klauspost/pgzip | v1.3.0 | MIT |
+| github.com/kr/fs | v0.1.0 | BSD-3-Clause |
 | github.com/lucasb-eyer/go-colorful | v1.3.0 | MIT |
 | github.com/mattn/go-isatty | v0.0.20 | MIT |
 | github.com/mattn/go-runewidth | v0.0.19 | MIT |
@@ -208,12 +248,15 @@ when they are out of date.
 | github.com/pelletier/go-toml/v2 | v2.4.3 | MIT |
 | github.com/pierrec/lz4/v4 | v4.1.35 | BSD-2-Clause AND BSD-3-Clause |
 | github.com/pkg/errors | v0.9.1 | BSD-2-Clause |
+| github.com/pkg/sftp | v1.13.13 | BSD-2-Clause |
 | github.com/planetscale/vtprotobuf | v0.6.1-0.20240319094008-0393e58bdf10 | BSD-3-Clause |
+| github.com/rasky/go-xdr | v0.0.0-20170124162913-1a41d1a06c93 | ISC |
 | github.com/rivo/uniseg | v0.4.7 | MIT |
 | github.com/sirupsen/logrus | v1.10.2 | MIT |
 | github.com/tonistiigi/dchapes-mode | v0.0.0-20250318174251-73d941a28323 | BSD-2-Clause |
 | github.com/u-root/uio | v0.0.0-20240224005618-d2acac8f3701 | BSD-3-Clause |
 | github.com/ulikunitz/xz | v0.5.18 | BSD-3-Clause |
+| github.com/willscott/go-nfs-client | v0.0.0-20261119163802-435f28074572 | BSD-2-Clause |
 | github.com/xo/terminfo | v0.0.0-20220910002029-abceb7e1c41e | MIT |
 | go.podman.io/storage | v1.65.1 | Apache-2.0 |
 | golang.org/x/crypto | v0.60.0 | BSD-3-Clause |
@@ -234,6 +277,11 @@ Source Code Form is the module github.com/cyphar/filepath-securejoin v0.7.0:
 https://proxy.golang.org/github.com/cyphar/filepath-securejoin/@v/v0.7.0.zip
 https://github.com/cyphar/filepath-securejoin/tree/v0.7.0
 
+github.com/hashicorp/golang-lru/v2 v2.0.7 is MPL-2.0 (its licence files in `THIRD-PARTY-GO.txt` say which file is under which).
+The MPL-2.0 files of this module are in vmchamp's binary. Their
+Source Code Form is the module github.com/hashicorp/golang-lru/v2 v2.0.7:
+https://proxy.golang.org/github.com/hashicorp/golang-lru/v2/@v/v2.0.7.zip
+
 <!-- end go-modules -->
 
 ## Data embedded in vmchamp
@@ -241,6 +289,10 @@ https://github.com/cyphar/filepath-securejoin/tree/v0.7.0
 | What | Where | License | Upstream |
 |---|---|---|---|
 | Podman's default seccomp profile, verbatim (`podman-seccomp.json`; container machines get a profile made from it) | `internal/engine/podman-seccomp.json` | Apache-2.0 (its text is in `THIRD-PARTY-GO.txt`) | containers/container-libs at dadba8bfe851, `common/pkg/seccomp/seccomp.json`: https://github.com/containers/container-libs |
+
+`internal/nfs3` is derived from github.com/willscott/go-nfs v0.1.0
+(Apache-2.0, its LICENSE is in that directory); `internal/nfs3/doc.go`
+says what was changed.
 
 `internal/netd/dhcp.go` and `internal/netd/link.go` are derived from
 github.com/containers/gvisor-tap-vsock (Apache-2.0; listed above); their

@@ -198,7 +198,7 @@ type fullListener struct {
 
 func newFullListener(t *testing.T) *fullListener {
 	t.Helper()
-	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM|testCloexec, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

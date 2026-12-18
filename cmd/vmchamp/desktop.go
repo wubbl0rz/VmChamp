@@ -22,11 +22,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
@@ -41,7 +43,7 @@ import (
 var startDesktop, startNoViewer bool
 
 // desktopFeature is the feature that gives a machine its desktop.
-const desktopFeature = "desktop"
+const desktopFeature = engine.DesktopFeature
 
 // desktopViewerArgs are the viewer's arguments for the desktop at sock,
 // title the window's (the machine's name). Ours (own, vmchamp-gpuview
@@ -51,7 +53,8 @@ const desktopFeature = "desktop"
 // neither, as with vm machines and vmchamp-copy. A vncviewer: the same
 // for PRIMARY, with clipOff the machine does not set the host's
 // clipboard. No security type but None either way: a machine cannot make
-// the viewer ask the user for a password.
+// the viewer ask the user for a password. macOS has no PRIMARY, and its
+// vncviewer ends at once on an option it does not know.
 func desktopViewerArgs(own, clipOff bool, title, sock string) []string {
 	if own {
 		args := []string{"--vnc", sock, "--title", title}
@@ -60,7 +63,10 @@ func desktopViewerArgs(own, clipOff bool, title, sock string) []string {
 		}
 		return args
 	}
-	args := []string{"-SendPrimary=0", "-SetPrimary=0", "-SecurityTypes=None"}
+	args := []string{"-SecurityTypes=None"}
+	if runtime.GOOS != "darwin" {
+		args = append(args, "-SendPrimary=0", "-SetPrimary=0")
+	}
 	if clipOff {
 		args = append(args, "-AcceptClipboard=0")
 	}
@@ -75,12 +81,6 @@ func desktopClipOff(p *project.Project) bool {
 		return true
 	}
 	return clipOffAt(path)
-}
-
-// clipOffAt is desktopClipOff of the settings file at path.
-func clipOffAt(path string) bool {
-	s, err := settings.Load(path)
-	return err != nil || (s != nil && s.Clipboard == settings.ClipboardNo)
 }
 
 // desktopViewer finds the viewer (engine.ViewerTool) and whether it is
@@ -112,6 +112,13 @@ func checkDesktop(p *project.Project, s *settings.Settings, opt string) error {
 	}
 	if startNoViewer {
 		return nil
+	}
+	if engine.ScreenMachine(s.Backend) {
+		// Its desktop is on its own screen (desktopscreen.go). A Linux
+		// without Xorg for it falls back to Xvnc, which then wants the
+		// VNC viewer.
+		_, err := desktopGPUView()
+		return err
 	}
 	if !hostHasDisplay() {
 		return fmt.Errorf("no display on this host for the viewer (DISPLAY and WAYLAND_DISPLAY are unset): %s forwards the desktop for a viewer elsewhere",
@@ -163,11 +170,13 @@ func machineSocket(out string) (string, error) {
 	return s, nil
 }
 
-// desktopUserRunDir is logind's runtime dir of the user; tests change it.
-var desktopUserRunDir = func() string { return "/run/user/" + strconv.Itoa(os.Getuid()) }
+// desktopUserRunDir is the user's runtime dir without XDG_RUNTIME_DIR
+// (engine's: logind's on Linux, short enough for sockets on macOS, where
+// the temp dir is long); tests change it.
+var desktopUserRunDir = engine.UserRunDir
 
 // desktopSocketDir is the host's dir for desktop forwards: vmchamp/desktop
-// in the runtime dir (XDG_RUNTIME_DIR, else logind's), else in the temp
+// in the runtime dir (XDG_RUNTIME_DIR, else desktopUserRunDir), else in the temp
 // dir by uid. Every dir from the base down is the user's, not a link, and
 // no one else may enter it: made 0700 if missing, refused if another's.
 func desktopSocketDir() (string, error) {
@@ -225,7 +234,26 @@ func hostDesktopSocket(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, name+"-"+strconv.Itoa(os.Getpid())+".sock"), nil
+	return desktopSocketIn(dir, name, os.Getpid())
+}
+
+// maxSocketPath is the longest path a Unix socket can have: sun_path but
+// its NUL (macOS 103, Linux 107).
+const maxSocketPath = len(syscall.RawSockaddrUnix{}.Path) - 1
+
+// desktopSocketIn is NAME-PID.sock in dir, with the end of name cut off
+// where the path is too long for a socket (macOS's temp dir is long
+// itself); the pid alone makes it unique.
+func desktopSocketIn(dir, name string, pid int) (string, error) {
+	end := "-" + strconv.Itoa(pid) + ".sock"
+	room := maxSocketPath - len(dir) - len("/") - len(end)
+	if room < 1 {
+		return "", fmt.Errorf("the desktop socket dir %s is too long for unix sockets; set XDG_RUNTIME_DIR to a shorter one", dir)
+	}
+	if len(name) > room {
+		name = name[:room]
+	}
+	return filepath.Join(dir, name+end), nil
 }
 
 // desktopForwardArgs are ssh's arguments for the forward from the host's
@@ -299,6 +327,15 @@ func (f *desktopForward) stop() {
 // desktopHold then holds until Ctrl+C.
 func openDesktop(ctx context.Context, conf string, p *project.Project) error {
 	alias := thisSetup().Alias(p.Name)
+	if sock := engine.DisplaySocket(p.VM()); sock != "" {
+		on, err := startScreenDesktop(ctx, conf, alias)
+		if err != nil {
+			return err
+		}
+		if on {
+			return openScreenDesktop(ctx, conf, alias, sock, p)
+		}
+	}
 	machineSock, err := startMachineDesktop(ctx, conf, alias)
 	if err != nil {
 		return err
@@ -339,6 +376,63 @@ func (f *desktopForward) hold(ctx context.Context) error {
 		f.done <- err
 		return fmt.Errorf("the desktop's forward ended: %v", err)
 	}
+}
+
+// viewerGrace is how long the viewer must run on goos to count as running:
+// on macOS Homebrew's vncviewer ends at once on what it cannot do (an
+// option it does not know, a library that is gone). Elsewhere none: the
+// viewer is vmchamp's own or the distro's, and the desktop opens at once.
+func viewerGrace(goos string) time.Duration {
+	if goos == "darwin" {
+		return time.Second
+	}
+	return 0
+}
+
+// startViewer starts v and returns once it has run for grace, or has ended
+// well before (its window closed at once); done gets its end. One that
+// failed before is an error with the end of logPath, which v writes to.
+func startViewer(v *exec.Cmd, logPath string, grace time.Duration) (done chan error, err error) {
+	name := filepath.Base(v.Path)
+	if err := v.Start(); err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	done = make(chan error, 1)
+	go func() { done <- v.Wait() }()
+	if grace <= 0 {
+		return done, nil
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			return nil, fmt.Errorf("%s ended at once: %w%s", name, err, logTail(logPath))
+		}
+		done <- nil
+	case <-time.After(grace):
+	}
+	return done, nil
+}
+
+// logTail is the last lines of the log at path, each on a line of its own
+// and indented, without control characters; "" if there are none.
+func logTail(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var lines []string
+	for line := range strings.Lines(string(b)) {
+		line = strings.TrimSpace(strings.Map(func(r rune) rune {
+			if unicode.IsPrint(r) {
+				return r
+			}
+			return -1
+		}, line))
+		if line != "" {
+			lines = append(lines, "\n  "+line)
+		}
+	}
+	return strings.Join(lines[max(0, len(lines)-5):], "")
 }
 
 // desktopReady is what the helper writes on its stdout once the viewer
@@ -424,17 +518,19 @@ func runDesktopView(ctx context.Context, args []string) error {
 	defer f.stop()
 	v := exec.Command(viewer, desktopViewerArgs(own, *noClip, *title, hostSock)...)
 	v.Stdout, v.Stderr = os.Stderr, os.Stderr
-	if err := v.Start(); err != nil {
-		report("the viewer: " + err.Error())
+	logPath := strings.TrimSuffix(hostSock, ".sock") + ".log"
+	done, err := startViewer(v, logPath, viewerGrace(runtime.GOOS))
+	if err != nil {
+		report(err.Error())
 		return err
 	}
 	report(desktopReady)
-	err = v.Wait()
+	err = <-done
 	if ctx.Err() == nil && err != nil {
 		return fmt.Errorf("the viewer: %w", err)
 	}
 	// All went well: its log (spawnDesktopView's) is not needed.
-	os.Remove(strings.TrimSuffix(hostSock, ".sock") + ".log")
+	os.Remove(logPath)
 	return nil
 }
 

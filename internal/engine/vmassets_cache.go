@@ -6,11 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 )
 
 // Versions of the embedded bundle in the user cache (vmAssetsBase):
@@ -32,8 +33,18 @@ const vmAssetsLock = ".lock"
 // prunes unused versions. It returns the dir and the release of its
 // shared lock, which keeps other runs from removing it.
 func useVMAssets(base string, bundle []byte) (dir string, release func(), err error) {
-	dir = bundleDir(base, bundle)
-	id := filepath.Base(dir)
+	return useVersion(base, filepath.Base(bundleDir(base, bundle)), func(tmp string) error {
+		if err := untarXZ(tmp, bundle); err != nil {
+			return err
+		}
+		return checkSums(tmp)
+	})
+}
+
+// useVersion is useVMAssets for version id (isHexID), which fill makes in
+// an empty dir.
+func useVersion(base, id string, fill func(tmp string) error) (dir string, release func(), err error) {
+	dir = filepath.Join(base, id)
 	if err := os.MkdirAll(base, 0o755); err != nil {
 		return "", nil, fmt.Errorf("vm assets: %w", err)
 	}
@@ -58,7 +69,7 @@ func useVMAssets(base string, bundle []byte) (dir string, release func(), err er
 	}
 	defer unlock()
 	if !isDir(dir) {
-		if err := extractBundle(base, dir, bundle); err != nil {
+		if err := makeVersion(base, dir, fill); err != nil {
 			release()
 			if unlock, ok := tryLockVersion(base, id); ok { // nobody waits for it
 				os.Remove(filepath.Join(base, id+".lock"))
@@ -71,17 +82,14 @@ func useVMAssets(base string, bundle []byte) (dir string, release func(), err er
 	return dir, release, nil
 }
 
-// extractBundle extracts bundle into a temp dir, checks its SHA256SUMS
-// and renames it to dir. The caller holds base/.lock.
-func extractBundle(base, dir string, bundle []byte) error {
+// makeVersion has fill make a version in a temp dir and renames it to dir.
+// The caller holds base/.lock.
+func makeVersion(base, dir string, fill func(tmp string) error) error {
 	tmp, err := os.MkdirTemp(base, ".tmp-")
 	if err != nil {
 		return err
 	}
-	err = untarXZ(tmp, bundle)
-	if err == nil {
-		err = checkSums(tmp)
-	}
+	err = fill(tmp)
 	if err == nil {
 		err = os.Chmod(tmp, 0o755)
 	}
@@ -280,20 +288,13 @@ func lockIsFile(fd int, path string) bool {
 	return unix.Fstat(fd, &a) == nil && unix.Stat(path, &b) == nil && a.Dev == b.Dev && a.Ino == b.Ino
 }
 
-// procDir is /proc; tests change it.
-var procDir = "/proc"
-
 // vmAssetsUsed are the versions some visible process runs from or names
 // in an argument. Any process counts, as helper binaries may be renamed;
 // a false positive only keeps a version longer.
 func vmAssetsUsed(base string) (map[string]bool, error) {
-	ents, err := os.ReadDir(procDir)
-	if err != nil {
-		return nil, err
-	}
 	prefixes := []string{base + "/"}
 	if real, err := filepath.EvalSymlinks(base); err == nil && real != base {
-		prefixes = append(prefixes, real+"/") // /proc/<pid>/exe is resolved
+		prefixes = append(prefixes, real+"/") // the kernel's path of an exe is resolved
 	}
 	used := map[string]bool{}
 	note := func(s string) {
@@ -309,21 +310,8 @@ func vmAssetsUsed(base string) (map[string]bool, error) {
 			}
 		}
 	}
-	for _, e := range ents {
-		if _, err := strconv.Atoi(e.Name()); err != nil {
-			continue
-		}
-		proc := filepath.Join(procDir, e.Name())
-		if exe, err := os.Readlink(proc + "/exe"); err == nil {
-			note(strings.TrimSuffix(exe, " (deleted)"))
-		}
-		// exe may be unreadable (another gid: sg docker), but argv[0]
-		// still holds the path.
-		if b, err := os.ReadFile(proc + "/cmdline"); err == nil {
-			for a := range strings.SplitSeq(string(b), "\x00") {
-				note(a)
-			}
-		}
+	if err := hostproc.Each(note); err != nil {
+		return nil, err
 	}
 	return used, nil
 }

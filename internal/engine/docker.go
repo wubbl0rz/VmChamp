@@ -70,7 +70,7 @@ var initArgs = []string{"systemd.getty_auto=0"}
 const ContainerRevLabel = "vmchamp.container-rev"
 
 // ContainerRev is ContainerRevLabel's value.
-const ContainerRev = "16"
+const ContainerRev = "17"
 
 // DockerBackend is the backend of containers. The zero value uses the run's
 // engine; BackendOf a listed container uses the engine it was listed on.
@@ -366,9 +366,10 @@ func apparmorNote(k engineKind) string {
 
 // rootfulNote: on a rootful engine root in a machine is root on the host's
 // /work and home files (setuid files included), and an escape lands as host
-// root. A machine without sudo has no root.
+// root. A machine without sudo has no root. Not where root is no host
+// root (rootIsHostRoot: macOS).
 func rootfulNote(k engineKind) string {
-	if k.rootless {
+	if k.rootless || !rootIsHostRoot(hostOS) {
 		return ""
 	}
 	// status labels it "rootful engine" (check.hostNoteItems).
@@ -594,7 +595,7 @@ func (b DockerBackend) Up(ctx context.Context, log io.Writer, o UpOptions) error
 		return err
 	}
 	if netdNetwork(o.Network) {
-		return startNetdOf(ctx, cli, o.Name, ctrNetd{mode: o.Network, denyLog: o.DenyLog, rules: o.RulesFile})
+		return startNetdOrKill(ctx, cli, o.Name, ctrNetd{mode: o.Network, denyLog: o.DenyLog, rules: o.RulesFile}, true)
 	}
 	return nil
 }
@@ -760,6 +761,17 @@ func startNetdOf(ctx context.Context, cli *docker.Client, name string, c ctrNetd
 		return err
 	}
 	return startContainerNetd(ctx, eng, name, c)
+}
+
+// startNetdOrKill is startNetdOf; if that fails it kills the container
+// this start started (kill): a new machine never runs without its network
+// helper, and the next start tries both again.
+func startNetdOrKill(ctx context.Context, cli *docker.Client, name string, c ctrNetd, kill bool) error {
+	err := startNetdOf(ctx, cli, name, c)
+	if err != nil && kill {
+		cli.KillContainer(docker.KillContainerOptions{ID: name, Context: context.WithoutCancel(ctx)})
+	}
+	return err
 }
 
 // startContainer starts the container and checks systemd stays up, since a
@@ -1013,7 +1025,8 @@ func (b DockerBackend) Boot(ctx context.Context, log io.Writer, m *Machine) erro
 		return err
 	}
 	if netdNetwork(mode) {
-		return startNetdOf(ctx, cli, m.Name, ctrNetdOf(mode, c.Config.Labels))
+		// One that ran before keeps running, with its sessions.
+		return startNetdOrKill(ctx, cli, m.Name, ctrNetdOf(mode, c.Config.Labels), !c.State.Running)
 	}
 	return nil
 }

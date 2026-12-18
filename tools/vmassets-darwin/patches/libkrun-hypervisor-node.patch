@@ -1,0 +1,22 @@
+libkrun: say in the device tree that the guest is a vm.
+
+arm64 has no CPUID to ask. systemd looks for a node /hypervisor and for
+QEMU's fw-cfg, found neither, and took the vm for a real machine: units with
+ConditionVirtualization=vm did not run. Now systemd-detect-virt says
+vm-other.
+
+--- a/src/devices/src/fdt/aarch64.rs
++++ b/src/devices/src/fdt/aarch64.rs
+@@ -106,6 +106,12 @@
+     create_clock_node(&mut fdt)?;
+     create_psci_node(&mut fdt)?;
+     create_devices_node(&mut fdt, device_info)?;
++
++    // systemd knows a vm by this node: ConditionVirtualization=vm. Not
++    // "linux,kvm", which it is not.
++    let hypervisor_node = fdt.begin_node("hypervisor")?;
++    fdt.property_string("compatible", "libkrun")?;
++    fdt.end_node(hypervisor_node)?;
+ 
+     // End Header node.
+     fdt.end_node(root_node)?;

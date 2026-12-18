@@ -116,8 +116,11 @@ var places = map[string]string{
 	"kernel":             "host/system",
 	"cpus":               "host/system",
 	"memory":             "host/system",
+	"macos":              "host/system",
+	"chip":               "host/system",
 	"/dev/kvm":           "vm/kvm",
 	"nested virt":        "vm/kvm",
+	"hypervisor":         "vm/hypervisor", // macOS
 	"virtiofsd sandbox":  "vm/sandbox",
 	"qemu":               "vm/tools",
 	"virtiofsd":          "vm/tools",
@@ -126,6 +129,8 @@ var places = map[string]string{
 	"ping_group_range":   "vm/tools",
 	"vmchamp binary":     "vm/tools",
 	"qemu builder":       "vm/builder",
+	"vm builder":         "vm/builder", // macOS
+	"vm helper":          "vm/tools",   // macOS
 	"builder data disk":  "vm/builder",
 	"vm base disks":      "vm/builder",
 	"old builder vm":     "vm/builder",

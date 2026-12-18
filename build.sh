@@ -22,16 +22,45 @@
 #                         backend (but for a developer's VMCHAMP_QEMU and
 #                         VMCHAMP_VIRTIOFSD)
 #   VMCHAMP_NO_VIEWER=1   no viewer bundle (the host's vncviewer)
+#
+# For another OS than Linux (GOOS=darwin GOARCH=arm64 ./build.sh) there is
+# no Linux bundle: machines there run a linux build of vmchamp of the same
+# arch, which is built first and embedded (internal/engine/guestbin/, tag
+# guestbin; not in git). On macOS/arm64 the vm backend's bundle is
+# vmassets-darwin-arm64.tar.xz: vmchamp-krun, which runs vms with libkrun.
+# It comes like Linux's bundle (cache, release asset); one no release has
+# yet only VMASSETS_BUILD=1 builds, on a Mac (tools/vmassets-darwin/build.sh
+# says what that needs). Without it vmchamp is built anyway, with a
+# warning.
 set -eu
 cd "$(dirname "$0")"
 
 tags=
+goos=$(go env GOOS)
+goarch=$(go env GOARCH)
+if [ "$goos" != linux ]; then
+	mkdir -p internal/engine/guestbin
+	g=internal/engine/guestbin/vmchamp-linux-$goarch
+	CGO_ENABLED=0 GOOS=linux GOARCH=$goarch go build -trimpath -o "$g" ./cmd/vmchamp
+	xz -9 -T0 -f "$g"
+	tags=guestbin
+	if [ "$goos" = darwin ] && [ "$goarch" = arm64 ] && [ "${VMCHAMP_NO_VMASSETS:-}" != 1 ]; then
+		if tools/vmassets.sh get darwin-arm64; then
+			tags="$tags vmassets"
+		elif [ "${VMASSETS_BUILD:-}" = 1 ]; then
+			exit 1
+		else
+			echo "warning: built without the vm backend's helper" >&2
+		fi
+	fi
+	VMCHAMP_NO_VMASSETS=1 VMCHAMP_NO_VIEWER=1 # none of Linux's
+fi
 if [ "${VMCHAMP_NO_VMASSETS:-}" != 1 ]; then
-	tools/vmassets.sh get "$(go env GOARCH)"
+	tools/vmassets.sh get "$goarch"
 	tags=vmassets
 fi
 if [ "${VMCHAMP_NO_VIEWER:-}" != 1 ]; then
-	if tools/vmassets.sh --viewer get "$(go env GOARCH)"; then
+	if tools/vmassets.sh --viewer get "$goarch"; then
 		tags="$tags viewer"
 	else
 		echo "warning: built without the viewer bundle: start --desktop runs the host's vncviewer" >&2

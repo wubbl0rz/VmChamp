@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -70,6 +71,15 @@ type repairEnv struct {
 	usbRules   func() (unused []usb.Spec, rest string, err error)
 	writeRules func(ctx context.Context, content string) error
 	usbDevices func() []usb.Device // for the devices' names
+	// oldGuest are the unpacked guest binaries of earlier vmchamp builds
+	// (engine.OldGuestBinaries; a Mac's), rmGuest removes them; nil in a
+	// test without them.
+	oldGuest func() (dirs []string, size int64, err error)
+	rmGuest  func(dirs []string) error
+	// usbHelper is the Mac's USB helper (helperRepair); nil elsewhere and
+	// in a test without it.
+	usbHelper func() (fix string, steps []helperStep)
+	runSteps  func(ctx context.Context, steps []helperStep) error
 }
 
 // oldBaseSet are the older base images (and their layers) OldBases found
@@ -158,6 +168,10 @@ func hostRepairEnv(home string) repairEnv {
 			return writeSystemFile(ctx, usb.RuleFile, content)
 		},
 		usbDevices: pluggedUSB,
+		oldGuest:   engine.OldGuestBinaries,
+		rmGuest:    engine.RemoveGuestBinaries,
+		usbHelper:  helperRepair,
+		runSteps:   runSudoSteps,
 	}
 }
 
@@ -247,7 +261,8 @@ func hostOldBases(ctx context.Context) ([]oldBaseSet, error) {
 // question (no by default: the logins go with it). At once: the vm tools are extracted anew and checked (only checked
 // while a vm machine runs from them), and the ssh Include is fixed. After
 // asking: the builder vm, build containers a killed build left, this
-// setup's older base images no machine uses (hostOldBases), ssh
+// setup's older base images no machine uses (hostOldBases), the
+// unpacked guest binaries of earlier vmchamp builds (a Mac's), ssh
 // entries of gone machines, the ssh entries and Include lines of other
 // setups that are gone (check.RepairKinds) and USB access rules no
 // project uses (with sudo) are removed.
@@ -360,6 +375,23 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 	if env.oldBases != nil {
 		parts = append(parts, oldBaseParts(ctx, env, fail)...)
 	}
+	if env.oldGuest == nil {
+		// A test without them.
+	} else if dirs, size, err := env.oldGuest(); err != nil {
+		fail("guest binaries", err)
+	} else if n := len(dirs); n > 0 {
+		// Only a vmchamp that carries a linux build has them (a Mac's): no
+		// line on Linux.
+		what := fmt.Sprintf("%d old %s (%s)", n, plural2(n, "guest binary", "guest binaries"), ui.Bytes(size))
+		parts = append(parts, repairPart{
+			label:  "guest binaries",
+			detail: fmt.Sprintf("%d (%s) of earlier vmchamp builds", n, ui.Bytes(size)),
+			remove: what,
+			do: func(context.Context) (string, error) {
+				return "removed " + what, env.rmGuest(dirs)
+			},
+		})
+	}
 	if ls := env.leftover(ctx); len(ls) == 0 {
 		parts = append(parts, repairPart{label: "leftovers", detail: ui.Dim("no ssh entries of gone machines")})
 	} else {
@@ -409,6 +441,26 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 				return "removed " + what, env.writeRules(ctx, rest)
 			},
 		})
+	}
+	if env.usbHelper != nil {
+		if fix, steps := env.usbHelper(); fix != "" {
+			remove := fix == "remove"
+			what := "the USB helper"
+			p := repairPart{label: "usb helper", remove: what}
+			if remove {
+				p.detail = "no project has devices"
+				p.ask = "no project has USB devices any more: let sudo remove the USB helper (" + usb.HelperBin + ", " + usb.HelperPlist + ")?"
+				p.do = func(ctx context.Context) (string, error) { return "removed " + what, env.runSteps(ctx, steps) }
+			} else {
+				p.detail = "another vmchamp's"
+				p.remove = "the old USB helper"
+				p.ask = "the USB helper is another vmchamp's: let sudo put in this one?"
+				p.do = func(ctx context.Context) (string, error) {
+					return "put in this vmchamp's USB helper", env.runSteps(ctx, steps)
+				}
+			}
+			parts = append(parts, p)
+		}
 	}
 
 	var removals, own []repairPart
@@ -560,6 +612,9 @@ func loginRepairState(ctx context.Context) (ok bool, detail string, logins []str
 
 func assetsText(r engine.VMAssetsRepair, home string) string {
 	if !r.Embedded {
+		if runtime.GOOS == "darwin" {
+			return ui.Dim("none built in")
+		}
 		return ui.Dim("none built in · vm machines use the host's qemu and virtiofsd")
 	}
 	was := ""

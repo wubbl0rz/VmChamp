@@ -21,6 +21,9 @@ type Caps struct {
 	// RevLabel records the backend revision Rev on a machine: an older
 	// machine is recreated, a newer one refused. "" for none.
 	RevLabel, Rev string
+	// USB: a stopped machine takes or loses its USB controller (the setting
+	// devices) by Resize, a running one its devices by SyncUSB.
+	USB bool
 	// Console: a serial console log file on the host (logs --console,
 	// crash tail in status).
 	Console bool
@@ -115,12 +118,13 @@ const (
 	ClosedExec
 )
 
-// The caps of vm and docker.
+// The caps of vm (on QEMU; hypervisor.caps) and docker.
 var (
 	vmCaps = Caps{
 		Kind:         KindVM,
 		Sizes:        SizeSet{SizeCPUs, SizeMemory, SizeDisk, SizeNested, SizeBalloon},
 		Noun:         "vm",
+		USB:          true,
 		Console:      true,
 		OwnClock:     true,
 		ClosedVia:    ClosedVsock,
@@ -132,7 +136,7 @@ var (
 	dockerCaps = Caps{
 		Kind:       KindContainer,
 		Noun:       "container",
-		Aside:      "the host's kernel",
+		Aside:      containerAside(hostOS),
 		RevLabel:   ContainerRevLabel,
 		Rev:        ContainerRev,
 		ClosedVia:  ClosedExec,
@@ -143,7 +147,7 @@ var (
 	}
 )
 
-func (VMBackend) Caps() Caps     { return vmCaps }
+func (VMBackend) Caps() Caps     { return hyper.caps() }
 func (DockerBackend) Caps() Caps { return dockerCaps }
 
 // CapsOf are the caps of backend name; zero if unknown.

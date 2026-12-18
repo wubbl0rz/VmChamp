@@ -18,7 +18,7 @@ const plasmaWatchPoll = 500 * time.Millisecond
 
 // plasmaWatch is vmchamp-plasma watch: each copy into the clipboard
 // (CLIPBOARD, never the selection, PRIMARY) of the session on the GPU
-// screen after its start, as a frame on w (WriteClipFrame); the host's
+// screen after its start, as a frame on w (WriteCopyFrame); the host's
 // viewer runs it (internal gpu-copy) while it shows the screen. The
 // clipboard as it was at the start is not sent. Wayland: wl-paste
 // --watch runs internal guest plasma copied for each copy, whose frames
@@ -91,14 +91,14 @@ func watchWayland(ctx context.Context, w io.Writer, sock string) error {
 // at the start) and those that are no text.
 func forwardFrames(r *bufio.Reader, w io.Writer) error {
 	for first := true; ; first = false {
-		b, err := ReadClipFrame(r)
+		b, err := ReadCopyFrame(r)
 		if err != nil {
 			return err
 		}
 		if first || b == nil {
 			continue
 		}
-		if err := WriteClipFrame(w, b); err != nil {
+		if err := WriteCopyFrame(w, b); err != nil {
 			return err
 		}
 	}
@@ -117,7 +117,7 @@ func plasmaCopied(in io.Reader, w io.Writer, state string) error {
 	} else {
 		io.Copy(io.Discard, in)
 	}
-	return WriteClipFrame(w, ClipText(b))
+	return WriteCopyFrame(w, ClipText(b))
 }
 
 func watchX(ctx context.Context, w io.Writer, display string) error {
@@ -158,7 +158,7 @@ func watchX(ctx context.Context, w io.Writer, display string) error {
 		if b = ClipText(b); b == nil {
 			continue
 		}
-		if err := WriteClipFrame(w, b); err != nil {
+		if err := WriteCopyFrame(w, b); err != nil {
 			return err
 		}
 	}

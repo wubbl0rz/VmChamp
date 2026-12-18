@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -73,6 +74,9 @@ func TestViewerOrder(t *testing.T) {
 // The viewer bundle is extracted once, checked against SHA256SUMS, its
 // vmchamp-gpuview executable; a new one prunes the old.
 func TestViewerExtract(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("vm assets: the in-use scan reads /proc (vm backend, Linux only so far)")
+	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	base := filepath.Join(t.TempDir(), "viewer")
 	b := fakeBundle(t, viewerFiles("3.4.22"), nil)

@@ -217,7 +217,7 @@ func TestMachineHash(t *testing.T) {
 // Pins every base's instructions: a change fails until someone decides
 // whether to bump MachineRev, then updates baseGolden.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 38, "5be63265def4aa5e"
+	const rev, baseGolden = 40, "5be63265def4aa5e"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
@@ -338,6 +338,7 @@ func path0(p string) string { return filepath.Dir(p) }
 
 // Setup installs key, git identity and hostname idempotently, and removes an unset git identity.
 func TestSetup(t *testing.T) {
+	linuxTools(t)
 	m := newSetupMachine(t)
 	mc := Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA it's me\n", Hostname: "my-proj", GitName: "Max O'Neil", GitEmail: "max@example.org"}
 	m.run(mc)
@@ -408,6 +409,7 @@ func TestBootStepSSHD(t *testing.T) {
 
 // The boot script sets the hostname Setup recorded, if any.
 func TestHostnameScript(t *testing.T) {
+	linuxTools(t)
 	m := newSetupMachine(t)
 	s := strings.Join(hostnameScript, "\n")
 	for _, r := range [][2]string{
@@ -438,6 +440,7 @@ func TestHostnameScript(t *testing.T) {
 
 // seedHome seeds a mounted home once and leaves the user's changes and deletions alone.
 func TestSeedHome(t *testing.T) {
+	linuxTools(t)
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
 	}
@@ -775,6 +778,7 @@ func TestSetupFiltered(t *testing.T) {
 
 // Each distro's repoPins pin its repositories to fixed hosts, idempotently.
 func TestRepoPins(t *testing.T) {
+	linuxTools(t)
 	for _, c := range []string{"sh", "sed"} {
 		if _, err := exec.LookPath(c); err != nil {
 			t.Skip("no " + c)
@@ -1018,6 +1022,7 @@ func TestUnitsExecAbsolute(t *testing.T) {
 
 // Setup writes the rootless Podman containers.conf drop-in in containers only.
 func TestSetupPodmanConf(t *testing.T) {
+	linuxTools(t)
 	m := newSetupMachine(t)
 	mc := Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA", Hostname: "h", Kind: InfoKindContainer}
 	m.run(mc)
@@ -1041,6 +1046,7 @@ func TestSetupPodmanConf(t *testing.T) {
 // A vm gets GuestUSBRule, a container none; the old path goes only
 // while it holds exactly the old guest rule (then it was ours).
 func TestSetupUSBRule(t *testing.T) {
+	linuxTools(t) // a vm's Setup
 	m := newSetupMachine(t)
 	guest := filepath.Join("rules.d", filepath.Base(GuestUSBRule))
 	old := filepath.Join(m.dir, "rules.d", filepath.Base(oldUSBRule))

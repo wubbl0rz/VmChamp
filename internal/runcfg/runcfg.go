@@ -44,15 +44,9 @@ func ParseMemory(s string) (int64, error) {
 	return b, nil
 }
 
-// HostMemory is the host's memory (MemTotal) in bytes, 0 if unknown.
-func HostMemory() int64 {
-	f, err := os.Open("/proc/meminfo")
-	if err != nil {
-		return 0
-	}
-	defer f.Close()
-	return parseMemTotal(f)
-}
+// HostMemory is the host's memory in bytes (MemTotal on Linux, hw.memsize
+// on macOS), 0 if unknown.
+func HostMemory() int64 { return hostMemory() }
 
 // parseMemTotal reads MemTotal from /proc/meminfo, in bytes; 0 if missing.
 func parseMemTotal(r io.Reader) int64 {

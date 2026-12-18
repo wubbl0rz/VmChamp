@@ -88,7 +88,7 @@ func vmParts(ours string) []place {
 		{"base disks", filepath.Join(ours, "vm", "bases")},
 		{"machines", filepath.Join(ours, "vm", "machines")},
 		{"kernels", filepath.Join(ours, "vm", "kernel")},
-		{"qemu", filepath.Join(ours, "vmassets")},
+		{vmToolsPart, filepath.Join(ours, "vmassets")},
 	}
 }
 

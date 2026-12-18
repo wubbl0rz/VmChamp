@@ -319,7 +319,11 @@ func (r *statusReport) facts(out io.Writer) {
 	if s != nil {
 		if c := engine.CapsOf(s.Backend); len(c.Sizes) == 0 {
 			// No sizes: it takes what the host has.
-			kv("machine", c.Noun+ui.Aside(c.Aside))
+			noun := c.Noun
+			if p := engine.Product(s.EngineHost); s.OnEngine() && p != "" {
+				noun += " in " + p
+			}
+			kv("machine", noun+ui.Aside(c.Aside))
 		} else {
 			what := fmt.Sprintf("%d %s · %s", s.CPUs, plural(s.CPUs, "cpu"), settings.FormatMem(s.MemMiB))
 			if used, size, ok := vmDiskUse(p.VM()); m != nil && m.Caps().HostDisk && ok {
@@ -364,7 +368,7 @@ func (r *statusReport) facts(out io.Writer) {
 	if s != nil {
 		kv("features", r.setting("features"))
 		kv("mounts", mountsLine(s))
-		kv("sshfs", sshfsLine(p))
+		kv(hostMountKind, sshfsLine(p))
 		if c := customState(p); c != "empty" || r.verbose {
 			kv("custom", c)
 		}

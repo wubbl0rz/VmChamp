@@ -43,6 +43,7 @@ func TestSettingsItem(t *testing.T) {
 // networkItem: a vm project whose network start refuses here fails;
 // any other has no item.
 func TestNetworkItem(t *testing.T) {
+	defer engine.SwapQEMU()() // its vsock needs a tool
 	noVsock := func(b, n string) error {
 		if b == engine.BackendVM && engine.IsolatedNetwork(n) {
 			return errors.New("network " + n + " needs vhost-device-vsock: see vmchamp self status")

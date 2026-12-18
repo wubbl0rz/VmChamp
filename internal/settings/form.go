@@ -65,6 +65,14 @@ func Rows(s *Settings, h Host) []ui.Row {
 		},
 		{
 			Label: "version", Value: func() string { return s.Linux().Title },
+			// alma8 as a vm on a Mac: grey, the form does not save it.
+			Note: s.distroMisfitNote,
+			Unusable: func() string {
+				if n := s.distroMisfitNote(); n != "" {
+					return s.Distro + ": " + n
+				}
+				return ""
+			},
 			Move: func(d int) {
 				i := fam()
 				if i < 0 {
@@ -365,10 +373,13 @@ func (h Host) engineMisfit(s *Settings, r *guest.Requires) string {
 	return ""
 }
 
-// SaveMisfit says why setup cannot save s on h (NoSudoConflict,
+// SaveMisfit says why setup cannot save s on h (DistroMisfit, NoSudoConflict,
 // FeatureMisfit, NestedContainersMisfit), nil if it can; a last check, the
 // form and KEY=VALUE refuse these already.
 func (s *Settings) SaveMisfit(h Host) error {
+	if err := s.DistroMisfit(); err != nil {
+		return err
+	}
 	if err := s.NoSudoConflict(h.GroupsOf); err != nil {
 		return err
 	}
@@ -718,7 +729,16 @@ func yesNoValues() []string { return []string{"yes", "no"} }
 // backendNotes say beside the backend what it is.
 var backendNotes = map[string]string{
 	engine.BackendVM:        "own VM, own kernel",
-	engine.BackendContainer: "shares the host's kernel",
+	engine.BackendContainer: containerNote(engine.OnMac()),
+}
+
+// containerNote is the container backend's note: on a Mac its kernel is the
+// engine VM's, said in the 30 columns a note has.
+func containerNote(mac bool) string {
+	if mac {
+		return "shares the engine VM kernel"
+	}
+	return "shares " + engine.CapsOf(engine.BackendContainer).Aside
 }
 
 // networkRow is the form's network row: the backend's modes, and while
@@ -813,7 +833,7 @@ func sudoNote(s *Settings, h Host) string {
 // rootfulContainer tells whether backend runs on h's engine rootful
 // (Docker, rootful Podman; one setup did not ask counts as Docker).
 func rootfulContainer(backend string, h Host) bool {
-	return engine.CapsOf(backend).HostEngine && !h.EngineCaps.Rootless
+	return engine.CapsOf(backend).HostEngine && !h.EngineCaps.Rootless && engine.RootIsHostRoot()
 }
 
 // at is a Row's Ends for the value at i of n: the first, the last.

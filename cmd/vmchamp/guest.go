@@ -15,10 +15,15 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
+	"github.com/wubbl0rz/VmChamp/internal/usbip"
 )
+
+// usbipGuestWait is how long guest usbip waits for the host's connection.
+const usbipGuestWait = 20 * time.Second
 
 // guestCmds: args is the argument count (-1: own flags); vm means vmchamp
 // vms only (checkVM).
@@ -29,6 +34,9 @@ var guestCmds = map[string]struct {
 }{
 	// From the bridge over ssh (guestClock): settime <unix-nanos>.
 	"settime": {1, true, func(a []string) error { return guest.SetTime(os.Stdout, a[0]) }},
+	// From the bridge over ssh, as root (vm on a Mac): one USB device over
+	// vsock into vhci-hcd (engine.krunSyncUSB).
+	"usbip": {0, true, func([]string) error { return usbip.GuestAccept(os.Stdout, usbipGuestWait) }},
 	// vmchamp-info, as any user; outside a machine it says so itself.
 	"info": {-1, false, runGuestInfo},
 	// The feature layer build (plan.LayerScript) runs before any Setup, so

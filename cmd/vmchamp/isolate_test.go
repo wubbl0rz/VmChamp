@@ -257,24 +257,6 @@ func TestSetupOfNetwork(t *testing.T) {
 	}
 }
 
-// Only the default routes' gateways, little-endian hex, each once; not the
-// zero gateway.
-func TestParseGateways(t *testing.T) {
-	route := `Iface	Destination	Gateway 	Flags	RefCnt	Use	Metric	Mask		MTU	Window	IRTT
-eth0	00000000	01006064	0003	0	0	0	00000000	0	0	0
-eth0	00006064	00000000	0001	0	0	0	FCFFFFFF	0	0	0
-wlan0	00000000	0101A8C0	0003	0	0	600	00000000	0	0	0
-eth1	00000000	01006064	0003	0	0	100	00000000	0	0	0
-tun0	00000000	00000000	0001	0	0	0	00000000	0	0	0
-docker0	000011AC	00000000	0001	0	0	0	0000FFFF	0	0	0
-`
-	got := parseGateways(strings.NewReader(route))
-	want := []netip.Addr{netip.MustParseAddr("100.96.0.1"), netip.MustParseAddr("192.168.1.1")}
-	if !slices.Equal(got, want) {
-		t.Errorf("got %v, want %v", got, want)
-	}
-}
-
 // noLANProbe: an accepting port is a leak and named, a refusing one is
 // not; exit 0 either way.
 func TestNoLANProbe(t *testing.T) {

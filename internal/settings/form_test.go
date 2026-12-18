@@ -2,6 +2,7 @@ package settings
 
 import (
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -65,6 +66,9 @@ func TestRows(t *testing.T) {
 		{"cpus", nil, key("cpus", "12"), "", cpus, 12},
 		{"disk", func() { s.DiskGiB = MaxDiskGiB }, key("disk", "20000"), "at most 2048 GiB", disk, MaxDiskGiB},
 	} {
+		if runtime.GOARCH != "amd64" && (tc.want == "arch" || tc.want == "cachyos") {
+			continue // Arch Linux and CachyOS have amd64 images only
+		}
 		if tc.from != nil {
 			tc.from()
 		}
@@ -166,7 +170,7 @@ func TestRowNotes(t *testing.T) {
 		d     int
 		want  string
 	}{
-		{"backend", 1, "shares the host's kernel"},
+		{"backend", 1, containerNote(engine.OnMac())},
 		{"backend", -1, "own VM, own kernel"},
 		{"network", -1, "everything allowed"},
 		{"network", 1, "internet only, no LAN or host"},
@@ -193,6 +197,9 @@ func TestRowNotes(t *testing.T) {
 		if got := r.Note(); got != st.want || len([]rune(got)) > 30 {
 			t.Errorf("%s %+d: note %q, want %q (at most 30)", st.label, st.d, got, st.want)
 		}
+	}
+	if n := containerNote(true); len([]rune(n)) > 30 || n == containerNote(false) {
+		t.Errorf("container note on a Mac: %q", n)
 	}
 }
 
@@ -233,13 +240,17 @@ func TestRowStops(t *testing.T) {
 		t.Fatalf("presets %v", ps)
 	}
 	small, top := ps[0], ps[len(ps)-1]
+	lastLinux := "arch"
+	if runtime.GOARCH != "amd64" {
+		lastLinux = "alma10" // Arch Linux has amd64 images only
+	}
 	for _, tc := range []struct {
 		label string
 		from  func()
 		d     int
 	}{
 		{"linux", func() { s.Distro = "debian" }, -1},
-		{"linux", func() { s.Distro = "arch" }, 1},
+		{"linux", func() { s.Distro = lastLinux }, 1},
 		{"version", func() { s.Distro = "ubuntu" }, -1},
 		{"version", func() { s.Distro = "ubuntu22" }, 1},
 		{"version", func() { s.Distro = "alma8" }, 1},

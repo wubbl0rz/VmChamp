@@ -62,7 +62,7 @@ func gpuViewerArgs(title string, paste, copy []string) []string {
 
 // gpuCopyCommand is the viewer's copy command for p (internal
 // gpu-copy), none with clipboard=no: the machine's copies, as frames
-// (guest.WriteClipFrame) on its stdout.
+// (guest.WriteCopyFrame) on its stdout.
 func gpuCopyCommand(p *project.Project, conf, alias string) []string {
 	cmd := gpuPasteCommand(p, conf, alias)
 	if cmd == nil {
@@ -155,7 +155,7 @@ func runGPUCopy(ctx context.Context, args []string) error {
 // ending or sending garbage ends it without one.
 func gpuCopyRelay(r *bufio.Reader, w io.Writer, path string) (got bool, err error) {
 	for {
-		b, err := guest.ReadClipFrame(r)
+		b, err := guest.ReadCopyFrame(r)
 		if err != nil {
 			return got, nil
 		}
@@ -163,7 +163,7 @@ func gpuCopyRelay(r *bufio.Reader, w io.Writer, path string) (got bool, err erro
 		if b = guest.ClipText(b); b == nil || clipOffAt(path) {
 			continue
 		}
-		if err := guest.WriteClipFrame(w, b); err != nil {
+		if err := guest.WriteCopyFrame(w, b); err != nil {
 			return got, err
 		}
 	}

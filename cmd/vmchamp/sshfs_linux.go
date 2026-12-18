@@ -1,10 +1,42 @@
 package main
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
+
+// sshfsType is the file system type of an sshfs mount in mountinfo.
+const sshfsType = "fuse.sshfs"
+
+// hostMountKind names what mounts open mounts with; manualUnmount is the
+// command that unmounts one by hand.
+const (
+	hostMountKind = "sshfs"
+	manualUnmount = "fusermount3 -u"
+)
+
+// prepHostMount finds the host's sshfs: what mounts the machine's dir
+// remote (absolute) at dir over the ssh entry conf's alias, and whether
+// it contains symlinks (sshfsArgv).
+func prepHostMount(conf, alias, remote, dir string) (func() error, bool, error) {
+	bin, err := sshfsLookPath("sshfs")
+	if err != nil {
+		return nil, false, fmt.Errorf("sshfs is not installed on this host · install it: %s", ui.Cyan(sshfsInstallHint(sshfsOSRelease())))
+	}
+	contain := sshfsContain(bin)
+	return func() error { return sshfsMount(sshfsArgv(bin, conf, alias, remote, dir, contain)) }, contain, nil
+}
+
+// afterHostMount: nothing to check after an sshfs mount.
+func afterHostMount(io.Writer, string) {}
 
 // sshfsSupported: sshfs mounts are made on Linux.
 func sshfsSupported() error { return nil }
@@ -36,4 +68,30 @@ func runSSHFS(argv []string) error {
 		return err
 	}
 	return nil
+}
+
+// unmountSSHFS unmounts dir with fusermount3 (else fusermount); a busy
+// one lazily (-z): it goes once nothing uses it any more.
+func unmountSSHFS(dir string) (lazy bool, err error) {
+	bin := ""
+	for _, b := range []string{"fusermount3", "fusermount"} {
+		if p, err := sshfsLookPath(b); err == nil {
+			bin = p
+			break
+		}
+	}
+	if bin == "" {
+		return false, errors.New("neither fusermount3 nor fusermount is installed (package fuse3)")
+	}
+	out, err := sshfsUnmount(bin, "-u", dir)
+	if err == nil {
+		return false, nil
+	}
+	if !strings.Contains(strings.ToLower(out), "busy") {
+		return false, fmt.Errorf("%s -u %s: %s", filepath.Base(bin), dir, cmp.Or(strings.TrimSpace(out), err.Error()))
+	}
+	if out, err := sshfsUnmount(bin, "-u", "-z", dir); err != nil {
+		return false, fmt.Errorf("%s -u -z %s: %s", filepath.Base(bin), dir, cmp.Or(strings.TrimSpace(out), err.Error()))
+	}
+	return true, nil
 }

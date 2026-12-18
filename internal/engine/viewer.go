@@ -34,8 +34,17 @@ var errNoViewer = errors.New("no VNC viewer: this vmchamp has none built in and 
 // vmchamp-gpuview (--vnc SOCKET), else a vncviewer (its options). Ours
 // takes security type None only: it is for the user's own Unix socket of
 // an ssh forward.
+//
+// On macOS the host's is run from an app made for it (viewerApp).
 func ViewerTool() (path, source string, own bool, err error) {
 	t := viewerFrom(os.Getenv, embeddedViewer, exec.LookPath)
+	if t.err == nil && t.source == SourceHost {
+		p, err := hostViewer(t.path)
+		if err != nil {
+			return "", t.source, false, fmt.Errorf("vnc viewer: an app for %s: %w (VMCHAMP_VNCVIEWER=FILE runs FILE as it is)", t.path, err)
+		}
+		t.path = p
+	}
 	return t.path, t.source, t.own, t.err
 }
 
@@ -163,8 +172,9 @@ func gpuViewIn(dir string) viewerTool {
 	return viewerTool{path: p, source: SourceEmbedded, version: unknownVersion}
 }
 
-// viewerBase is the cache folder of the extracted viewer bundles; they
-// are kept, locked and pruned as the vmassets bundles (vmassets_cache.go).
+// viewerBase is the cache folder of the extracted viewer bundles and of
+// macOS's viewer apps (viewerApp); they are kept, locked and pruned as the
+// vmassets bundles (vmassets_cache.go).
 func viewerBase() (string, error) {
 	cache, err := CacheRoot()
 	if err != nil {

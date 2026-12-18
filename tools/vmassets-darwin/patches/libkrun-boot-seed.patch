@@ -1,0 +1,42 @@
+libkrun: random seeds for the guest's kernel in the device tree.
+
+A vm of libkrun has no random numbers until its virtio-rng driver is loaded,
+which is a module in Debian's kernels, for one: Apple's CPUs have no RNDR
+instruction. Until then getrandom(2) blocks, for minutes or for good, and
+the kernel boots without address space randomization. With this patch it gets
+kaslr-seed and rng-seed in /chosen, as from QEMU (virt) and crosvm.
+
+--- a/src/devices/src/fdt/aarch64.rs
++++ b/src/devices/src/fdt/aarch64.rs
+@@ -12,6 +12,7 @@
+ use crate::legacy::gic::GICDevice;
+ use crate::legacy::IrqChip;
+ use crate::DeviceType;
++use rand::{rngs::OsRng, TryRngCore};
+ use arch::aarch64::layout::{GTIMER_HYP, GTIMER_PHYS, GTIMER_SEC, GTIMER_VIRT};
+ use arch::{ArchMemoryInfo, InitrdConfig};
+ use vm_fdt::{Error as FdtError, FdtWriter};
+@@ -57,6 +58,8 @@
+     CreateFDT(FdtError),
+     /// Failure in calling syscall for terminating this FDT.
+     FinishFDTReserveMap(io::Error),
++    /// The host gave no random numbers for the guest's seeds.
++    Seed,
+     /// Failure in writing FDT in memory.
+     WriteFDTToMemory(GuestMemoryError),
+ }
+@@ -213,6 +216,14 @@
+             initrd_config.address.raw_value() + initrd_config.size as u64,
+         )?;
+     }
++
++    // Nothing else in the guest has random numbers this early: Apple's CPUs have
++    // no RNDR and the virtio-rng driver is often a module. Without the first the
++    // kernel keeps its default layout, without the second getrandom(2) blocks.
++    let mut seed = [0u8; 8 + 64];
++    OsRng.try_fill_bytes(&mut seed).map_err(|_| Error::Seed)?;
++    fdt.property("kaslr-seed", &seed[..8])?;
++    fdt.property("rng-seed", &seed[8..])?;
+ 
+     fdt.end_node(chosen_node)?;
+ 

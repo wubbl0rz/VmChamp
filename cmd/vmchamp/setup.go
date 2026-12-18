@@ -859,7 +859,11 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 		kv("backend", s.Backend)
 	}
 	if s.OnEngine() && s.EngineHost != "" {
-		kv("engine", cmp.Or(s.Engine, "engine")+ui.Aside(s.EngineHost))
+		e := cmp.Or(s.Engine, "engine")
+		if p := engine.Product(s.EngineHost); p != "" {
+			e += " in " + p
+		}
+		kv("engine", e+ui.Aside(s.EngineHost))
 	}
 	kv("linux", s.Linux().Title)
 	sz := s.Sizes()

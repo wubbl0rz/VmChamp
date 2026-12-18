@@ -163,7 +163,7 @@ type Match struct {
 func (m Match) Why() string {
 	switch {
 	case m.NoAccess:
-		return "your user has no access to it on this host: vmchamp setup asks to add the USB access rule"
+		return noAccessWhy
 	case m.Count == 0:
 		return "not plugged in"
 	case m.Device == nil:

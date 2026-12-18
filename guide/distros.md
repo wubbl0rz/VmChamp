@@ -55,6 +55,8 @@ manager.
 
 - `arch` and `cachyos` run on x86-64 only; on an arm64 host setup does not
   offer them.
+- `alma8` is no vm on a Mac: its arm64 kernel needs 64K memory pages, which
+  Apple Silicon does not have.
 - `alma8`: the feature `podman` works neither beside `docker` nor in a
   container machine; take `alma9` or newer.
 - `alma10`: no feature `desktop` (no X server, not even in EPEL).

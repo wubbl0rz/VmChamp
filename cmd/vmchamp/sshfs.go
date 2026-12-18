@@ -12,7 +12,6 @@ package main
 // whose dir is no longer an sshfs mount is dropped on read.
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,9 +59,6 @@ var (
 		return ""
 	}
 )
-
-// sshfsType is the file system type of an sshfs mount in mountinfo.
-const sshfsType = "fuse.sshfs"
 
 // sshfsOpen is one open sshfs mount of a machine.
 type sshfsOpen struct {
@@ -406,14 +402,14 @@ func openSSHFS(w io.Writer, r sshfsOpenReq) error {
 	case r.m == nil:
 		return fmt.Errorf("%s has no machine · %s", r.p.Name, ui.Cyan("vmchamp start"+hereOpt(r.p)))
 	case !r.m.Running():
-		return fmt.Errorf("%s is %s: sshfs needs it running · %s", r.p.Name, r.m.State, ui.Cyan("vmchamp start"+hereOpt(r.p)))
+		return fmt.Errorf("%s is %s: %s needs it running · %s", r.p.Name, r.m.State, hostMountKind, ui.Cyan("vmchamp start"+hereOpt(r.p)))
 	}
 	if _, err := os.Stat(r.conf); err != nil {
 		return fmt.Errorf("%s has no ssh entry (%s) · %s writes it", r.p.Name, tildePath(r.conf), ui.Cyan("vmchamp start"+hereOpt(r.p)))
 	}
-	bin, err := sshfsLookPath("sshfs")
+	mount, contain, err := prepHostMount(r.conf, thisSetup().OpenAlias(r.p.Name), remote, dir)
 	if err != nil {
-		return fmt.Errorf("sshfs is not installed on this host · install it: %s", ui.Cyan(sshfsInstallHint(sshfsOSRelease())))
+		return err
 	}
 	path, err := sshfsFileOf(r.p)
 	if err != nil {
@@ -424,12 +420,11 @@ func openSSHFS(w io.Writer, r sshfsOpenReq) error {
 			return err
 		}
 	}
-	contain := sshfsContain(bin)
-	if err := sshfsMount(sshfsArgv(bin, r.conf, thisSetup().OpenAlias(r.p.Name), remote, dir, contain)); err != nil {
+	if err := mount(); err != nil {
 		if made {
 			os.Remove(dir)
 		}
-		return fmt.Errorf("sshfs %s:%s: %w", r.p.Name, shown, err)
+		return fmt.Errorf("%s %s:%s: %w", hostMountKind, r.p.Name, shown, err)
 	}
 	rec, err := readSSHFS(path)
 	if err != nil {
@@ -451,35 +446,10 @@ func openSSHFS(w io.Writer, r sshfsOpenReq) error {
 		ui.Warn(w, "this sshfs has no contain_symlinks: a symlink of the machine there can name a file of the host (~/.bashrc); "+
 			"look before you edit a link, copy with cp -P, not -L")
 	}
+	afterHostMount(w, dir)
 	ui.Warn(w, "git there runs the repo config of the machine (core.fsmonitor, hooks) as you, a git-aware prompt too: "+
 		"use git -c core.fsmonitor=false -c core.hooksPath=/dev/null there, or no git")
 	return nil
-}
-
-// unmountSSHFS unmounts dir with fusermount3 (else fusermount); a busy
-// one lazily (-z): it goes once nothing uses it any more.
-func unmountSSHFS(dir string) (lazy bool, err error) {
-	bin := ""
-	for _, b := range []string{"fusermount3", "fusermount"} {
-		if p, err := sshfsLookPath(b); err == nil {
-			bin = p
-			break
-		}
-	}
-	if bin == "" {
-		return false, errors.New("neither fusermount3 nor fusermount is installed (package fuse3)")
-	}
-	out, err := sshfsUnmount(bin, "-u", dir)
-	if err == nil {
-		return false, nil
-	}
-	if !strings.Contains(strings.ToLower(out), "busy") {
-		return false, fmt.Errorf("%s -u %s: %s", filepath.Base(bin), dir, cmp.Or(strings.TrimSpace(out), err.Error()))
-	}
-	if out, err := sshfsUnmount(bin, "-u", "-z", dir); err != nil {
-		return false, fmt.Errorf("%s -u -z %s: %s", filepath.Base(bin), dir, cmp.Or(strings.TrimSpace(out), err.Error()))
-	}
-	return true, nil
 }
 
 // closeOne unmounts o and removes its dir if open made it; the result
@@ -548,7 +518,7 @@ func printClosed(w io.Writer, lines []string, errs []error) {
 		fmt.Fprintln(w, l)
 	}
 	for _, err := range errs {
-		ui.Warn(w, "sshfs mount not closed: %v", err)
+		ui.Warn(w, "%s mount not closed: %v", hostMountKind, err)
 	}
 }
 
@@ -577,9 +547,9 @@ func closeSSHFSDir(w io.Writer, host string) error {
 		return nil
 	}
 	if typ, ok := mountedAt(dir); ok && typ == sshfsType {
-		return fmt.Errorf("%s is an sshfs mount vmchamp did not open · unmount it with %s", tildePath(abs), ui.Cyan("fusermount3 -u "+shellWord(tildePath(abs))))
+		return fmt.Errorf("%s is an %s mount vmchamp did not open · unmount it with %s", tildePath(abs), hostMountKind, ui.Cyan(manualUnmount+" "+shellWord(tildePath(abs))))
 	}
-	return fmt.Errorf("%s is no open sshfs mount: vmchamp mounts", tildePath(abs))
+	return fmt.Errorf("%s is no open %s mount: vmchamp mounts", tildePath(abs), hostMountKind)
 }
 
 // hostTilde is the host path a with a leading ~ or ~/ as the user's

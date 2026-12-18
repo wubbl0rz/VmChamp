@@ -27,7 +27,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The vm backend's builder: a QEMU VM running dockerd, shared by concurrent
+// The vm backend's builder: a VM running dockerd, shared by concurrent
 // builds and stopped by the last user (lockShared). vda is a throwaway qcow2
 // overlay on the builder image (builderroot.go), vdb the persistent layer
 // cache; its netd outlives the starting run so others can use it. Each run
@@ -268,11 +268,7 @@ func StartQBuilder(ctx context.Context, log io.Writer) (*QBuilder, error) {
 	if b.releaseRev, err = useBuilderRev(dir, qbuilderWantRev()); err != nil {
 		return nil, err
 	}
-	sshSock := filepath.Join(run, qbuilderSSHSock)
-	b.ssh = &SSHTarget{User: builderUser, KeyFile: key, AnyHostKey: true, Dial: func(ctx context.Context) (net.Conn, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, "unix", sshSock)
-	}}
+	b.ssh = qbuilderSSH(run, key)
 	ok := false
 	defer func() {
 		if !ok {
@@ -302,6 +298,46 @@ func StartQBuilder(ctx context.Context, log io.Writer) (*QBuilder, error) {
 	return b, nil
 }
 
+// qbuilderSSH is the sshd of the builder in run, behind its netd.
+func qbuilderSSH(run, key string) *SSHTarget {
+	sock := filepath.Join(run, qbuilderSSHSock)
+	return &SSHTarget{User: builderUser, KeyFile: key, AnyHostKey: true, Dial: func(ctx context.Context) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", sock)
+	}}
+}
+
+// stopQBuilder is vmStop for the builder, whose kernel may not know the
+// power button (guestArch.builderPoweroff): it is told over ssh, and one that
+// cannot be told ends at once.
+func stopQBuilder(ctx context.Context, run string, timeout time.Duration) error {
+	if _, ok := vmAlive(run); ok && hostGuest.builderPoweroff && !qbuilderPoweroff(ctx, run) {
+		timeout = 0
+	}
+	return vmStop(ctx, run, timeout)
+}
+
+// qbuilderPoweroff has the builder in run power itself off, false if it does
+// not take the command.
+func qbuilderPoweroff(ctx context.Context, run string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	key, _, err := runcfg.EnsureKey(home)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	t := qbuilderSSH(run, key)
+	defer t.Close()
+	err = SSHRun(ctx, t, SSHRunOptions{ExecOptions: ExecOptions{Command: []string{"systemctl", "poweroff", "--no-block"}}})
+	// It may take the session down before its answer.
+	se, ok := errors.AsType[*SSHError](err)
+	return err == nil || ok && se.Stage == "session"
+}
+
 // bootQBuilder runs with EngineQBuilder's lock held exclusively: it stops
 // whatever runs (another rev, a half-started boot), boots, waits for ssh and
 // dockerd, and writes the ready file last. On error it stops what it started.
@@ -309,7 +345,7 @@ func bootQBuilder(ctx context.Context, log io.Writer, run, dir, pub string, t *S
 	// Stop first: a new image may replace the disk it runs on.
 	if rev, ok := qbuilderAlive(); ok {
 		ui.Sub(log, "stopping %s (rev %s): not usable as it is", QBuilderName, rev)
-		if err := vmStop(ctx, run, 30*time.Second); err != nil {
+		if err := stopQBuilder(ctx, run, 30*time.Second); err != nil {
 			return err
 		}
 	}
@@ -337,7 +373,7 @@ func bootQBuilder(ctx context.Context, log io.Writer, run, dir, pub string, t *S
 	ok := false
 	defer func() {
 		if !ok {
-			vmStop(context.Background(), run, 30*time.Second)
+			stopQBuilder(context.Background(), run, 30*time.Second)
 			dropBuilderOverlays(dir)
 		}
 	}()
@@ -484,8 +520,8 @@ func pingDocker(ctx context.Context, cli *docker.Client, timeout time.Duration) 
 	}
 }
 
-// Stop releases this run's use; the last user shuts the builder down (QMP
-// powerdown). It takes no ctx so it works after Ctrl+C.
+// Stop releases this run's use; the last user shuts the builder down. It
+// takes no ctx so it works after Ctrl+C.
 func (b *QBuilder) Stop() {
 	b.once.Do(func() {
 		if b.releaseRev != nil {
@@ -515,7 +551,7 @@ func (b *QBuilder) Stop() {
 				return
 			}
 			t := time.Now()
-			if err := vmStop(context.Background(), b.run, 60*time.Second); err != nil {
+			if err := stopQBuilder(context.Background(), b.run, 60*time.Second); err != nil {
 				ui.Sub(b.log, "stopping %s: %v", QBuilderName, err)
 			} else {
 				ui.Sub(b.log, "%s stopped in %s", QBuilderName, ui.Dur(time.Since(t)))
@@ -533,7 +569,7 @@ func (b *QBuilder) Stop() {
 // cache) and logs. Call it holding EngineQBuilder's lock exclusively.
 func DeleteQBuilder(ctx context.Context) error {
 	if run, err := vmRuntimeDir(builderRunName(QBuilderName)); err == nil {
-		if err := vmStop(ctx, run, 30*time.Second); err != nil {
+		if err := stopQBuilder(ctx, run, 30*time.Second); err != nil {
 			return err
 		}
 	}

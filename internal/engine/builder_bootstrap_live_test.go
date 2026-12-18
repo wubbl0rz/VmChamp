@@ -103,7 +103,7 @@ func TestBuilderLive(t *testing.T) {
 	if err := waitFor(ctx, 5*time.Second, nil, func() bool { return isSocket(netSock) }); err != nil {
 		t.Fatal(err)
 	}
-	cmdline, err := KernelCmdline("root=/dev/vda rw console=ttyS0 net.ifnames=0", map[string]string{
+	cmdline, err := KernelCmdline("root=/dev/vda rw "+hostGuest.cmdline+" net.ifnames=0", map[string]string{
 		plan.CmdlineKey:  base64.StdEncoding.EncodeToString(ssh.MarshalAuthorizedKey(sp)),
 		plan.CmdlineHost: "vmchamp-builder",
 	})

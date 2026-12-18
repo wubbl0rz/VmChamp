@@ -1,4 +1,4 @@
-summary = "a desktop to look at: Xvnc + IceWM, vmchamp start --desktop"
+summary = "a desktop to look at: IceWM in Xvnc (on a Mac vm: on its own screen), vmchamp start --desktop"
 
 # Xvnc (TigerVNC), IceWM, xterm, xrdb, xhost and the DejaVu fonts: the same
 # look on every distro. The session (vmchamp-desktop) is the guest
@@ -29,6 +29,70 @@ default = """
 mkdir -p /usr/local/bin
 printf '%s\\n' '#!/bin/sh' 'exec /.vmchamp/vmchamp internal guest desktop "$@"' > /usr/local/bin/vmchamp-desktop
 chmod 755 /usr/local/bin/vmchamp-desktop
+# A vm gets the desktop on its own screen when it has one (a vm of vmchamp
+# on a Mac: libkrun's virtio-gpu): Xorg on its KMS device as the user, in
+# a logind session on tty7 (the unit), which vmchamp-desktop start starts
+# (the polkit rule lets each user start and stop only their own). Xorg
+# and polkit only from Debian and Ubuntu so far; elsewhere it stays Xvnc.
+if [ "$VMCHAMP_KIND" = vm ] && [ "$VMCHAMP_PKG" = apt ]; then
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    xserver-xorg-core xserver-xorg-input-libinput x11-xkb-utils polkitd kbd
+  mkdir -p /etc/systemd/system /etc/polkit-1/rules.d
+  cat > /etc/systemd/system/vmchamp-desktop-screen@.service <<'END'
+# The desktop of %i on the machine's own screen: tty7, display :20.
+# Installed by the vmchamp feature desktop; vmchamp-desktop start starts it.
+[Unit]
+Description=Desktop of %i on the machine's screen (vmchamp)
+Wants=systemd-logind.service
+After=systemd-logind.service systemd-user-sessions.service
+ConditionPathExists=/dev/tty0
+
+[Service]
+Type=simple
+User=%i
+PAMName=login
+Environment=XDG_SESSION_TYPE=x11 XDG_SESSION_CLASS=user
+WorkingDirectory=-~
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty7
+UtmpMode=user
+ExecStartPre=+-/usr/bin/chvt 7
+ExecStart=/.vmchamp/vmchamp internal guest desktop screen-session
+Restart=no
+END
+  cat > /etc/polkit-1/rules.d/50-vmchamp-desktop.rules <<'END'
+// Installed by the vmchamp feature desktop.
+// Each user may start, stop and restart their own vmchamp-desktop-screen@USER.
+polkit.addRule(function(action, subject) {
+  if (action.id == "org.freedesktop.systemd1.manage-units" &&
+      action.lookup("unit") == "vmchamp-desktop-screen@" + subject.user + ".service") {
+    var verb = action.lookup("verb");
+    if (verb == "start" || verb == "stop" || verb == "restart") {
+      return polkit.Result.YES;
+    }
+  }
+});
+END
+  chmod 644 /etc/polkit-1/rules.d/50-vmchamp-desktop.rules
+  # The pointer drawn into the picture: the host's viewer gets no cursor
+  # plane, so Xorg's hardware cursor would be invisible there.
+  mkdir -p /etc/X11/xorg.conf.d
+  cat > /etc/X11/xorg.conf.d/50-vmchamp-desktop-screen.conf <<'END'
+# Installed by the vmchamp feature desktop: the desktop on the machine's
+# screen draws its pointer itself (the viewer shows no cursor plane).
+Section "Device"
+	Identifier "vmchamp-screen"
+	Driver "modesetting"
+	Option "SWcursor" "on"
+EndSection
+END
+fi
 mkdir -p /usr/share/bash-completion/completions
 cat > /usr/share/bash-completion/completions/vmchamp-desktop <<'END'
 # bash completion of vmchamp-desktop. Installed by the feature desktop.

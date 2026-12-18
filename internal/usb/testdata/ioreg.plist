@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+	<dict>
+		<key>IOObjectClass</key>
+		<string>IOUSBHostDevice</string>
+		<key>locationID</key>
+		<integer>34603008</integer>
+		<key>idVendor</key>
+		<integer>1452</integer>
+		<key>idProduct</key>
+		<integer>33031</integer>
+		<key>bDeviceClass</key>
+		<integer>9</integer>
+		<key>USB Product Name</key>
+		<string>USB2 Hub</string>
+		<key>IORegistryEntryChildren</key>
+		<array>
+<dict>		<key>IOObjectClass</key>
+		<string>IOUSBHostDevice</string>		<key>idVendor</key>
+		<integer>4617</integer>		<key>idProduct</key>
+		<integer>1</integer>		<key>locationID</key>
+		<integer>34668544</integer></dict>
+		</array>
+	</dict>
+	<dict>
+		<key>IOObjectClass</key>
+		<string>IOUSBHostDevice</string>
+		<key>locationID</key>
+		<integer>34668544</integer>
+		<key>USB Address</key>
+		<integer>3</integer>
+		<key>idVendor</key>
+		<integer>4617</integer>
+		<key>idProduct</key>
+		<integer>1</integer>
+		<key>bDeviceClass</key>
+		<integer>2</integer>
+		<key>USB Vendor Name</key>
+		<string>vmchamp</string>
+		<key>USB Product Name</key>
+		<string>vmchamp test serial</string>
+		<key>USB Serial Number</key>
+		<string>VMCHAMP0001</string>
+		<key>Device Speed</key>
+		<integer>1</integer>
+		<key>IORegistryEntryChildren</key>
+		<array>
+<dict>		<key>IOObjectClass</key>
+		<string>IOUSBHostInterface</string>		<key>bInterfaceClass</key>
+		<integer>2</integer>		<key>bInterfaceProtocol</key>
+		<integer>1</integer></dict><dict>		<key>IOObjectClass</key>
+		<string>IOUSBHostInterface</string>		<key>bInterfaceClass</key>
+		<integer>10</integer>		<key>bInterfaceProtocol</key>
+		<integer>0</integer></dict>
+		</array>
+	</dict>
+	<dict>
+		<key>IOObjectClass</key>
+		<string>IOUSBHostDevice</string>
+		<key>locationID</key>
+		<integer>34672640</integer>
+		<key>USB Address</key>
+		<integer>4</integer>
+		<key>idVendor</key>
+		<integer>1452</integer>
+		<key>idProduct</key>
+		<integer>591</integer>
+		<key>bDeviceClass</key>
+		<integer>0</integer>
+		<key>USB Product Name</key>
+		<string>Keyboard</string>
+		<key>IORegistryEntryChildren</key>
+		<array>
+<dict>		<key>IOObjectClass</key>
+		<string>IOUSBHostInterface</string>		<key>bInterfaceClass</key>
+		<integer>3</integer>		<key>bInterfaceProtocol</key>
+		<integer>1</integer></dict>
+		</array>
+	</dict>
+	<dict>
+		<key>IOObjectClass</key>
+		<string>IOUSBHostDevice</string>
+		<key>locationID</key>
+		<integer>34676736</integer>
+		<key>USB Address</key>
+		<integer>5</integer>
+		<key>idVendor</key>
+		<integer>1133</integer>
+		<key>idProduct</key>
+		<integer>49271</integer>
+		<key>bDeviceClass</key>
+		<integer>0</integer>
+		<key>USB Product Name</key>
+		<string>Mouse</string>
+		<key>IORegistryEntryChildren</key>
+		<array>
+<dict>		<key>IOObjectClass</key>
+		<string>IOUSBHostInterface</string>		<key>bInterfaceClass</key>
+		<integer>3</integer>		<key>bInterfaceProtocol</key>
+		<integer>0</integer></dict><dict>		<key>IOObjectClass</key>
+		<string>IOHIDInterface</string><key>DeviceUsagePairs</key><array><dict>		<key>DeviceUsagePage</key>
+		<integer>1</integer>		<key>DeviceUsage</key>
+		<integer>2</integer></dict></array></dict>
+		</array>
+	</dict>
+	<dict>
+		<key>IOObjectClass</key>
+		<string>IOUSBHostDevice</string>
+		<key>locationID</key>
+		<integer>34680832</integer>
+		<key>USB Address</key>
+		<integer>6</integer>
+		<key>idVendor</key>
+		<integer>1155</integer>
+		<key>idProduct</key>
+		<integer>57105</integer>
+		<key>bDeviceClass</key>
+		<integer>0</integer>
+		<key>USB Product Name</key>
+		<string>DFU in FS Mode</string>
+		<key>USB Serial Number</key>
+		<string>bad serial!</string>
+		<key>IORegistryEntryChildren</key>
+		<array>
+<dict>		<key>IOObjectClass</key>
+		<string>IOUSBHostInterface</string>		<key>bInterfaceClass</key>
+		<integer>254</integer>		<key>bInterfaceProtocol</key>
+		<integer>2</integer></dict><dict>		<key>IOObjectClass</key>
+		<string>IOHIDInterface</string>		<key>PrimaryUsagePage</key>
+		<integer>12</integer>		<key>PrimaryUsage</key>
+		<integer>1</integer></dict>
+		</array>
+	</dict>
+</array>
+</plist>

@@ -61,6 +61,9 @@ const PodmanSocketUnit = "systemctl --user enable --now podman.socket"
 // PermissionHint is what to do about permission denied on ep's socket.
 // Rootful Podman's socket is root's alone (no group helps), hence rootless Podman.
 func PermissionHint(ep Endpoint) string {
+	if OnMac() {
+		return macPermissionHint
+	}
 	switch KindOf(ep) {
 	case KindPodman:
 		if userSocket(ep.Host) {
@@ -81,6 +84,9 @@ func permissionHint(err error) string {
 
 // StartHint is how to start the engine at ep that does not answer.
 func StartHint(ep Endpoint) string {
+	if OnMac() {
+		return macStartHint(ep)
+	}
 	user := userSocket(ep.Host)
 	switch {
 	case KindOf(ep) == KindPodman && user:
@@ -123,6 +129,10 @@ func normHost(h string) string {
 func RecordedEndpoint(kind, host string) Endpoint {
 	return Endpoint{Host: host, Source: SettingsSource, Kind: kind}
 }
+
+// UserEndpoint is the engine the user's environment names (ResolveEndpoint),
+// whatever a project records.
+func UserEndpoint() (Endpoint, error) { return ResolveEndpoint(os.Getenv, fileExists) }
 
 // NamedConflict is the engine the user names ($DOCKER_HOST, docker context)
 // if it differs from the recorded rec.
@@ -277,6 +287,9 @@ func (c Candidate) Name() string {
 	if c.Rootless {
 		s += " (rootless)"
 	}
+	if p := Product(c.Host); p != "" {
+		s += " in " + p
+	}
 	return s
 }
 
@@ -350,7 +363,14 @@ func engineChoices(cs []Candidate, fails []probeFail, look func(string) (string,
 				out = append(out, c)
 			}
 		}
+		if kind == KindDocker && OnMac() {
+			out = append(out, macStopped(out[n:], fails, look)...)
+		}
 		if len(out) == n {
+			if kind == KindPodman && OnMac() {
+				// Podman on a Mac is not one vmchamp names (yet).
+				continue
+			}
 			why, hint := missingWhy(kind, cs, fails, look)
 			out = append(out, Candidate{Endpoint: Endpoint{Kind: kind}, Missing: why, Hint: hint})
 		}
@@ -374,6 +394,9 @@ func missingWhy(kind string, cs []Candidate, fails []probeFail, look func(string
 		if KindOf(f.ep) == kind && (down == nil || machineSocket(f.ep) && !machineSocket(down.ep)) {
 			down = &fails[i]
 		}
+	}
+	if OnMac() {
+		return macMissing(down)
 	}
 	switch {
 	case down != nil && PermissionDenied(down.err):

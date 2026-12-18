@@ -90,7 +90,7 @@
 //	                                       after them, as -<name>
 //
 // A notify request is answered "ok <base64>" with the way the notice
-// went: NoticePopup, NoticeDBus, NoticePty and the pty, NoticeNone (the machine then
+// went: NoticePopup, NoticeDBus, NoticeOSA, NoticePty and the pty, NoticeNone (the machine then
 // writes to its own terminal), NoticeDropped (over NotifyBurst and
 // NotifyRate) or NoticeOff (setting notify); "err" only for a text that
 // is empty once filtered (NoticeText). Its text is at most MaxNotifyIn
@@ -156,7 +156,7 @@ const NotifyBurst, NotifyRate = 5, 0.2
 
 // The ways a notice goes (the answer to a notify request).
 const (
-	NoticeDBus    = "dbus"    // the desktop's notification server
+	NoticeDBus    = "dbus"    // the desktop's notification server (D-Bus; macOS: its Notification Center)
 	NoticePty     = "pty"     // OSC 777 to the user's login terminal on the host, "pty /dev/pts/N"
 	NoticePopup   = "popup"   // the host's own window on an X display (notify ... popup)
 	NoticeNone    = "none"    // nobody to tell on the host
