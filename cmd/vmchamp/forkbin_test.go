@@ -163,7 +163,15 @@ func TestForkInstall(t *testing.T) {
 		t.Errorf("a dev build not said: %q", k.qs[0])
 	}
 	out := w.String()
-	for _, want := range []string{"installed vmchamp " + version.String() + " on me@desktop as ~/.local/bin/vmchamp", "hint: ~/.local/bin is not in your PATH on me@desktop"} {
+	// This host's login PATH may have a vmchamp of its own (/etc/paths
+	// gives a Mac's /usr/local/bin): then the hint names that one.
+	hint := "hint: ~/.local/bin is not in your PATH on me@desktop"
+	login := exec.Command("sh", "-lc", "command -v vmchamp")
+	login.Env = []string{"HOME=" + ft.home, "PATH=" + ft.bin + ":/usr/bin:/bin"}
+	if b, _ := login.Output(); strings.TrimSpace(string(b)) != "" {
+		hint = "hint: vmchamp in a shell on me@desktop runs " + strings.TrimSpace(string(b)) + ", not the one just installed"
+	}
+	for _, want := range []string{"installed vmchamp " + version.String() + " on me@desktop as ~/.local/bin/vmchamp", hint} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
