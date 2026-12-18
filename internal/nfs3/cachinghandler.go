@@ -1,3 +1,7 @@
+// Changed from helpers/cachinghandler.go of github.com/willscott/go-nfs
+// v0.1.0 (Apache-2.0, LICENSE in this directory) for vmchamp, moved into
+// this package; doc.go lists the changes.
+
 package nfs3
 
 import (
