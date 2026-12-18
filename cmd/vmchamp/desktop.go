@@ -340,6 +340,7 @@ func openDesktop(ctx context.Context, conf string, p *project.Project) error {
 	if err != nil {
 		return err
 	}
+	setDesktopLayout(ctx, conf, alias)
 	hostSock, err := hostDesktopSocket(p.Name)
 	if err != nil {
 		return err
@@ -379,9 +380,10 @@ func (f *desktopForward) hold(ctx context.Context) error {
 }
 
 // viewerGrace is how long the viewer must run on goos to count as running:
-// on macOS Homebrew's vncviewer ends at once on what it cannot do (an
-// option it does not know, a library that is gone). Elsewhere none: the
-// viewer is vmchamp's own or the distro's, and the desktop opens at once.
+// on macOS a second, as for a vm machine's screen (desktopscreen.go): a
+// window needs the user's GUI session, which a start over ssh lacks, and
+// macOS has no DISPLAY to check first (hostHasDisplay). Elsewhere none:
+// the desktop opens at once, a later end is in the log.
 func viewerGrace(goos string) time.Duration {
 	if goos == "darwin" {
 		return time.Second

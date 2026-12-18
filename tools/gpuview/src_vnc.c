@@ -23,6 +23,8 @@
 #include <string.h>
 #include <unistd.h>
 #include <arpa/inet.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 
 #include <SDL3/SDL.h>
 #include <rfb/rfbclient.h>
@@ -376,6 +378,35 @@ static int run(void *d)
 	return 0;
 }
 
+/* A stream socket connected to the Unix socket at path, non-blocking (as
+ * libvncclient's own), or RFB_INVALID_SOCKET with the reason on stderr. */
+static int connect_unix(const char *path)
+{
+	struct sockaddr_un a = { .sun_family = AF_UNIX };
+	if (strlen(path) >= sizeof(a.sun_path)) {
+		fprintf(stderr, "error: no VNC desktop on %s · the path is longer than %zu bytes\n",
+			path, sizeof(a.sun_path) - 1);
+		return RFB_INVALID_SOCKET;
+	}
+	memcpy(a.sun_path, path, strlen(path) + 1);
+	int s = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (s < 0) {
+		fprintf(stderr, "error: socket · %s\n", strerror(errno));
+		return RFB_INVALID_SOCKET;
+	}
+	fcntl(s, F_SETFD, FD_CLOEXEC);
+	int r;
+	while ((r = connect(s, (struct sockaddr *)&a, sizeof(a))) < 0 && errno == EINTR)
+		;
+	if (r < 0) {
+		fprintf(stderr, "error: no VNC desktop on %s · %s\n", path, strerror(errno));
+		close(s);
+		return RFB_INVALID_SOCKET;
+	}
+	fcntl(s, F_SETFL, fcntl(s, F_GETFL) | O_NONBLOCK);
+	return s;
+}
+
 static bool op_start(void)
 {
 	N.lock = SDL_CreateMutex();
@@ -409,7 +440,18 @@ static bool op_start(void)
 	cl->appData.shareDesktop = TRUE;
 	cl->serverHost = strdup(source_args.host);
 	cl->serverPort = 0;
-	/* rfbInitClient frees the client when it fails */
+	/* Connected here, not by libvncclient: its connect() gets the
+	 * address's length as sizeof(sun_family) + the path's, which on
+	 * macOS (sun_len before a one-byte sun_family) cuts the path's last
+	 * character off. With a socket of its own, as after -listen, it only
+	 * talks (listenSpecified skips its connect). */
+	cl->sock = connect_unix(source_args.host);
+	if (cl->sock == RFB_INVALID_SOCKET) {
+		rfbClientCleanup(cl);
+		return false;
+	}
+	cl->listenSpecified = TRUE;
+	/* rfbInitClient frees the client (and closes the socket) when it fails */
 	if (!rfbInitClient(cl, NULL, NULL)) {
 		fprintf(stderr, "error: no VNC desktop on %s\n", source_args.host);
 		return false;

@@ -169,13 +169,13 @@ it a USB device again (`lsusb`, `/dev/ttyACM0`, …).
 
 ## The desktop
 
-With the feature `desktop`, `start --desktop` on a vm machine opens
-`vmchamp-gpuview` (built in): the desktop runs on the machine's own
-screen, a virtio-gpu, not over VNC. The window's size becomes the screen's
-size; the guest gets the Mac's keyboard layout. Closing the window leaves
-the desktop running; `start --desktop` opens it again. Debian and Ubuntu
-get this screen; other distros and container machines use VNC
-(TigerVNC: `brew install tiger-vnc`).
+With the feature `desktop`, `start --desktop` opens the machine's desktop
+in `vmchamp-gpuview` (built in). A vm machine with Debian or Ubuntu runs it
+on its own screen, a virtio-gpu, not over VNC; other distros and container
+machines run it in Xvnc, which the same window shows over VNC. Either way
+the window's size becomes the desktop's and the guest gets the Mac's
+keyboard layout. Closing the window leaves the desktop running;
+`start --desktop` opens it again.
 
 The clipboard (setting `clipboard`; `no` turns both ways off):
 
@@ -212,7 +212,6 @@ Possible, but missing so far:
 | what | instead |
 |---|---|
 | a full Mac disk pauses the machine until there is space, as QEMU does | the guest gets I/O errors: keep space free (`vmchamp self status` warns) |
-| a built-in viewer for container machines and for distros without apt | `brew install tiger-vnc`, or `--no-viewer` |
 | `vmchamp fork` to another host | not tested yet |
 | bash completion with macOS's bash 3.2 | zsh, or a newer bash ([install](install.md#macos)) |
 | the e2e suite (`e2e/`) | it reads QEMU's pidfiles and `/proc` |

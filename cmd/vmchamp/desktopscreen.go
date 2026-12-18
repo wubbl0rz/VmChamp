@@ -45,13 +45,7 @@ func startScreenDesktop(ctx context.Context, conf, alias string) (bool, error) {
 // openScreenDesktop shows the screen at sock in vmchamp-gpuview, started
 // in a session of its own; it returns once the viewer runs.
 func openScreenDesktop(ctx context.Context, conf, alias, sock string, p *project.Project) error {
-	if l := hostKeyboardLayout(); l != "" {
-		// The guest's layout reads the keys: the host's, as on the host.
-		cmd := "DISPLAY=:" + fmt.Sprint(guest.DesktopDisplay) + " setxkbmap " + l
-		if err := sshMachine(ctx, conf, alias, cmd, nil, os.Stderr); err != nil {
-			fmt.Fprintf(os.Stderr, "%s the keyboard layout %s: %v\n", ui.Yellow("warning:"), l, err)
-		}
-	}
+	setDesktopLayout(ctx, conf, alias)
 	if startNoViewer {
 		fmt.Printf("%s  desktop on the machine's screen %s %s\n", ui.Bold(p.Name), ui.Dim("·"),
 			ui.Dim("vmchamp-gpuview --krun "+sock))
@@ -97,6 +91,22 @@ func screenViewerArgs(sock, title string, clip []string) []string {
 		args = append(args, "--clip", a)
 	}
 	return args
+}
+
+// setDesktopLayout gives the machine's desktop (display :20, its screen
+// or Xvnc) the host's keyboard layout (macOS only so far): the viewer
+// sends keys by position, the guest's layout reads them, the host's as on
+// the host. A machine without setxkbmap keeps its own; any other failure
+// is a warning.
+func setDesktopLayout(ctx context.Context, conf, alias string) {
+	l := hostKeyboardLayout()
+	if l == "" {
+		return
+	}
+	cmd := "command -v setxkbmap >/dev/null || exit 0; DISPLAY=:" + fmt.Sprint(guest.DesktopDisplay) + " setxkbmap " + l
+	if err := sshMachine(ctx, conf, alias, cmd, nil, os.Stderr); err != nil {
+		fmt.Fprintf(os.Stderr, "%s the keyboard layout %s: %v\n", ui.Yellow("warning:"), l, err)
+	}
 }
 
 // xkbLayoutRE is what may go to setxkbmap.

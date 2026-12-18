@@ -27,8 +27,8 @@ section after the version it tags).
   for PR 29); container machines on Colima, OrbStack or Docker Desktop.
   More: guide/macos.md.
 
-- `start --desktop` on a Mac: a vm machine shows its desktop in vmchamp's own
-  window (the machine's screen, host keyboard layout); containers use TigerVNC.
+- `start --desktop` on a Mac: every desktop in vmchamp's own window, with the
+  host keyboard layout (vm machines on their own screen, the rest over VNC).
 
 - Mac desktop window: the clipboard both ways (copies out only while it has
   the focus) and Cmd+C/V/X/A/Z as on a Mac. More: guide/macos.md#the-desktop.
@@ -116,6 +116,9 @@ section after the version it tags).
   Claude Code or Codex login, and goes on as soon as the new token is there.
 
 ### Internal
+
+- vmchamp-gpuview connects to the VNC socket itself: libvncclient's connect
+  cut the socket path's last byte on macOS. Both viewer bundles re-recorded.
 
 - e2e: main machines leave two slots for the stories beside them and the
   isolated story takes its two machines at once; VMCHAMP_LIVE_MACHINES
