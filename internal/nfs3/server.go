@@ -12,6 +12,7 @@ import (
 	"net"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -33,6 +34,9 @@ type Server struct {
 	// Authorize, if set, sees each call's RPC header before its handler:
 	// false answers it with AUTH_ERROR (too weak) and runs nothing.
 	Authorize func(rpc.Header) bool
+	// MaxConns, if above zero, is how many connections may be open at
+	// once; one more is closed as soon as it is accepted.
+	MaxConns int
 	context.Context
 
 	// inShutdown is set by Shutdown and Close; the server then accepts no
@@ -128,7 +132,7 @@ func (s *Server) Serve(l net.Listener) error {
 				conns.Wait()
 				return ErrServerClosed
 			}
-			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			if temporaryAcceptError(err) {
 				if tempDelay == 0 {
 					tempDelay = 5 * time.Millisecond
 				} else {
@@ -147,7 +151,8 @@ func (s *Server) Serve(l net.Listener) error {
 		connCtx, cancel := context.WithCancel(serveCtx)
 		c := s.newConn(nc, cancel)
 		if !s.trackConn(c, true) {
-			// Shutting down: the listener is closed, so Accept fails next.
+			// Too many connections, or shutting down (then the listener is
+			// closed and Accept fails next).
 			cancel()
 			_ = nc.Close()
 			continue
@@ -229,7 +234,8 @@ func (s *Server) trackListener(l *net.Listener, add bool) bool {
 }
 
 // trackConn adds or removes a connection Shutdown and Close must end. It
-// reports false, adding nothing, once the server is shutting down.
+// reports false, adding nothing, once the server is shutting down or
+// MaxConns are open.
 func (s *Server) trackConn(c *conn, add bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -237,7 +243,7 @@ func (s *Server) trackConn(c *conn, add bool) bool {
 		delete(s.conns, c)
 		return true
 	}
-	if s.inShutdown.Load() {
+	if s.inShutdown.Load() || (s.MaxConns > 0 && len(s.conns) >= s.MaxConns) {
 		return false
 	}
 	if s.conns == nil {
@@ -245,6 +251,17 @@ func (s *Server) trackConn(c *conn, add bool) bool {
 	}
 	s.conns[c] = struct{}{}
 	return true
+}
+
+// temporaryAcceptError tells whether Accept may work again after a wait,
+// as net/http retries: out of descriptors (any local user can cause that
+// by opening connections) or a connection reset before it was taken.
+func temporaryAcceptError(err error) bool {
+	if ne, ok := err.(net.Error); ok && ne.Timeout() {
+		return true
+	}
+	return errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) ||
+		errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.ENOBUFS) || errors.Is(err, syscall.ENOMEM)
 }
 
 func (s *Server) numConns() int {

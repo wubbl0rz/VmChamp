@@ -1,3 +1,6 @@
+// Changed from nfs_onfsinfo.go of github.com/willscott/go-nfs v0.1.0 (Apache-2.0,
+// LICENSE in this directory) for vmchamp; doc.go lists the changes.
+
 package nfs3
 
 import (
@@ -51,11 +54,11 @@ func onFSInfo(ctx context.Context, w *response, userHandle Handler) error {
 	}
 
 	res := fsinfores{
-		Rtmax:       1 << 30,
-		Rtpref:      1 << 30,
+		Rtmax:       MaxRead,
+		Rtpref:      MaxRead,
 		Rtmult:      4096,
-		Wtmax:       1 << 30,
-		Wtpref:      1 << 30,
+		Wtmax:       MaxWrite,
+		Wtpref:      MaxWrite,
 		Wtmult:      4096,
 		Dtpref:      8192,
 		Maxfilesize: 1 << 62, // wild guess. this seems big.

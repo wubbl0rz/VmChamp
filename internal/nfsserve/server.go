@@ -67,6 +67,7 @@ func Start(fs FS, uid uint32) (*Server, error) {
 	s.srv = &nfs3.Server{
 		Handler:            nfs3.NewCachingHandler(h, 1<<16),
 		ConcurrentHandlers: 64,
+		MaxConns:           8,
 		EnabledNFSVersions: []uint32{3},
 		Authorize:          func(hd rpc.Header) bool { return Authorize(hd, uid) },
 		Context:            context.Background(),
