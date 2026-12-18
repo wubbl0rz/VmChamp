@@ -55,6 +55,25 @@ The macOS bundle's copyleft parts, libvncclient and libusb, are built
 from the same source files as these, and the tarball has its build
 (`tools/vmassets-darwin/`); see "The bundle for macOS" below.
 
+## The licence texts in the bundles
+
+Each bundle has a `THIRD-PARTY.txt` with the licence texts of what its
+programs are made of; `tools/release/third-party.sh` writes it in the
+build (`tools/release/Dockerfile`, stages qemu, virtiofsd, vsock and
+pack; gpuview and viewer-pack) from the sources and packages the build
+uses: the release tarballs (QEMU's with SeaBIOS', GLib's, virglrenderer's,
+libdrm's source comments, libepoxy's, SDL3's with the copyrights of its
+Wayland protocols, LibVNCServer's), each crate of virtiofsd and
+vhost-device-vsock from cargo's registry, the Rust standard library's,
+and Ubuntu's copyright files of the viewer's libffi, PCRE2, zlib and
+libwayland. Alpine's binary packages carry no licence texts: those of
+musl, PCRE2, zlib, libffi, pixman, libseccomp, libusb and libcap-ng are
+in `tools/qemu-static/licences/`, from the release tarballs Alpine builds
+them from (`tools/qemu-static/licences.sh` refreshes them; the build
+fails while their version is not the one linked). The pack stages fail
+when a part's text is missing, and the release's build stages
+(`third-party.sh check-bundle`) when a bundle it embeds has none.
+
 ## The programs in the bundle
 
 | Program | Version | License | Upstream |
@@ -137,7 +156,8 @@ GLib's and LibVNCServer's source are in the sources tarball (`glib/`,
 `viewer/`), with what is needed to relink. It carries a key code
 table generated with keycodemapdb (from QEMU 11.1.4's
 `subprojects/keycodemapdb`, https://gitlab.com/keycodemap/keycodemapdb):
-GPL-2.0-or-later or BSD-3-Clause, used under BSD-3-Clause.
+GPL-2.0-or-later or BSD-3-Clause, used under GPL-2.0-or-later (as part
+of the GPL-3.0-or-later `vmchamp-gpuview`).
 
 ## The bundle for macOS
 

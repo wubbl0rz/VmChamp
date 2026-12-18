@@ -287,9 +287,9 @@ mkdir -p "$stage/tools"
 # .git) all of them but dl/ and out/.
 build_files() {
 	if git rev-parse --git-dir >/dev/null 2>&1; then
-		git ls-files -co --exclude-standard "$qs" "$vs" tools/gpuview tools/vmassets-darwin tools/release/Dockerfile
+		git ls-files -co --exclude-standard "$qs" "$vs" tools/gpuview tools/vmassets-darwin tools/release/Dockerfile tools/release/third-party.sh
 	else
-		find "$qs" "$vs" tools/gpuview tools/vmassets-darwin tools/release/Dockerfile -type f ! -path "$qs/dl/*" ! -path "$qs/out/*" \
+		find "$qs" "$vs" tools/gpuview tools/vmassets-darwin tools/release/Dockerfile tools/release/third-party.sh -type f ! -path "$qs/dl/*" ! -path "$qs/out/*" \
 			! -path "$vs/dl/*" ! -path "$vs/out/*" ! -path "tools/vmassets-darwin/out/*" | sort
 	fi
 }
@@ -470,7 +470,8 @@ tools/qemu-static/    the build (GPLv2 section 3: the scripts to build):
                       build.sh, device lists, patches/ (ours, to QEMU and
                       vhost-device-vsock), QEMU's release key
 tools/release/        Dockerfile: the build's stages and pins (qemu,
-                      virtiofsd, vsock, pack; gpuview, viewer-pack)
+                      virtiofsd, vsock, pack; gpuview, viewer-pack);
+                      third-party.sh writes each bundle's THIRD-PARTY.txt
 glib/                 GLib's release tarball (LGPL-2.1-or-later), linked
                       statically into QEMU and vmchamp-gpuview; built by
                       the Dockerfile's qemu and gpuview stages (no
