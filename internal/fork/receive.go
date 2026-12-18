@@ -123,7 +123,7 @@ func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 		case !m.NoDir:
 			parent := filepath.Dir(pl.Dir)
 			if fi, err := os.Stat(parent); err != nil || !fi.IsDir() {
-				return nil, &RemoteError{Msg: fmt.Sprintf("%s has no %s to put %s in", pl.Host, parent, filepath.Base(pl.Dir))}
+				return nil, &RemoteError{Msg: fmt.Sprintf("%s has no %s to put %s in", pl.Host, parent, filepath.Base(pl.Dir)), Fix: "mkdir -p " + shq.Word(parent)}
 			}
 		}
 	}
@@ -267,6 +267,7 @@ func Receive(in io.Reader, out io.Writer, version string, place func(*Manifest) 
 			return refuse(err)
 		}
 		defer j.close()
+		defer j.cleanOnSignal()()
 	}
 	tmps := map[string]string{} // part → its temp dir
 	for _, pt := range m.Parts {
@@ -295,7 +296,14 @@ func Receive(in io.Reader, out io.Writer, version string, place func(*Manifest) 
 		}
 		tmps[pt.Name] = tmp
 	}
-	if err := commit(&m, pl, plan, tmps); err != nil {
+	if j != nil {
+		j.mu.Lock() // a signal now waits for the commit
+	}
+	err = commit(&m, pl, plan, tmps)
+	if j != nil {
+		j.mu.Unlock()
+	}
+	if err != nil {
 		return refuse(fmt.Errorf("nothing changed on %s: %w", pl.Host, err))
 	}
 	home := ""

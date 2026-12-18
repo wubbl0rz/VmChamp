@@ -52,11 +52,11 @@ func TestTestsKeepOutOfUserRunDir(t *testing.T) {
 // started from another session setup is not "down" (status warned so),
 // and a start does not start a second one beside it.
 func TestContainerRunDirStable(t *testing.T) {
-	run := shortRun(t, t.TempDir())
+	run := sockDir(t)
 	defer func(f func() string) { userRunDir = f }(userRunDir)
 	userRunDir = func() string { return run }
 
-	t.Setenv("XDG_RUNTIME_DIR", shortRun(t, t.TempDir()))
+	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	p := bannerSSHD(t, false)
 	fakeNetd(t, "docker:x", "vmchamp-p", p)
 	dir, err := containerRunDir("docker:x", "vmchamp-p")
@@ -68,7 +68,7 @@ func TestContainerRunDirStable(t *testing.T) {
 	}
 
 	// Another session: another runtime dir, and another TMPDIR.
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	t.Setenv("TMPDIR", t.TempDir())
 	netdLabels := map[string]string{SettingLabel("network"): NetInternet}
 	m := Machine{Name: "vmchamp-p", State: "running", Labels: netdLabels, Backend: BackendContainer}

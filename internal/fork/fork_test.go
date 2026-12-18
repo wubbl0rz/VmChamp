@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -429,7 +430,9 @@ func TestCheck(t *testing.T) {
 	refused("--no-dir, none", m, pl, noFree, "has no "+pl.Dir, "must be there")
 	q = *pl
 	q.Dir = filepath.Join(dir, "nope/app")
-	refused("no parent", base(), &q, noFree, "has no "+filepath.Join(dir, "nope"), "to put app in")
+	if re := refused("no parent", base(), &q, noFree, "has no "+filepath.Join(dir, "nope"), "to put app in"); re.Fix != "mkdir -p "+filepath.Join(dir, "nope") {
+		t.Errorf("no parent: fix %q", re.Fix)
+	}
 	m = base()
 	m.Parts = m.Parts[1:]
 	refused("dir not sent", m, pl, noFree, "not sent")
@@ -630,6 +633,111 @@ func TestReceiveCutOff(t *testing.T) {
 	}
 }
 
+// A receive ended by a signal (SIGHUP when the source's ssh goes) removes
+// its temp dirs and journal before it exits, not the next receive.
+func TestReceiveSignal(t *testing.T) {
+	var sigs chan<- os.Signal
+	got := make(chan chan<- os.Signal, 1)
+	exited := make(chan os.Signal, 1)
+	oldN, oldS, oldE := notifySignals, stopSignals, exitOnSignal
+	t.Cleanup(func() { notifySignals, stopSignals, exitOnSignal = oldN, oldS, oldE })
+	notifySignals = func(c chan<- os.Signal) { got <- c }
+	stopSignals = func(chan<- os.Signal) {}
+	exitOnSignal = func(s os.Signal) { exited <- s }
+
+	tr := sampleTree(t)
+	var tarb bytes.Buffer
+	Pack(&tarb, tr, nil)
+	target := t.TempDir()
+	os.MkdirAll(filepath.Join(target, "src"), 0o755)
+	in, src := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- Receive(in, io.Discard, "test", func(*Manifest) (*Place, error) { return place(target), nil })
+	}()
+	writeHello(src)
+	writeLine(src, Manifest{Proto: Proto, Name: "app", Dir: "src/app", Settings: "x", Parts: []Part{{Name: PartDir}}})
+	src.Write(tarb.Bytes()[:tarb.Len()/2]) // the receive waits for the rest
+	select {
+	case sigs = <-got:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no signal handler")
+	}
+	if left := temps(t, target); len(left) != 2 {
+		t.Fatalf("temp dir and journal while it runs: %v", left)
+	}
+	sigs <- syscall.SIGHUP
+	select {
+	case s := <-exited:
+		if s != syscall.SIGHUP {
+			t.Errorf("exit on %v", s)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no exit on SIGHUP")
+	}
+	if left := temps(t, target); len(left) > 0 {
+		t.Errorf("left behind at the exit: %v", left)
+	}
+	src.CloseWithError(errors.New("source gone"))
+	if err := <-done; err == nil {
+		t.Error("no error")
+	}
+	if left := temps(t, target); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+// receiveChildEnv makes the test binary a receive into the dir it names
+// (TestMain).
+const receiveChildEnv = "VMCHAMP_TEST_RECEIVE_INTO"
+
+// A receive whose source went over ssh without a terminal gets no signal:
+// its stdout is closed and its stdin ends. Its refusal on the closed stdout
+// must not kill it (SIGPIPE) before it removes its temp dirs and journal
+// (nightly 2026-12-17: Ctrl-C on the source left both on the target).
+func TestReceiveStdoutGone(t *testing.T) {
+	target := t.TempDir()
+	os.MkdirAll(filepath.Join(target, "src"), 0o755)
+	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	cmd.Env = append(os.Environ(), receiveChildEnv+"="+target)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	tr := sampleTree(t)
+	var tarb bytes.Buffer
+	Pack(&tarb, tr, nil)
+	writeHello(in)
+	writeLine(in, Manifest{Proto: Proto, Name: "app", Dir: "src/app", Settings: "x", Parts: []Part{{Name: PartDir}}})
+	in.Write(tarb.Bytes()[:tarb.Len()/2]) // the receive waits for the rest
+	for deadline := time.Now().Add(10 * time.Second); len(temps(t, target)) < 2; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			cmd.Process.Kill()
+			t.Fatalf("no temp dir and journal: %v", temps(t, target))
+		}
+	}
+	out.Close() // the source's ssh went: no one reads the replies
+	in.Close()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		cmd.Process.Kill()
+		t.Fatal("the receive did not end")
+	}
+	if left := temps(t, target); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
 // A receive that was killed leaves its journal and temp dirs: the next
 // receive removes them (only what the journal names as fork's temp
 // dirs, not one a receive that runs holds).
@@ -730,6 +838,79 @@ func TestProtoMismatch(t *testing.T) {
 		if err := Receive(&in, &out, "t", func(*Manifest) (*Place, error) { t.Fatal("place asked"); return nil, nil }); err == nil {
 			t.Errorf("parts %v taken", parts)
 		}
+	}
+}
+
+// The logins of Claude Code and Codex in the home stay here (a refresh
+// token in two machines logs one out); the rest of their dirs goes.
+func TestSendLeavesOutLogins(t *testing.T) {
+	home := t.TempDir()
+	for rel, s := range map[string]string{".claude/.credentials.json": "secret", ".claude/settings.json": "{}", ".codex/auth.json": "secret", ".bashrc": "x"} {
+		os.MkdirAll(filepath.Join(home, filepath.Dir(rel)), 0o700)
+		os.WriteFile(filepath.Join(home, rel), []byte(s), 0o600)
+	}
+	hs, err := MeasurePart(PartHome, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(hs.Left)
+	if !slices.Equal(hs.Left, []string{".claude/.credentials.json", ".codex/auth.json"}) || hs.Files != 4 || hs.Bytes != 3 {
+		t.Errorf("measured %+v", hs)
+	}
+	target := t.TempDir()
+	pl := place(target)
+	writable(t, pl.HomeDir)
+	m := Manifest{Name: "app", Scratch: true, From: "laptop", Settings: "x",
+		Parts: []Part{{Name: PartHome, Bytes: hs.Bytes, Files: hs.Files}}}
+	pl.Dir = ""
+	if _, _, err := run(t, m, map[string]string{PartHome: home}, pl); err != nil {
+		t.Fatal(err)
+	}
+	for rel, there := range map[string]bool{".claude/.credentials.json": false, ".codex/auth.json": false, ".claude/settings.json": true, ".bashrc": true} {
+		if _, err := os.Stat(filepath.Join(pl.HomeDir, rel)); (err == nil) != there {
+			t.Errorf("%s there: %v", rel, err == nil)
+		}
+	}
+}
+
+// Pack tells the bytes sent within a big file too, not only after it.
+func TestPackProgressInFile(t *testing.T) {
+	dir := t.TempDir()
+	const size = 4 << 20
+	os.WriteFile(filepath.Join(dir, "big"), make([]byte, size), 0o644)
+	var seen []int64
+	if _, err := Pack(io.Discard, dir, func(n int64) { seen = append(seen, n) }); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) < 8 || seen[len(seen)-1] != size || !slices.IsSorted(seen) {
+		t.Errorf("progress %d calls, last %v", len(seen), seen[len(seen)-1:])
+	}
+}
+
+// A target whose shell prints something before vmchamp runs (a greeting
+// in ~/.bashrc, which bash reads for ssh's commands too): Send skips it.
+func TestSendSkipsShellNoise(t *testing.T) {
+	toT, fromS := io.Pipe()
+	toS, fromT := io.Pipe()
+	go func() {
+		br := bufio.NewReader(toT)
+		readHello(br)
+		var m Manifest
+		readLine(br, &m)
+		// (After the manifest: a pipe has no buffer, ssh has.)
+		io.WriteString(fromT, "welcome to the target\n\x1b[1mbold\x1b[0m\n")
+		writeLine(fromT, Reply{OK: true, Proto: Proto, Notes: []string{"n"}})
+		writeLine(fromT, Reply{OK: true, Proto: Proto, Dir: "/d"})
+	}()
+	var notes []string
+	r, err := Send(toS, fromS, &Manifest{}, "target", nil, func(r Reply) { notes = r.Notes }, nil)
+	if err != nil || r.Dir != "/d" || len(notes) != 1 {
+		t.Errorf("reply %+v, notes %v, err %v", r, notes, err)
+	}
+	// Endless noise and no answer: no receiver, not read on and on.
+	noise := strings.NewReader(strings.Repeat("motd line\n", 64<<10))
+	if _, err := Send(noise, io.Discard, &Manifest{}, "target", nil, nil, nil); !errors.Is(err, ErrNoReceiver) {
+		t.Errorf("endless noise: %v", err)
 	}
 }
 

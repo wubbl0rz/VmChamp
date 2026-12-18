@@ -37,6 +37,9 @@ func Engine(e *Env) Section {
 	b := builder{name: builderLabel, can: engine.DetectVMHost().OK(), items: qb}
 	items, built := engineItems(e, b)
 	s.Items = append(s.Items, items...)
+	if !engine.BuildInVM() {
+		s.Items = append(s.Items, stoppedItems(engineChoices(ctxOf(e)), downKind(items))...)
+	}
 	if !built && (vm || e.Verbose) {
 		s.Items = append(s.Items, qb("")...)
 	}
@@ -44,6 +47,37 @@ func Engine(e *Env) Section {
 		s.Items = append(s.Items, oldBuilderItem(o))
 	}
 	return s
+}
+
+// engineChoices is engine.EngineChoices; a var for tests (it asks the
+// host's real sockets).
+var engineChoices = engine.EngineChoices
+
+// stoppedItems are the engines of choices that are installed but not
+// running (setup shows them grey), but for one of kind down, which the
+// container engine item reports already. As in setup: no start command.
+func stoppedItems(choices []engine.Candidate, down string) []Item {
+	var items []Item
+	for _, c := range choices {
+		if c.Missing != "not running" || c.Label == "" && c.Kind == down {
+			continue
+		}
+		items = append(items, Item{Status: Info, Label: c.Name(), Detail: c.Missing, Brief: c.Missing})
+	}
+	return items
+}
+
+// downKind is the kind of the host engine if items report it as not
+// usable, else "".
+func downKind(items []Item) string {
+	for _, it := range items {
+		if it.Label == "container engine" && it.Status != OK {
+			if ep, err := engine.HostEndpoint(); err == nil {
+				return engine.KindOf(ep)
+			}
+		}
+	}
+	return ""
 }
 
 // oldBuilderItem is the builder vm of an earlier vmchamp: a leftover.

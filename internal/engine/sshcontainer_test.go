@@ -127,7 +127,7 @@ func readBanner(t *testing.T, c io.ReadWriteCloser) string {
 // asking the engine; else the engine's look, with one inspect, that keeps
 // the EngineID for the next time.
 func TestContainerSSHFast(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", shortRun(t, t.TempDir()))
+	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	ep := Endpoint{Host: "unix:///e.sock"}
 	pinEndpoint(t, ep)
 	calls := fakeEngine(t, map[string]string{"vmchamp-a": ctrJSON("vmchamp-a", "running")})
@@ -212,7 +212,7 @@ func TestContainerSSHStale(t *testing.T) {
 // not vmchamp's; a kept EngineID that finds no netd for a running machine
 // is asked again, and the new one kept.
 func TestSSHMachine(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	ep := Endpoint{Host: "unix:///e.sock"}
 	pinEndpoint(t, ep)
 	fakeEngine(t, map[string]string{

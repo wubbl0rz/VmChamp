@@ -87,7 +87,7 @@ func TestContainerNetdArgs(t *testing.T) {
 // netdPorts: a running container gets its netd's forward port; without a netd it is
 // NetdDown with none, as is a stopped one.
 func TestNetdPorts(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	netd := map[string]string{SettingLabel("network"): NetInternet}
 	m := Machine{Name: "vmchamp-p", State: "running", Labels: netd, Backend: BackendContainer}
 	netdPorts(&m, "docker:x")

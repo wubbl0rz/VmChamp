@@ -379,8 +379,8 @@ machine, the files in /work and the home stay.`,
 	},
 	"features new": {
 		usage: []string{"features new NAME [--from FEATURE]"},
-		about: `Make your own feature in ~/.config/vmchamp/features/NAME.toml and
-open it in the editor; vmchamp checks it when the editor closes.`,
+		about: `Make your own feature in ~/.config/vmchamp/features/NAME.toml from
+a template and check it. No editor opens: vmchamp features edit NAME.`,
 		opts: [][2]string{
 			{"--from FEATURE", "start from a copy of FEATURE, not the template"},
 		},

@@ -65,6 +65,14 @@ func Rows(s *Settings, h Host) []ui.Row {
 		},
 		{
 			Label: "version", Value: func() string { return s.Linux().Title },
+			// alma8 as a vm on a Mac: grey, the form does not save it.
+			Note: s.distroMisfitNote,
+			Unusable: func() string {
+				if n := s.distroMisfitNote(); n != "" {
+					return s.Distro + ": " + n
+				}
+				return ""
+			},
 			Move: func(d int) {
 				i := fam()
 				if i < 0 {

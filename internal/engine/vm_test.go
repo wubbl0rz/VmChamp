@@ -19,9 +19,7 @@ func vmHome(t *testing.T) string {
 	t.Helper()
 	d := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(d, "cache"))
-	run := shortRun(t, filepath.Join(d, "run"))
-	os.MkdirAll(run, 0o700)
-	t.Setenv("XDG_RUNTIME_DIR", run)
+	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	return d
 }
 

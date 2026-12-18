@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
@@ -12,6 +13,17 @@ func TestSystemFileItems(t *testing.T) {
 	none := func(string) ([]byte, error) { return nil, fs.ErrNotExist }
 	if its := systemFileItems(none, "max", nil); its != nil {
 		t.Errorf("no file: %v", its)
+	}
+	// A vmchamp machine that runs vmchamp: the guest's own rule is not
+	// the host's file, so no "lines not from vmchamp" (nightly2-F2).
+	guest := func(p string) ([]byte, error) {
+		if p == plan.GuestUSBRule {
+			return []byte("SUBSYSTEM==\"usb\", OWNER=\"max\"\n"), nil
+		}
+		return nil, fs.ErrNotExist
+	}
+	if its := systemFileItems(guest, "max", nil); its != nil {
+		t.Errorf("guest rule only: %v", its)
 	}
 	ant := usb.Spec{Vendor: 0x0fcf, Product: 0x1009}
 	yubi := usb.Spec{Vendor: 0x1050, Product: 0x0407}

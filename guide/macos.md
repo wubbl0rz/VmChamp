@@ -119,8 +119,10 @@ vmchamp finds the engine without `DOCKER_HOST`, in this order: Colima's
 default profile (`~/.colima/default/docker.sock`), OrbStack
 (`~/.orbstack/run/docker.sock`), Docker Desktop (`~/.docker/run/docker.sock`),
 then `/var/run/docker.sock`. `DOCKER_HOST` or `VMCHAMP_ENGINE` picks
-another. An engine that is installed but not running gets its start command
-(`colima start`, `orbctl start` or `open -a Docker`).
+another. setup lists each app that is installed but not running as grey
+`not running` (`Colima not running`), also when another one runs; start
+and `self status` name its start command (`colima start`, `orbctl start`
+or `open -a Docker`).
 
 - **Colima** (free): `brew install colima docker`, then `colima start`.
 - **OrbStack:** at its first start it asks for your password, to install a

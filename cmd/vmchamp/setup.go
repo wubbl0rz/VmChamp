@@ -607,7 +607,9 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		// The engine's caps decide what fits a container there and the sudo help.
 		h.SetEngineCaps(ctx)
 	}
-	if h.Engine {
+	if !engine.BuildInVM() {
+		// Also without any engine socket: an installed but stopped engine
+		// is still a (grey) choice, "docker not running".
 		// Propose the recorded engine, else the machine's or the current one.
 		h.Engines = engine.EngineChoices(ctx)
 		if !propose.OnEngine() || propose.EngineHost == "" {

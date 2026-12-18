@@ -72,9 +72,16 @@ func TestVirtiofsdReadyBlocked(t *testing.T) {
 	t.Cleanup(func() { usernsSysctlFile = old })
 	t.Setenv("VMCHAMP_QEMU", "/bin/true")
 	t.Setenv("VMCHAMP_VIRTIOFSD", fakeVirtiofsd(t))
+	// The refusal writes the profile into the cache, this test's own.
+	root := t.TempDir()
+	t.Setenv("VMCHAMP_DIR", root)
+	os.MkdirAll(filepath.Join(root, "cache"), 0o700)
 	err := VirtiofsdReady(context.Background())
 	if err == nil {
 		t.Fatal("not refused")
+	}
+	if _, err := os.Stat(filepath.Join(root, "cache", AppArmorProfileName+".apparmor")); err != nil {
+		t.Errorf("profile not in the test's cache: %v", err)
 	}
 	msg := err.Error()
 	for _, want := range []string{

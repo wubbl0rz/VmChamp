@@ -17,7 +17,7 @@ import (
 // Stop continues it first, else the engine waits its whole timeout for a
 // container that gets no signal.
 func TestDockerPaused(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	var mu sync.Mutex
 	var posts []string
 	paused := true

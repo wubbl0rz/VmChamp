@@ -604,7 +604,7 @@ func TestCodexDoneLeavesClaude(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		n, err := loginDone(context.Background(), run, claudeToo)
+		n, err := loginDone(context.Background(), run, claudeToo, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

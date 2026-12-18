@@ -49,7 +49,7 @@ func hungSocket(t *testing.T, dir, name string) string {
 // ls asks hanging engines at once: together one otherEngineTimeout, not one each; the
 // run's engine's machines are listed, and no error (only the run's own reports one).
 func TestDockerMachinesHungEngines(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	freshClients(t)
 	old := otherEngineTimeout
 	otherEngineTimeout = 300 * time.Millisecond

@@ -805,7 +805,19 @@ func (s *Settings) NoSudoConflict(groups func(feature string) []string) error {
 
 // DistroMisfit says why s's Linux cannot be on s's backend here
 // (plan.Distro.VMError), nil if it can.
-func (s *Settings) DistroMisfit() error { return s.distroMisfit(runtime.GOOS, runtime.GOARCH) }
+func (s *Settings) DistroMisfit() error { return s.distroMisfit(hostOS, hostArch) }
+
+// hostOS and hostArch are runtime.GOOS and GOARCH; vars for tests.
+var hostOS, hostArch = runtime.GOOS, runtime.GOARCH
+
+// distroMisfitNote is DistroMisfit in a few words for the form, "" if
+// none: what works instead (the full why is in the KEY=VALUE error).
+func (s *Settings) distroMisfitNote() string {
+	if s.DistroMisfit() != nil {
+		return "container only here"
+	}
+	return ""
+}
 
 func (s *Settings) distroMisfit(goos, arch string) error {
 	if engine.CapsOf(s.Backend).Kind != engine.KindVM {

@@ -105,19 +105,52 @@ func TestMacEngineChoices(t *testing.T) {
 		}
 		return "", errors.New("no")
 	}
-	down := []probeFail{{Endpoint{Host: "unix:///Users/u/.orbstack/run/docker.sock"}, errors.New("refused")}}
+	both := func(p string) (string, error) {
+		if p == "colima" || p == "orbctl" {
+			return "/opt/homebrew/bin/" + p, nil
+		}
+		return "", errors.New("no")
+	}
+	orbSock := "unix:///Users/u/.orbstack/run/docker.sock"
+	down := []probeFail{{Endpoint{Host: orbSock}, errors.New("refused")}}
+	odd := []probeFail{{Endpoint{Kind: KindDocker, Host: "tcp://10.0.0.2:2375"}, errors.New("refused")}}
+	orb := Candidate{Endpoint: Endpoint{Kind: KindDocker, Host: orbSock}, Version: "docker 29.1.0"}
+	app := false
+	defer func(f func(string) bool) { macAppExists = f }(macAppExists)
+	macAppExists = func(p string) bool { return app && p == "/Applications/Docker.app" }
 	for i, c := range []struct {
+		cs         []Candidate
 		fails      []probeFail
 		look       func(string) (string, error)
+		app        bool
 		want, hint string
 	}{
-		{nil, none, "docker not installed", "brew install colima docker"},
-		{nil, colima, "docker not running", "Colima is installed, but not running: start it with colima start"},
-		{down, none, "docker not running", "orbctl start"},
+		{nil, nil, none, false, "docker not installed", "brew install colima docker"},
+		{nil, nil, colima, false, "Colima", "Colima is not running"},
+		{nil, down, none, false, "OrbStack", "OrbStack is not running"},
+		{nil, odd, none, false, "docker not running", "docker is not running"},
+		{nil, nil, none, true, "Docker Desktop", "Docker Desktop is not running"},
+		{[]Candidate{orb}, nil, colima, false, "docker 29.1.0 in OrbStack · Colima", ""},
+		{nil, nil, both, false, "Colima · OrbStack", "Colima is not running"},
+		{[]Candidate{orb}, nil, both, true, "docker 29.1.0 in OrbStack · Colima · Docker Desktop", ""},
 	} {
-		cs := engineChoices(nil, c.fails, c.look)
-		if got := describe(cs); got != c.want || !strings.Contains(cs[0].Hint, c.hint) {
+		app = c.app
+		cs := engineChoices(c.cs, c.fails, c.look)
+		var names []string
+		for _, x := range cs {
+			names = append(names, x.Name())
+		}
+		got := strings.Join(names, " · ")
+		if cs[0].Missing != "" && cs[0].Label == "" {
+			got = describe(cs)
+		}
+		if got != c.want || !strings.Contains(cs[0].Hint, c.hint) {
 			t.Errorf("%d: %s (%s), want %s (%s)", i, got, cs[0].Hint, c.want, c.hint)
+		}
+		for _, x := range cs {
+			if x.Missing == "not running" && strings.Contains(x.Hint, "start") {
+				t.Errorf("%d: setup hint names a start command: %q", i, x.Hint)
+			}
 		}
 	}
 }

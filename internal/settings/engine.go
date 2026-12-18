@@ -94,7 +94,7 @@ func engineNote(o *engineOption, n int, missing []engineOption) string {
 		parts = append(parts, "at "+o.Host)
 	}
 	for _, m := range missing {
-		parts = append(parts, m.Kind+" "+m.Missing)
+		parts = append(parts, m.Name()+" "+m.Missing)
 	}
 	return strings.Join(parts, " · ")
 }
@@ -113,8 +113,17 @@ func engineRow(s *Settings, h Host) ui.Row {
 			missing = append(missing, o)
 		}
 	}
+	// grey is the Missing option picked on the row: s records only its
+	// kind, and a kind may have several (two apps not running).
+	grey := -1
+	idx := func() int {
+		if grey >= 0 && s.EngineHost == "" && s.Engine == opts[grey].Kind {
+			return grey
+		}
+		return engineAt(opts, s)
+	}
 	picked := func() *engineOption {
-		if i := engineAt(opts, s); i >= 0 {
+		if i := idx(); i >= 0 {
 			return &opts[i]
 		}
 		return nil
@@ -145,9 +154,14 @@ func engineRow(s *Settings, h Host) ui.Row {
 	}
 	if len(opts) > 1 {
 		r.Move = func(d int) {
-			s.pickEngine(opts[stop(engineAt(opts, s), d, len(opts))], h)
+			i := stop(idx(), d, len(opts))
+			grey = -1
+			if !opts[i].usable() {
+				grey = i
+			}
+			s.pickEngine(opts[i], h)
 		}
-		r.Ends = func() (bool, bool) { return at(engineAt(opts, s), len(opts)) }
+		r.Ends = func() (bool, bool) { return at(idx(), len(opts)) }
 	}
 	return r
 }

@@ -71,7 +71,7 @@ func freshClients(t *testing.T) {
 // BackendOf acts on the machine's engine, and a recorded engine (UseEndpoint) wins over
 // DOCKER_HOST.
 func TestEngineOfMachine(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	freshClients(t)
 	dir := sockDir(t)
 	dockerSock := unixEngine(t, dir, "docker", "DOCKER1", false, "vmchamp-a")
@@ -142,7 +142,7 @@ func (discard) Write(b []byte) (int, error) { return len(b), nil }
 // too; one daemon behind two sockets once; one that does not answer is
 // left out without an error.
 func TestKnownEndpoints(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	freshClients(t)
 	dir := sockDir(t)
 	dockerSock := unixEngine(t, dir, "docker", "DOCKER1", false, "vmchamp-a")
@@ -209,7 +209,7 @@ func TestDeniedPodmanSocket(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root connects to any socket")
 	}
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 	freshClients(t)
 	dir := sockDir(t)
 	if err := os.MkdirAll(filepath.Join(dir, "podman"), 0o755); err != nil {

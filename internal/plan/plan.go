@@ -487,24 +487,38 @@ func kvmSetup(nested bool) []string {
 	}
 }
 
-// usbUdevRule gives the machine's user the USB devices the host passes
+// GuestUSBRule gives the machine's user the USB devices the host passes
 // to a vm (the setting devices, engine.VMSyncUSB), also with sudo no:
 // every USB device on a vm's bus is one the user picked on the host. A
-// file of ours; the node of a passed disk (group disk) stays root's.
-const usbUdevRule = "/etc/udev/rules.d/70-vmchamp-usb.rules"
+// file of ours; the node of a passed disk (group disk) stays root's. Not
+// usb.RuleFile: a machine that runs vmchamp itself writes that one for
+// its own machines.
+const GuestUSBRule = "/etc/udev/rules.d/70-vmchamp-guest-usb.rules"
 
-// usbSetup writes usbUdevRule in a vm ($u is the user), removes it in a
+// oldUSBRule is where GuestUSBRule was before 2026-12-18, the path of
+// usb.RuleFile; setup (every start) removes it only while it holds
+// exactly the old guest rule.
+const oldUSBRule = "/etc/udev/rules.d/70-vmchamp-usb.rules"
+
+// usbRuleText is GuestUSBRule's printf ($u is the user).
+const usbRuleText = `printf '%s\n' '# vmchamp: the USB devices the host passes (setting devices) are the user'"'"'s.' ` +
+	`"SUBSYSTEM==\"usb\", ENV{DEVTYPE}==\"usb_device\", OWNER=\"$u\", MODE=\"0600\""`
+
+// usbSetup writes GuestUSBRule in a vm ($u is the user), removes it in a
 // container (there the bridge makes the nodes, the user's).
 func usbSetup(vm bool) []string {
+	lines := []string{
+		`o=` + oldUSBRule,
+		`if [ -f "$o" ] && [ "$(cat "$o"; echo x)" = "$(` + usbRuleText + `; echo x)" ]; then rm -f "$o"; fi`,
+	}
 	if !vm {
-		return []string{`rm -f ` + usbUdevRule}
+		return append(lines, `rm -f `+GuestUSBRule)
 	}
-	return []string{
-		`r=` + usbUdevRule,
+	return append(lines,
+		`r=`+GuestUSBRule,
 		`mkdir -p "${r%/*}"`,
-		`printf '%s\n' '# vmchamp: the USB devices the host passes (setting devices) are the user'"'"'s.' ` +
-			`"SUBSYSTEM==\"usb\", ENV{DEVTYPE}==\"usb_device\", OWNER=\"$u\", MODE=\"0600\"" > "$r"`,
-	}
+		usbRuleText+` > "$r"`,
+	)
 }
 
 // podmanConfFile configures rootless Podman in a container machine. Without

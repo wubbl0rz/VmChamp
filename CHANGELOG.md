@@ -57,6 +57,15 @@ section after the version it tags).
 - On a Mac, a new container machine names its engine when other engines
   answer too (Docker Desktop's install makes its context current).
 
+- `vmchamp setup` and `vmchamp self status` list an installed but
+  stopped engine too, as `not running`, also when no engine runs at all.
+  On a Mac each of Colima, OrbStack and Docker Desktop.
+
+- setup on a Mac: with backend `vm`, alma8 is grey, `container only here`.
+
+- `vmchamp features new` makes the file and opens no editor, with a
+  terminal or without: `vmchamp features edit` opens it.
+
 ### Fixed
 
 - `start --desktop` on a Mac: a viewer that ends at once is an error with
@@ -70,6 +79,27 @@ section after the version it tags).
 
 - A container machine whose network helper fails to start is stopped,
   not left running without it.
+
+- `vmchamp fork` works with a target whose ~/.bashrc prints something,
+  and with a RemoteCommand or forwards in your ssh config for it.
+
+- `vmchamp fork --vmchamp ~/path` finds vmchamp in the home on the
+  target; the progress moves during a big file too.
+
+- `vmchamp fork` leaves the Claude Code and Codex logins in the home
+  out: one login in two machines logged one of them out.
+
+- `vmchamp fork` names the ssh keys that stay here, and says how to
+  make a missing parent directory on the target.
+
+- `vmchamp fork` stopped with Ctrl-C leaves no half copy on the target:
+  it cleans up at once, also when only the connection closes.
+
+- In a vm machine that runs vmchamp itself, the machine's own USB rule
+  has its own file: `self status` no longer flags it as foreign lines.
+
+- `vmchamp start` shows each step while the login machine renews the
+  Claude Code or Codex login, and goes on as soon as the new token is there.
 
 ### Internal
 

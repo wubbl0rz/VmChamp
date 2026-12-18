@@ -17,7 +17,7 @@ import (
 )
 
 func TestVMRuntimeDir(t *testing.T) {
-	x := shortRun(t, t.TempDir())
+	x := sockDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", x)
 	d, err := vmRuntimeDir("web")
 	if err != nil {
@@ -44,11 +44,11 @@ func TestVMRuntimeDir(t *testing.T) {
 		t.Fatal("open base dir accepted")
 	}
 
-	tmp := shortRun(t, t.TempDir())
+	tmp := sockDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	t.Setenv("TMPDIR", tmp)
 	// Without $XDG_RUNTIME_DIR: logind's dir of the user, if there.
-	run := shortRun(t, t.TempDir())
+	run := sockDir(t)
 	defer func(f func() string) { userRunDir = f }(userRunDir)
 	userRunDir = func() string { return run }
 	if d, err = vmRuntimeDir("web"); err != nil || filepath.Dir(d) != filepath.Join(run, "vmchamp") {
@@ -107,7 +107,7 @@ func TestPortsDir(t *testing.T) {
 
 // vmRuntimeDirRead makes nothing, names vmRuntimeDir's dir and checks one that is there.
 func TestVMRuntimeDirRead(t *testing.T) {
-	x := shortRun(t, t.TempDir())
+	x := sockDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", x)
 	d, err := vmRuntimeDirRead("web")
 	if err != nil {

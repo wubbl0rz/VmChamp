@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/testguard"
 )
 
 // TestMain runs main instead of the tests when runMain asks for it.
@@ -42,7 +43,7 @@ func TestMain(m *testing.M) {
 	// user's real runtime dir (engine.userBase) nor cache dir: vmchamp run
 	// by runMain makes the cache dir (on a Mac a build log of project app
 	// landed in ~/Library/Caches/vmchamp, 2026-12-16).
-	guard := newUserConfigGuard()
+	guard := testguard.New(testguard.UserDirs())
 	tmp, err := os.MkdirTemp("", "vmchamp-cmd-test-")
 	if err != nil {
 		panic(err)
@@ -53,7 +54,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv("VMCHAMP_DIR") == "" {
 		os.Setenv("XDG_CACHE_HOME", tmp+"/cache")
 	}
-	code := guard.run(m)
+	code := guard.Run(m, os.Stderr)
 	os.RemoveAll(tmp)
 	os.RemoveAll(cloneTemplate.dir)
 	os.Exit(code)
