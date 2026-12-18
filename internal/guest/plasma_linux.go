@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"image/jpeg"
 	"io"
 	"net"
 	"os"
@@ -16,7 +17,6 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
-	"unsafe"
 )
 
 // plasmaSystemctl runs systemctl (a seam for tests, which never run it).
@@ -41,6 +41,11 @@ func Plasma(w io.Writer, args []string) error {
 		return plasmaSessionExec(args[1:])
 	case "follow":
 		return plasmaFollow()
+	case "wallpaper":
+		if len(args) != 2 {
+			return ErrUsage
+		}
+		return PlasmaWallpaper(args[1])
 	case "paste":
 		if len(args) != 1 {
 			return ErrUsage
@@ -105,7 +110,7 @@ func Plasma(w io.Writer, args []string) error {
 		return nil
 	}
 	if _, err := os.Stat(PlasmaUnitFile); err != nil {
-		return errors.New("this machine has no Plasma: on the host, vmchamp features add plasma")
+		return errors.New("this machine has no Plasma: on the host, vmchamp features add desktop-gpu")
 	}
 	if cards, _ := filepath.Glob("/dev/dri/card*"); len(cards) == 0 {
 		return errors.New("this machine has no GPU screen (no /dev/dri/card*): on the host, turn on the setting gpu")
@@ -243,12 +248,6 @@ func plasmaSessionExec(argv []string) error {
 			os.Setenv("XKB_DEFAULT_VARIANT", kb.Variant)
 		} else {
 			os.Unsetenv("XKB_DEFAULT_VARIANT")
-		}
-	}
-	if len(argv) == 1 && argv[0] == labwcSessionArg {
-		var err error
-		if argv, err = labwcSession(d); err != nil {
-			return err
 		}
 	}
 	if len(argv) > 0 {
@@ -618,71 +617,33 @@ func setMode(o, m string) {
 	fmt.Fprintf(os.Stderr, "vmchamp follow: %s %s\n", o, m)
 }
 
-// nativeGPU tells whether the virtio-gpu at render node dev has a DRM
-// native context (gpu native): context init and the capset DRM (6).
-func nativeGPU(dev string) bool {
-	f, err := os.OpenFile(dev, os.O_RDWR|syscall.O_CLOEXEC, 0)
+// PlasmaWallpaper writes vmchamp's wallpaper as the Plasma wallpaper
+// package dir (the feature desktop-gpu's script, as root:
+// /usr/local/share/wallpapers/CachyOS-North). The look and feel of
+// CachyOS names CachyOS-North as the default wallpaper, and Plasma takes
+// the first of that name along XDG_DATA_DIRS (/usr/local/share before
+// /usr/share): so vmchamp's is the default, CachyOS's own files stay as
+// they are, and a wallpaper the user picks in Plasma wins.
+func PlasmaWallpaper(dir string) error {
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(desktopWallpaper))
 	if err != nil {
-		return false
+		return err
 	}
-	defer f.Close()
-	param := func(p uint64) (uint64, bool) {
-		var v uint64
-		arg := [2]uint64{p, uint64(uintptr(unsafe.Pointer(&v)))}
-		_, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), drmIoctlVirtgpuGetparam, uintptr(unsafe.Pointer(&arg)))
-		return v, e == 0
+	img := filepath.Join(dir, "contents", "images")
+	if err := os.MkdirAll(img, 0o755); err != nil {
+		return err
 	}
-	ci, ok := param(virtgpuParamContextInit)
-	if !ok || ci == 0 {
-		return false
-	}
-	caps, ok := param(virtgpuParamSupportedCapsetIDs)
-	return ok && caps&(1<<virtioGPUCapsetDRM) != 0
+	meta := `{
+  "KPlugin": {
+    "Authors": [{ "Name": "vmchamp" }],
+    "Id": "` + filepath.Base(dir) + `",
+    "License": "GPL-3.0-or-later",
+    "Name": "vmchamp"
+  }
 }
-
-// virtgpu_drm.h: DRM_IOWR(DRM_COMMAND_BASE + DRM_VIRTGPU_GETPARAM,
-// struct drm_virtgpu_getparam {u64 param; u64 value (a pointer)}).
-const (
-	drmIoctlVirtgpuGetparam        = 0xC0106443
-	virtgpuParamContextInit        = 6
-	virtgpuParamSupportedCapsetIDs = 7
-	virtioGPUCapsetDRM             = 6
-)
-
-// labwcSession is the feature labwc's session (session --labwc): its
-// configuration (Labwc, the wallpaper beside it) in the runtime dir rt,
-// then labwc on it; the user's own ~/.config/labwc instead, if any.
-func labwcSession(rt string) ([]string, error) {
-	// The pointer drawn into the frame: with a native context GPU (gpu
-	// native) labwc's cursor plane does not reach the viewer, the pointer
-	// is invisible (user test 2026-12-18, AMD; KWin's does). gpu soft is
-	// not told apart (it has a render node too): the frame's pointer for
-	// both.
-	if os.Getenv("WLR_NO_HARDWARE_CURSORS") == "" {
-		os.Setenv("WLR_NO_HARDWARE_CURSORS", "1")
+`
+	if err := os.WriteFile(filepath.Join(dir, "metadata.json"), []byte(meta), 0o644); err != nil {
+		return err
 	}
-	// Without a native context GPU, GL is llvmpipe in the guest: labwc
-	// composes with pixman instead, cheaper and smoother (workvm,
-	// 2026-12-18: guest CPU -25 %, more frames). WLR_RENDERER in a unit
-	// drop-in wins.
-	if os.Getenv("WLR_RENDERER") == "" && !nativeGPU("/dev/dri/renderD128") {
-		os.Setenv("WLR_RENDERER", "pixman")
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		if fi, err := os.Stat(filepath.Join(home, ".config", "labwc")); err == nil && fi.IsDir() {
-			return []string{"labwc"}, nil
-		}
-	}
-	dir := filepath.Join(rt, labwcDir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	wall := filepath.Join(dir, "wallpaper.jpg")
-	if err := os.WriteFile(wall, desktopWallpaper, 0o600); err != nil {
-		return nil, err
-	}
-	if err := Labwc(dir, wall); err != nil {
-		return nil, err
-	}
-	return []string{"labwc", "-C", dir}, nil
+	return os.WriteFile(filepath.Join(img, fmt.Sprintf("%dx%d.jpg", cfg.Width, cfg.Height)), desktopWallpaper, 0o644)
 }

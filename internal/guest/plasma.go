@@ -1,6 +1,6 @@
 package guest
 
-// The feature plasma's session (vmchamp-plasma, the guest binary's
+// The feature desktop-gpu's session (vmchamp-plasma, the guest binary's
 // internal guest plasma): KDE Plasma (Wayland) on the GPU screen of a
 // vm (setting gpu), not in a VNC server. The feature installs the unit
 // template vmchamp-plasma@.service (a logind session of the user on
@@ -17,7 +17,7 @@ import (
 	"strings"
 )
 
-// PlasmaCommand is vmchamp-plasma, which the feature plasma installs:
+// PlasmaCommand is vmchamp-plasma, which the feature desktop-gpu installs:
 // a script running the guest binary's internal guest plasma. The host
 // runs PlasmaCommand + " start" (or " stop", " status") over ssh as the
 // machine user: start returns once KWin is up, or fails (exit 1) with
@@ -26,7 +26,7 @@ import (
 const PlasmaCommand = "/usr/local/bin/vmchamp-plasma"
 
 // PlasmaFeature is the feature's name.
-const PlasmaFeature = "plasma"
+const PlasmaFeature = "desktop-gpu"
 
 // PlasmaUnitFile is the unit template the feature installs.
 const PlasmaUnitFile = "/etc/systemd/system/vmchamp-plasma@.service"
@@ -60,7 +60,7 @@ const PlasmaPasteMax = 1 << 20
 // PlasmaUsage is vmchamp-plasma's help.
 const PlasmaUsage = `usage: vmchamp-plasma start [--keyboard LAYOUT[:VARIANT]]|stop|status|paste
 
-KDE Plasma (Wayland) on this machine GPU screen (feature plasma, setting
+KDE Plasma (Wayland) on this machine GPU screen (feature desktop-gpu, setting
 gpu): a session of yours on seat0, as after a login there. It runs until
 it is stopped, you log out in it, or the machine stops; closing the
 viewer keeps it.
@@ -77,7 +77,7 @@ viewer keeps it.
 
 Another session instead of Plasma: a drop-in of the unit with
 ExecStart=/.vmchamp/vmchamp internal guest plasma session COMMAND...
-(as labwc); it gets the layout and the window size as Plasma does
+(as labwc or sway); it gets the layout and the window size as Plasma does
 (wlr-randr or xrandr follow the viewer's window).
 
 The user sees it from the host with: vmchamp start --desktop

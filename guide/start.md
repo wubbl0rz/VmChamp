@@ -142,7 +142,7 @@ never opens one.
 ### The desktop of a GPU machine
 
 A vm with `gpu = "native"` ([setup](setup.md#gpu)) and the feature
-[plasma](features.md#built-in-features) shows its own screen instead:
+[desktop-gpu](features.md#built-in-features) shows its own screen instead:
 `start --desktop` starts KDE Plasma on the machine's GPU and opens
 vmchamp's viewer (`vmchamp-gpuview`) on it. No VNC, no ssh forward: QEMU
 hands the viewer the frames the guest's GPU made (dmabufs), and keyboard
@@ -163,9 +163,7 @@ hold.
 - The keyboard: the desktop gets your host's layout and variant (KDE's or
   GNOME's setting, else the system's) when it starts; the viewer sends
   keys by their position. The screen follows the viewer's window size.
-- The feature [labwc](features.md#built-in-features) instead of plasma: a
-  small desktop in the look of the IceWM one.
-- Another desktop of your own: a drop-in of the unit with
+- Another desktop of your own (as labwc or sway): a drop-in of the unit with
   `ExecStart=/.vmchamp/vmchamp internal guest plasma session COMMAND`
   (`vmchamp-plasma --help`); paste, keyboard and window size work the same.
 - The viewer: `VMCHAMP_GPUVIEW`, else the vmchamp one. It needs glibc 2.34 or

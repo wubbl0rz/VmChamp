@@ -1,10 +1,12 @@
 package guest
 
 import (
+	"bytes"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -143,15 +145,20 @@ func TestDTDRefresh(t *testing.T) {
 	}
 }
 
-func TestNativeGPUNoDevice(t *testing.T) {
-	if nativeGPU(filepath.Join(t.TempDir(), "renderD128")) {
-		t.Error("missing device: native")
-	}
-	f := filepath.Join(t.TempDir(), "plain")
-	if err := os.WriteFile(f, nil, 0o600); err != nil {
+func TestPlasmaWallpaper(t *testing.T) {
+	d := filepath.Join(t.TempDir(), "CachyOS-North")
+	if err := PlasmaWallpaper(d); err != nil {
 		t.Fatal(err)
 	}
-	if nativeGPU(f) {
-		t.Error("plain file (the ioctl fails): native")
+	m, err := os.ReadFile(filepath.Join(d, "metadata.json"))
+	if err != nil || !strings.Contains(string(m), `"Id": "CachyOS-North"`) {
+		t.Errorf("metadata.json: %s %v", m, err)
+	}
+	imgs, _ := filepath.Glob(filepath.Join(d, "contents", "images", "*x*.jpg"))
+	if len(imgs) != 1 {
+		t.Fatalf("images: %v", imgs)
+	}
+	if b, _ := os.ReadFile(imgs[0]); !bytes.Equal(b, desktopWallpaper) {
+		t.Error("not the embedded wallpaper")
 	}
 }

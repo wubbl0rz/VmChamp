@@ -187,7 +187,7 @@ exact command, and let the user run them.
   at its next start. `network=internet-until-stop` (or
   `all-until-stop`) switches the running machine (not from closed)
   only until it stops; the setting stays.
-- Features (docker, podman, build, mise, chrome, nix, desktop, plasma, vmchamp, the user's
+- Features (docker, podman, build, mise, chrome, nix, desktop, desktop-gpu, vmchamp, the user's
   own) come only from the settings: `vmchamp features` lists them (only
   reads), `vmchamp features add docker` and `vmchamp features rm docker`
   change those of the project. Nothing installs a feature inside a

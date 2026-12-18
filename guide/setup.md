@@ -306,8 +306,8 @@ shows in vmchamp's viewer ([start --desktop](start.md#the-desktop-of-a-gpu-machi
   `/sys/kernel/security/lsm`) QEMU runs confined: files only in the
   machine's own dirs, its base, `/dev/kvm` and that one render node.
   Without it `start` warns and QEMU runs with seccomp only.
-- **Machine:** CachyOS or Arch for now (their Mesa has `amdgpu-virtio`);
-  the feature `plasma` brings the desktop.
+- **Machine:** CachyOS (its Mesa has `amdgpu-virtio`); the feature
+  `desktop-gpu` brings the desktop, CachyOS's KDE.
 - **Trust:** the machine's programs send command buffers to the host's GPU
   driver. A guest that hangs the GPU can reset it for the whole host. Give
   it to machines you trust.

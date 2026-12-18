@@ -15,47 +15,46 @@ func plasmaFeature(t *testing.T) *Feature {
 	}
 	f := c[PlasmaFeature]
 	if f == nil {
-		t.Fatal("no built-in feature plasma")
+		t.Fatal("no built-in feature desktop-gpu")
 	}
 	return f
 }
 
-// plasma: vm only, Arch and CachyOS only (their Mesa has amdgpu-virtio);
-// every other machine is refused with the hint.
+// desktop-gpu: vm only, CachyOS only (CachyOS's KDE, a Mesa with
+// amdgpu-virtio); every other machine is refused with the hint.
 func TestPlasmaRequires(t *testing.T) {
 	r := plasmaFeature(t).Requires
 	for _, tc := range []struct{ kind, distro, want string }{
-		{KindVM, "arch", ""},
 		{KindVM, "cachyos", ""},
-		{KindContainer, "arch", "vm only: it runs on the GPU screen of a vm (setting gpu)"},
-		{KindContainer, "cachyos", "vm only: "},
-		{KindVM, "debian", "only on arch: "},
-		{KindVM, "ubuntu24", "only on arch: "},
-		{KindVM, "fedora", "only on arch: "},
-		{KindVM, "alma9", "only on arch: "},
+		{KindVM, "arch", "only on cachyos: "},
+		{KindContainer, "cachyos", "vm only: it runs on the GPU screen of a vm (setting gpu)"},
+		{KindVM, "debian", "only on cachyos: "},
+		{KindVM, "ubuntu24", "only on cachyos: "},
+		{KindVM, "fedora", "only on cachyos: "},
+		{KindVM, "alma9", "only on cachyos: "},
 	} {
 		got := r.Fits(tc.kind, tc.distro)
 		if tc.want == "" && got != "" || tc.want != "" && !strings.HasPrefix(got, tc.want) {
 			t.Errorf("%s %s: %q, want %q", tc.kind, tc.distro, got, tc.want)
 		}
-		if tc.want != "" && !strings.Contains(got, "only Arch and CachyOS") {
+		if tc.want != "" && !strings.Contains(got, "as CachyOS's KDE desktop") {
 			t.Errorf("%s %s: no hint in %q", tc.kind, tc.distro, got)
 		}
 	}
-	if got := r.Text(); got != "vm; arch" {
+	if got := r.Text(); got != "vm; cachyos" {
 		t.Errorf("Text %q", got)
 	}
 }
 
-// The packages on Arch and CachyOS (one list, the arch key), and the
-// refusal inside other machines.
+// The packages on CachyOS (the arch key), and the refusal inside other
+// machines.
 func TestPlasmaResolve(t *testing.T) {
 	c, err := Builtin()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "plasma-desktop konsole xdg-desktop-portal-kde xorg-xwayland noto-fonts mesa vulkan-radeon mesa-utils vulkan-tools glmark2 vkmark polkit kbd wl-clipboard"
-	for _, tg := range []Target{arch, cachyos} {
+	want := "plasma-desktop cachyos-kde-settings cachyos-wallpapers cachyos-emerald-kde-theme-git cachyos-nord-kde-theme-git char-white konsole dolphin kate ark gwenview spectacle kcalc filelight haruna kinfocenter kscreen kde-gtk-config breeze-gtk xsettingsd kdeplasma-addons plasma-systemmonitor plasma-pa ffmpegthumbs kdegraphics-thumbnailers kdialog kio-admin xdg-desktop-portal-kde xorg-xwayland noto-fonts mesa vulkan-radeon mesa-utils vulkan-tools glmark2 vkmark polkit kbd wl-clipboard"
+	for _, tg := range []Target{cachyos} {
 		p, err := Resolve(c, []string{PlasmaFeature}, tg)
 		if err != nil {
 			t.Fatalf("%s: %v", tg, err)
@@ -66,7 +65,7 @@ func TestPlasmaResolve(t *testing.T) {
 	}
 	for _, tg := range []Target{debian13, ubuntu24, fedora45, alma9} {
 		_, err := Resolve(c, []string{PlasmaFeature}, tg)
-		if err == nil || !strings.Contains(err.Error(), "its Mesa has no amdgpu-virtio") || !strings.Contains(err.Error(), "take arch or cachyos") {
+		if err == nil || !strings.Contains(err.Error(), "it is CachyOS's KDE desktop") || !strings.Contains(err.Error(), "take cachyos") {
 			t.Errorf("%s: %v", tg, err)
 		}
 	}

@@ -38,7 +38,7 @@ var guestCmds = map[string]struct {
 	"netpools": {-1, false, func(a []string) error { return guest.NetPoolsApply(os.Stdout, a) }},
 	// vmchamp-desktop (feature desktop), as the machine's user.
 	"desktop": {-1, false, runGuestDesktop},
-	// vmchamp-plasma (feature plasma), as the machine user; its session
+	// vmchamp-plasma (feature desktop-gpu), as the machine user; its session
 	// as the user from the unit vmchamp-plasma@USER.
 	"plasma": {-1, false, runGuestPlasma},
 	// From the bridge, as the machine's user: vmchamp auth claude (authtoken.go).

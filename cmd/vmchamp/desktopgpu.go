@@ -30,9 +30,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// gpuDesktopFeatures give a GPU machine its desktop on its own screen:
-// one of them (they install the same unit with another session).
-var gpuDesktopFeatures = []string{guest.PlasmaFeature, guest.LabwcFeature}
+// gpuDesktopFeature gives a GPU machine its desktop on its own screen.
+const gpuDesktopFeature = guest.PlasmaFeature
 
 // gpuViewerFd is the display socket's fd in the viewer (its first ExtraFile).
 const gpuViewerFd = 3
@@ -120,17 +119,8 @@ func runGPUPaste(ctx context.Context, args []string) error {
 // runs its desktop, a viewer, no --no-viewer (there is no socket to hand
 // on: the frames are dmabufs on this host).
 func checkGPUDesktop(p *project.Project, s *settings.Settings, opt string) error {
-	var have []string
-	for _, f := range gpuDesktopFeatures {
-		if slices.Contains(s.FeatureNames(), f) {
-			have = append(have, f)
-		}
-	}
-	switch len(have) {
-	case 0:
-		return fmt.Errorf("%s has no desktop for its GPU: %s (or %s)", p.Name, ui.Cyan("vmchamp features add"+opt+" "+gpuDesktopFeatures[0]), gpuDesktopFeatures[1])
-	case 2:
-		return fmt.Errorf("%s has two desktops for its GPU (%s): take one, %s", p.Name, strings.Join(have, " and "), ui.Cyan("vmchamp features rm"+opt+" "+have[1]))
+	if !slices.Contains(s.FeatureNames(), gpuDesktopFeature) {
+		return fmt.Errorf("%s has no desktop for its GPU: %s", p.Name, ui.Cyan("vmchamp features add"+opt+" "+gpuDesktopFeature))
 	}
 	if startNoViewer {
 		return errors.New("--no-viewer: a GPU machine's screen goes to vmchamp's own viewer on this host only")
