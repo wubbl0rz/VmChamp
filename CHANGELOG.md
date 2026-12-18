@@ -116,6 +116,21 @@ section after the version it tags).
 - `vmchamp start` shows each step while the login machine renews the
   Claude Code or Codex login, and goes on as soon as the new token is there.
 
+- Copies from a machine's desktop (GPU and VNC) are refused when they hold
+  terminal control or hidden characters, as `vmchamp-copy` refuses them.
+
+- The desktop viewer refuses desktop sizes and updates from the machine that
+  are too big, instead of taking the memory for them.
+
+- macOS: symlinks in the project share can no longer point Mac programs
+  outside the project, and the share keeps running when file handles run out.
+
+- macOS USB: a machine can no longer hang vmchamp's USB helper or fill its
+  memory; its error text is cleaned before `vmchamp status` shows it.
+
+- gpu=native: the machine's QEMU can no longer write the machine's state
+  file (machine.json), only its own disk and runtime files.
+
 ### Internal
 
 - e2e: main machines leave two slots for the stories beside them and the
@@ -134,6 +149,12 @@ section after the version it tags).
 
 - The macOS bundle's THIRD-PARTY.txt carries krun-rutabaga-gfx's own
   BSD-3-Clause licence; THIRD-PARTY.md names SDL3 and libvncclient.
+
+- The Linux bundles carry THIRD-PARTY.txt with the licence text of every
+  part; release.sh refuses viewer and macOS bundles older than tools/gpuview.
+
+- Fuzz targets for the parsers new since beta 3: NFS, clipboard frames,
+  keyboard layouts, USB/IP, ioreg, the krun display and usbd requests.
 
 ## v0.1.0-beta.3 — 2026-12-16
 
