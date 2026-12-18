@@ -17,7 +17,8 @@ section after the version it tags).
 - `vmchamp start --desktop` shows VNC desktops in vmchamp's own viewer too;
   TigerVNC is no longer bundled.
 - The viewer: Ctrl+Alt+F is fullscreen, where the host's shortcuts go to
-  the machine; on a host without GPU (X11) it draws without OpenGL.
+  the machine; on a host without GPU (X11 and Wayland) it draws without
+  OpenGL, only what changed.
 - The VNC desktop's xterm copies to the host with Ctrl+Shift+C only, not
   on every selection.
 

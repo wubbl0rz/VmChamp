@@ -430,7 +430,7 @@ WORKDIR /src
 # packages. Only libc and libm dynamic, else it fails.
 RUN --network=none set -e; export PKG_CONFIG_PATH=/opt/glib/lib/pkgconfig:/opt/sdl/lib/pkgconfig; \
     libs=$(pkg-config --static --libs-only-l gio-2.0 gio-unix-2.0 sdl3 | tr ' ' '\n' | grep -v -x -e -lm -e -lpthread -e -latomic -e -ldl -e -lrt | tr '\n' ' '); \
-    gcc -O2 -g0 -Wall -ffile-prefix-map=/src/= -ffunction-sections -fdata-sections -o /vmchamp-gpuview gpuview.c src_dbus.c src_vnc.c keymap.c \
+    gcc -O2 -g0 -Wall -ffile-prefix-map=/src/= -ffunction-sections -fdata-sections -o /vmchamp-gpuview gpuview.c src_dbus.c src_vnc.c keymap.c wlshm.c \
       $(pkg-config --cflags gio-2.0 gio-unix-2.0 sdl3) -I/opt/vnc/include -L/opt/glib/lib -L/opt/sdl/lib \
       -Wl,-Bstatic /opt/vnc/lib/libvncclient.a $libs -Wl,-Bdynamic \
       -lm -pthread -ldl -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -s; \
