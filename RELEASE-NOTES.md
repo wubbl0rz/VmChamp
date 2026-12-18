@@ -5,6 +5,65 @@ then what you can try. Every change is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Unreleased
 
+Everything new since v0.1.0-beta.3: what you need to do, then what you
+can try.
+
+### ⚠️ Before you update
+
+- **Your machines rebuild once.** The first `vmchamp start` asks
+  `app has updates (…). Rebuild it?` – `/work` and your home stay,
+  everything else is rebuilt (Docker data too).
+- **`start --desktop` no longer runs TigerVNC:** vmchamp brings its own
+  viewer. Ctrl+Alt+F is fullscreen.
+- **xterm in the desktop** copies to your clipboard with Ctrl+Shift+C
+  (paste: Ctrl+Shift+V), no longer on every selection.
+
+### 🍏 macOS (preview)
+
+```bash
+curl -fLO https://github.com/wubbl0rz/VmChamp/releases/latest/download/vmchamp-darwin-arm64
+mkdir -p ~/.local/bin && install -m755 vmchamp-darwin-arm64 ~/.local/bin/vmchamp
+vmchamp start
+```
+
+- Apple Silicon, macOS 15 or newer. vm machines run on libkrun, built
+  in, no Docker needed; container machines on Colima, OrbStack or Docker
+  Desktop. Thanks to thurti, whose PR 29 started the port.
+- `start --desktop` opens the machine's desktop in vmchamp's window, with
+  the clipboard both ways and Cmd+C/V as on a Mac.
+- `vmchamp mounts open` shows a machine's files in Finder (no macFUSE,
+  no sudo). USB devices reach vm machines over USB/IP.
+- What a Mac cannot do (x86-64 machines, `arch`/`cachyos`/`alma8` as a
+  vm, a 3D desktop): guide/macos.md.
+
+### 🖥️ The desktop
+
+- One viewer for every desktop, vmchamp's own: it follows the window's
+  size, takes your keyboard layout, and in fullscreen your shortcuts go
+  to the machine.
+- Copy and paste both ways; the machine's copies reach your clipboard
+  only while its window has the focus.
+- On a host without a GPU (in a VM, X11 or Wayland) it draws only what
+  changed, without OpenGL: a fraction of the CPU it needed before.
+
+### 🎮 The host's GPU in a vm (experimental, Linux, AMD)
+
+```bash
+vmchamp setup gpu=native features=desktop-gpu distro=cachyos
+vmchamp start --desktop
+```
+
+- A vm gets your AMD GPU (virglrenderer native context): the guest runs
+  the real Mesa driver, close to native speed.
+- `desktop-gpu`: CachyOS's KDE Plasma on that GPU, in vmchamp's viewer.
+
+### 🧰 Smaller things
+
+- `setup` and `self status` show an installed engine that is not running.
+- `vmchamp fork` copes with a chatty ~/.bashrc and ssh config extras,
+  leaves the Claude Code and Codex logins out, and cleans up at Ctrl-C.
+- `vmchamp start` shows each step while a login is renewed.
+
 ## v0.1.0-beta.3 — 2026-12-16
 
 Everything new since v0.1.0-beta.2: what you need to do, then what you
