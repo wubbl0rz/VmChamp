@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -243,7 +244,9 @@ func plasmaSessionExec(argv []string) error {
 			os.Unsetenv("XKB_DEFAULT_VARIANT")
 		}
 	}
-	startFollow()
+	if len(argv) > 0 {
+		startFollow() // KWin (the default) switches modes by itself
+	}
 	if len(argv) == 0 {
 		for _, e := range plasmaEnv {
 			k, v, _ := strings.Cut(e, "=")
@@ -378,20 +381,19 @@ func startFollow() {
 	}
 }
 
-// followDelay: after a DRM hotplug the compositor probes the connector
-// first (its new preferred mode is the viewer's window size).
-const followDelay = 300 * time.Millisecond
+// followWait: after a DRM hotplug the compositor probes the connector
+// (the kernel's mode list gets the viewer's window size first); the
+// follower looks for the new preferred mode this long.
+const followWait = 2 * time.Second
 
 // plasmaFollow is the session's mode follower: the viewer's window size
 // reaches the guest as a new preferred mode of the virtio-gpu connector
 // (a hotplug). KWin switches to it by itself; wlroots compositors
-// (labwc, sway) and X keep the old mode and scale. So on every DRM
-// change event it sets the preferred mode: wlr-randr --preferred for a
-// Wayland session that is not KWin, xrandr --auto for an X session.
+// (labwc, sway) keep their old mode list and X its mode (only sessions
+// of a drop-in run it: startFollow). So on every DRM change event it
+// sets the connector's new preferred mode: wlr-randr --custom-mode for
+// a Wayland session, xrandr --auto for an X session.
 func plasmaFollow() error {
-	if strings.Contains(os.Getenv("XDG_CURRENT_DESKTOP"), "KDE") {
-		return nil
-	}
 	fd, err := syscall.Socket(syscall.AF_NETLINK, syscall.SOCK_DGRAM|syscall.SOCK_CLOEXEC, syscall.NETLINK_KOBJECT_UEVENT)
 	if err != nil {
 		return err
@@ -399,6 +401,10 @@ func plasmaFollow() error {
 	defer syscall.Close(fd)
 	if err := syscall.Bind(fd, &syscall.SockaddrNetlink{Family: syscall.AF_NETLINK, Groups: 1}); err != nil {
 		return err
+	}
+	last := map[string]string{}
+	for _, o := range connectedOutputs(drmSysDir) {
+		last[o] = preferredMode(drmSysDir, o)
 	}
 	buf := make([]byte, 8192)
 	for {
@@ -409,11 +415,9 @@ func plasmaFollow() error {
 			}
 			return err
 		}
-		if !drmChange(buf[:n]) {
-			continue
+		if drmChange(buf[:n]) {
+			followMode(last)
 		}
-		time.Sleep(followDelay)
-		followMode()
 	}
 }
 
@@ -453,22 +457,59 @@ func connectedOutputs(dir string) []string {
 	return outs
 }
 
-// followMode sets each connected output to its preferred mode, in the
-// session that runs (pasteTool's choice of Wayland or X).
-func followMode() {
-	rt := runtimeDir()
-	for _, o := range connectedOutputs(drmSysDir) {
-		var c *exec.Cmd
-		if s := waylandSocket(rt); s != "" {
-			c = exec.Command("wlr-randr", "--output", o, "--preferred")
-			c.Env = append(os.Environ(), "WAYLAND_DISPLAY="+s)
-		} else if d := xDisplay(xSocketDir); d != "" {
-			c = exec.Command("xrandr", "-d", d, "--output", o, "--auto")
-		} else {
+var modeRE = regexp.MustCompile(`^[0-9]{2,5}x[0-9]{2,5}$`)
+
+// preferredMode is the first mode of connector out ("1280x720"), the
+// preferred one; "" if none.
+func preferredMode(dir, out string) string {
+	ms, _ := filepath.Glob(filepath.Join(dir, "card[0-9]*-"+out, "modes"))
+	for _, m := range ms {
+		b, err := os.ReadFile(m)
+		if err != nil {
+			continue
+		}
+		l, _, _ := strings.Cut(string(b), "\n")
+		if l = strings.TrimSpace(l); modeRE.MatchString(l) {
+			return l
+		}
+	}
+	return ""
+}
+
+// followMode sets each connected output whose preferred mode changed
+// from last to it, in the session that runs (Wayland before X).
+func followMode(last map[string]string) {
+	deadline := time.Now().Add(followWait)
+	for {
+		changed := false
+		for _, o := range connectedOutputs(drmSysDir) {
+			m := preferredMode(drmSysDir, o)
+			if m == "" || m == last[o] {
+				continue
+			}
+			changed = true
+			last[o] = m
+			setMode(o, m)
+		}
+		if changed || time.Now().After(deadline) {
 			return
 		}
-		if out, err := c.CombinedOutput(); err != nil {
-			fmt.Fprintf(os.Stderr, "vmchamp follow: %s: %v %s\n", c.Args[0], err, strings.TrimSpace(string(out)))
-		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// setMode switches output o to mode m.
+func setMode(o, m string) {
+	var c *exec.Cmd
+	if s := waylandSocket(runtimeDir()); s != "" {
+		c = exec.Command("wlr-randr", "--output", o, "--custom-mode", m)
+		c.Env = append(os.Environ(), "WAYLAND_DISPLAY="+s)
+	} else if d := xDisplay(xSocketDir); d != "" {
+		c = exec.Command("xrandr", "-d", d, "--output", o, "--auto")
+	} else {
+		return
+	}
+	if out, err := c.CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "vmchamp follow: %s: %v %s\n", c.Args[0], err, strings.TrimSpace(string(out)))
 	}
 }

@@ -450,7 +450,7 @@ func Parse(b []byte) (*Settings, error) {
 	if s.GPU != "" && engine.CapsOf(s.Backend).Kind != engine.KindVM {
 		return nil, keyError(b, "gpu", fmt.Errorf("only with backend %s, %s is a container", engine.BackendVM, s.Backend))
 	}
-	if s.GPU != "" {
+	if s.GPU == engine.GPUNative {
 		if why := noGPU(); why != "" {
 			return nil, keyError(b, "gpu", fmt.Errorf("%s is not available on this host (%s)", s.GPU, why))
 		}

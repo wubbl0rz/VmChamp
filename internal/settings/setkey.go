@@ -151,7 +151,7 @@ func (s *Settings) set(h Host, key, v string) error {
 		if g != "" && engine.CapsOf(s.Backend).Kind != engine.KindVM {
 			return fmt.Errorf("only with backend %s (setup backend=%s gpu=%s)", engine.BackendVM, engine.BackendVM, g)
 		}
-		if why := noGPU(); g != "" && why != "" {
+		if why := noGPU(); g == engine.GPUNative && why != "" {
 			return fmt.Errorf("%s is not available on this host (%s)", g, why)
 		}
 		s.GPU = g

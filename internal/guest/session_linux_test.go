@@ -102,4 +102,11 @@ func TestConnectedOutputs(t *testing.T) {
 	if got := connectedOutputs(d); !slices.Equal(got, []string{"Virtual-1"}) {
 		t.Fatalf("got %v", got)
 	}
+	os.WriteFile(filepath.Join(d, "card0-Virtual-1", "modes"), []byte("1280x720\n5120x2160\n"), 0o644)
+	if m := preferredMode(d, "Virtual-1"); m != "1280x720" {
+		t.Fatalf("preferred %q", m)
+	}
+	if m := preferredMode(d, "Virtual-2"); m != "" {
+		t.Fatalf("no modes: %q", m)
+	}
 }

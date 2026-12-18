@@ -151,12 +151,19 @@ hold.
   running, and the next `start --desktop` attaches again.
 - `--no-viewer` is refused: the frames are buffers on this host's GPU.
 - Paste from the host: Ctrl+V, Ctrl+Shift+V or Shift+Insert in the viewer
-  first puts the host's clipboard text (up to 1 MiB) into Plasma's
-  clipboard, then the key goes on. Only on these keys in the focused
+  first puts the host's clipboard text (up to 1 MiB) into the machine's
+  clipboard (wl-copy on Wayland, xclip on X, whichever desktop runs),
+  then the key goes on. Only on these keys in the focused
   window, never in the background; the same text is not sent twice, so a
   copy made in the machine in between stays its paste. Off with
   [clipboard](setup.md#settings) `no`. Copying out of the machine:
   `vmchamp-copy`.
+- The keyboard: the desktop gets your host's layout and variant (KDE's or
+  GNOME's setting, else the system's) when it starts; the viewer sends
+  keys by their position. The screen follows the viewer's window size.
+- Another desktop than Plasma (as labwc): a drop-in of the unit with
+  `ExecStart=/.vmchamp/vmchamp internal guest plasma session COMMAND`
+  (`vmchamp-plasma --help`); paste, keyboard and window size work the same.
 - The viewer: `VMCHAMP_GPUVIEW`, else the vmchamp one. It needs glibc 2.34 or
   newer and the host's GL driver with EGL (Mesa), on Wayland or X11; no GTK.
   On GNOME's Wayland the window has a title bar only with libdecor
