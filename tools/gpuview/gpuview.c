@@ -48,6 +48,9 @@
  * Debug: --dump-frame FILE writes the frame shown as PNG (after changes,
  * at most every 200 ms), for tests without a screen grabber.
  * VMCHAMP_GPUVIEW_STATS=1: one line of counts a second on stderr.
+ * VMCHAMP_GPUVIEW_DEBUG=1: more on stderr (updates, focus, clipboard).
+ * VMCHAMP_GPUVIEW_VSYNC=1: GL waits for the vblank; VMCHAMP_GPUVIEW_ANSWER=paint:
+ * QEMU's frames are answered after the paint (see src_dbus.c).
  *
  * Without a real GPU (GL is Mesa's llvmpipe, or there is no GL) the frame
  * is drawn without GL, into the window surface, only the rows that
