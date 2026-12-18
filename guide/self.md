@@ -79,6 +79,8 @@ tools, every engine, disk use, all machines, the vmchamp system files
 which `vmchamp self repair` removes) and what removed projects left
 (and removed setups: their ssh entries and `Include` lines, for `vmchamp
 self repair`).
+An engine that is installed but not running (one setup shows grey) is
+named in the first line as `podman not running`, without a start command.
 Each problem comes with a fix. `--verbose` shows what is fine too. It changes
 nothing and exits 1 if something fails. Remove what removed projects left with
 `vmchamp rm --leftovers`.

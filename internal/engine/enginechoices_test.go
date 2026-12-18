@@ -138,13 +138,19 @@ func TestEngineChoices(t *testing.T) {
 	if got, want := describe(cs), "docker not running · podman not running"; got != want {
 		t.Errorf("down: %s, want %s", got, want)
 	}
-	// The hints say what to do.
-	if !strings.HasSuffix(cs[0].Hint, "docker.sock: start it with sudo systemctl start docker") || cs[1].Hint != "podman is installed, but not running: start it with "+PodmanSocketUnit {
+	// The hints say only that they are off, no start command.
+	if cs[0].Hint != "docker is not running" || cs[1].Hint != "podman is not running" {
 		t.Errorf("hints: %q, %q", cs[0].Hint, cs[1].Hint)
 	}
 	noPrograms(t)
 	if cs = EngineChoices(ctx); cs[1].Hint != "podman is not installed: install it, then run vmchamp setup again" {
 		t.Errorf("hint, not installed: %q", cs[1].Hint)
+	}
+	// No socket at all, Docker installed: still a (grey) choice.
+	noPrograms(t, "docker")
+	noConfig(t)
+	if got, want := describe(EngineChoices(ctx)), "docker not running · podman not installed"; got != want {
+		t.Errorf("no socket: %s, want %s", got, want)
 	}
 }
 

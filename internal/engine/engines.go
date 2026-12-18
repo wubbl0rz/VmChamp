@@ -246,9 +246,12 @@ type Candidate struct {
 	// Missing: no engine of Kind that takes container machines answers
 	// here; says why in a few words ("not installed"). Host is "".
 	Missing string
-	// Hint is Missing at length, with what to do: "podman is installed,
-	// but not running: start it with systemctl --user enable --now
-	// podman.socket".
+	// Label names a Missing one other than by its kind: an app of
+	// several of one kind that is installed but not running ("Colima"
+	// on a Mac). "" is its kind.
+	Label string
+	// Hint is Missing at length: "podman is not running". A stopped
+	// engine names no start command (setup shows only that it is off).
 	Hint string
 	// short is Refused in a few words, for Missing.
 	short string
@@ -264,6 +267,9 @@ func (c Candidate) String() string {
 
 // Name is the candidate without its address: "podman 5.4.2 (rootless)".
 func (c Candidate) Name() string {
+	if c.Missing != "" && c.Label != "" {
+		return c.Label
+	}
 	s := c.Version
 	if s == "" {
 		s = cmp.Or(KindOf(c.Endpoint), "engine")
@@ -369,18 +375,14 @@ func missingWhy(kind string, cs []Candidate, fails []probeFail, look func(string
 			down = &fails[i]
 		}
 	}
-	start := "sudo systemctl start docker"
-	if kind == KindPodman {
-		start = PodmanSocketUnit
-	}
 	switch {
 	case down != nil && PermissionDenied(down.err):
 		return "no access", "no access to " + strings.TrimPrefix(down.ep.Host, "unix://") + ": " + PermissionHint(down.ep)
 	case down != nil:
-		return "not running", kind + " does not answer at " + strings.TrimPrefix(down.ep.Host, "unix://") + ": start it with " + start
+		return "not running", kind + " is not running"
 	}
 	if _, err := look(kind); err == nil {
-		return "not running", kind + " is installed, but not running: start it with " + start
+		return "not running", kind + " is not running"
 	}
 	return "not installed", kind + " is not installed: install it, then run vmchamp setup again"
 }

@@ -12,7 +12,7 @@ var (
 	testDocker  = engine.Candidate{Endpoint: engine.Endpoint{Host: "unix:///var/run/docker.sock", Kind: engine.KindDocker}, Version: "docker 29.1.0"}
 	testPodman  = engine.Candidate{Endpoint: engine.Endpoint{Host: "unix:///run/user/1000/podman/podman.sock", Kind: engine.KindPodman}, Version: "podman 5.4.2", Rootless: true}
 	noPodman    = engine.Candidate{Endpoint: engine.Endpoint{Kind: engine.KindPodman}, Missing: "not installed", Hint: "podman is not installed: install it, then run vmchamp setup again"}
-	noDocker    = engine.Candidate{Endpoint: engine.Endpoint{Kind: engine.KindDocker}, Missing: "not running", Hint: "docker does not answer at /var/run/docker.sock: start it with sudo systemctl start docker"}
+	noDocker    = engine.Candidate{Endpoint: engine.Endpoint{Kind: engine.KindDocker}, Missing: "not running", Hint: "docker is not running"}
 	namedPodman = engine.Candidate{Endpoint: engine.Endpoint{Host: "unix:///tmp/p.sock", Kind: engine.KindPodman, Source: "$DOCKER_HOST"}, Version: "podman 5.4.2", Rootless: true}
 )
 
@@ -139,5 +139,39 @@ func TestEngineRowCaps(t *testing.T) {
 	}
 	if got := sudoNote(s, h); strings.Contains(got, "root on /work") {
 		t.Errorf("podman sudo note: %q", got)
+	}
+}
+
+// Several stopped engines of one kind (apps on a Mac): each its own grey
+// option, named by its label, and ←→ goes through all of them.
+func TestEngineRowStoppedApps(t *testing.T) {
+	colima := engine.Candidate{Endpoint: engine.Endpoint{Kind: engine.KindDocker}, Missing: "not running", Label: "Colima", Hint: "Colima is not running"}
+	desktop := engine.Candidate{Endpoint: engine.Endpoint{Kind: engine.KindDocker}, Missing: "not running", Label: "Docker Desktop", Hint: "Docker Desktop is not running"}
+	s, h := engineHost(testDocker.Host, testDocker, colima, desktop, noPodman)
+	r := rowNamed(Rows(s, h), "engine")
+	if n := r.Note(); n != "at unix:///var/run/docker.sock · Colima not running · Docker Desktop not running · podman not installed" {
+		t.Errorf("note: %q", n)
+	}
+	want := []struct{ value, unusable string }{
+		{"Colima", colima.Hint}, {"Docker Desktop", desktop.Hint}, {"podman", noPodman.Hint},
+	}
+	for _, w := range want {
+		r.Move(1)
+		if v, u := r.Value(), r.Unusable(); v != w.value || u != w.unusable || s.EngineHost != "" {
+			t.Errorf("→ %s: %q %q %q", w.value, v, u, s.EngineHost)
+		}
+	}
+	if _, last := r.Ends(); !last {
+		t.Error("not at the end")
+	}
+	for i := len(want) - 2; i >= 0; i-- {
+		r.Move(-1)
+		if v := r.Value(); v != want[i].value {
+			t.Errorf("← %s: %q", want[i].value, v)
+		}
+	}
+	r.Move(-1)
+	if r.Value() != "docker 29.1.0" || s.EngineHost != testDocker.Host {
+		t.Errorf("← docker: %q %q", r.Value(), s.EngineHost)
 	}
 }
