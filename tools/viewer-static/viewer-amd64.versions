@@ -5,7 +5,7 @@ libvncserver 0.9.15 sha256:62352c7795e231dfce044beb96156065a05a05c974e5de9e023d6
 image alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc (pack)
 gpuview-src cmdkeys.h sha256:8524b1aa7c11ddd8e11d6af547d3c2f9463a126bd33e94eaeb4a6f18bbc6bd09
 gpuview-src cmdkeys_test.c sha256:d49d0f2b67de5fc8c1646dbb2b9c5fdefa340cf2b980655c1c64d78ddd209bcf
-gpuview-src gpuview.c sha256:5be3a7ce0162bcb2e56c5cc0fef76c23ed14d2da165f8be17d039ff2aede7a52
+gpuview-src gpuview.c sha256:62b576dfca383c4b5877fb89875bbcad0e5a75a5b7fb631a9e43be2f20a10bdd
 gpuview-src gpuview_mac.m sha256:caaea762b38f827989c61d036605fb7b276b0d3416271aa8c7983215beda512c
 gpuview-src icon.h sha256:f177edefa9d290913c8d50a7da452f8fb8b7a9a4483d242aa5fa8f9d2f48f38d
 gpuview-src keymap.c sha256:904605e223d837ec35c0b97f41d7822b5582eeec8b50157f369055e5ec8cc01c
@@ -16,6 +16,8 @@ gpuview-src src_dbus.c sha256:40bdf8443afb5d0bcd4e5e9ea362dcbd02e1b485994a092f6f
 gpuview-src src_krun.c sha256:606e4428a6586f393ab9f86ef97ed7dd5b24a2bddd31115e98e1b2eba8917f81
 gpuview-src src_vnc.c sha256:9d3f079603240eb6d3b11266be0ce339b654c93af3213326c58171e948eef60c
 gpuview-src view.h sha256:056ab9d23625c892928b977fa542793ccc69795bc973bc905cc0ece44af14ef6
+gpuview-src wlshm.c sha256:b7f7208bb75e22693885476c45bd65baa772c50a727eb322ff1e112defd2ce4f
+gpuview-src wlshm.h sha256:b78be18a704c5ef06aa24699b233e3c02fd7df6b43456284fa606b152e583373
 gpuview needs glibc >= 2.34 and the host's GL driver (EGL); SDL3 3.4.22, GLib 2.90.2, libvncclient 0.9.15 linked in
 gpuview links libm.so.6 libc.so.6
 image ubuntu:jammy-20261114.1@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb (gpuview)
