@@ -50,7 +50,6 @@ func runNetd(ctx context.Context, args []string) error {
 		forwardFDArgs = append(forwardFDArgs, s)
 		return nil
 	})
-	testUDPFwd := fl.String("test-udpfwd", "", "TEST ONLY: UDP ports on 127.0.0.1 to relay to the guest's (VMCHAMP_TEST_UDPFWD)") // TEST ONLY: remove before merge to master
 	parseFlags(fl, args)
 	if (*sock == "") == (*ctr == "") || fl.NArg() != 0 {
 		commandError(fl.Name(), "want --socket or --container, and no arguments")
@@ -204,12 +203,6 @@ func runNetd(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	// TEST ONLY: remove before merge to master.
-	stopUDP, err := startTestUDPFwd(n, *testUDPFwd)
-	if err != nil {
-		return err
-	}
-	defer stopUDP()
 	if *ctl != "" {
 		if err := n.ServeControl(ctx, *ctl); err != nil {
 			return err

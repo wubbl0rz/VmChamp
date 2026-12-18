@@ -215,9 +215,6 @@ func startMachine(ctx context.Context, p *project.Project, home string, replace 
 	if gpuWarn != "" {
 		ui.Warn(os.Stderr, "%s", gpuWarn)
 	}
-	if err := checkTestUDPFwd(os.Stderr, s); err != nil { // TEST ONLY: remove before merge to master
-		return err
-	}
 	started := time.Now()
 	st := &starter{ctx: ctx, p: p, home: home, replace: replace, s: s, closeEngine: func() {}}
 	warn, err := st.prepare()
