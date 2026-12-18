@@ -55,6 +55,11 @@ func realPaths(s krun.Spec) (krun.Spec, error) {
 	made := func(p string) string { return filepath.Join(file(filepath.Dir(p)), filepath.Base(p)) }
 	s.Kernel, s.Initrd = file(s.Kernel), file(s.Initrd)
 	s.PidFile, s.Control = made(s.PidFile), made(s.Control)
+	if s.Display != nil {
+		d := *s.Display
+		d.Socket = made(d.Socket)
+		s.Display = &d
+	}
 	if s.Net != "" {
 		s.Net = file(s.Net)
 	}

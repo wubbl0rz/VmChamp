@@ -116,6 +116,34 @@ func (s *server) copy(id string) error {
 	return nil
 }
 
+// CheckText is what of b may go into the host's clipboard by vmchamp-copy's
+// rules (copy): UTF-8 at most MaxCopy bytes, no control or invisible format
+// characters, no blank letters or lone marks, no carriage return outside
+// \r\n; the line ends at the end cut (Trim). The desktop's copies take
+// the same way.
+func CheckText(b []byte) ([]byte, error) {
+	switch {
+	case len(b) > MaxCopy:
+		return nil, fmt.Errorf("too long: at most %d MiB", MaxCopy>>20)
+	case !utf8.Valid(b):
+		return nil, errors.New("not UTF-8 text")
+	}
+	if r, at := control(b); at >= 0 {
+		return nil, fmt.Errorf("control character %U at byte %d", r, at)
+	}
+	if r, at := format(b); at >= 0 {
+		return nil, fmt.Errorf("invisible character %U at byte %d", r, at)
+	}
+	if r, at := blank(b); at >= 0 {
+		return nil, fmt.Errorf("invisible character %U at byte %d", r, at)
+	}
+	b = Trim(b)
+	if at := loneCR(b); at >= 0 {
+		return nil, fmt.Errorf("carriage return without line feed at byte %d", at)
+	}
+	return b, nil
+}
+
 // Copies into the clipboard: CopyBurst at once, then CopyRate a second
 // (one every 5 s), counted apart from the editors and forwards: a
 // machine cannot swap the clipboard under the user's hands at will

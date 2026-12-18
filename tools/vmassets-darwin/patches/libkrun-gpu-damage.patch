@@ -1,0 +1,213 @@
+diff --git a/src/devices/src/virtio/gpu/virtio_gpu.rs b/src/devices/src/virtio/gpu/virtio_gpu.rs
+index ee2696e..4163adf 100644
+--- a/src/devices/src/virtio/gpu/virtio_gpu.rs
++++ b/src/devices/src/virtio/gpu/virtio_gpu.rs
+@@ -161,6 +161,8 @@ pub struct VirtioGpuScanout {
+     resource_id: u32,
+     width: u32,
+     height: u32,
++    // The next flush reads the whole scanout, not only the damage.
++    full: bool,
+ }
+ 
+ pub struct VirtioGpu {
+@@ -525,6 +527,7 @@ impl VirtioGpu {
+             resource_id,
+             width,
+             height,
++            full: true,
+         });
+ 
+         self.display_backend.configure_scanout(
+@@ -540,19 +543,20 @@ impl VirtioGpu {
+     }
+ 
+     // The resource can be larger than the scanout, but the frame only holds
+-    // the scanout.
++    // the scanout: area (within both) goes to the same place in the frame.
+     fn read_2d_resource(
+         rutabaga: &mut Rutabaga,
+         resource: VirtioGpuResource,
+         scanout: &VirtioGpuScanout,
++        area: &Rect,
+         output: &mut [u8],
+     ) -> RutabagaResult<()> {
+         let transfer = Transfer3D {
+-            x: 0,
+-            y: 0,
++            x: area.x,
++            y: area.y,
+             z: 0,
+-            w: scanout.width.min(resource.width),
+-            h: scanout.height.min(resource.height),
++            w: area.width,
++            h: area.height,
+             d: 1,
+             level: 0,
+             stride: scanout.width * ResourceFormat::BYTES_PER_PIXEL as u32,
+@@ -563,6 +567,33 @@ impl VirtioGpu {
+         rutabaga.transfer_read(0, resource.id, transfer, Some(IoSliceMut::new(output)))
+     }
+ 
++    // The part of the scanout to read for a flush of rect: all of it for the
++    // first frame after configure_scanout, else rect clamped to the scanout
++    // (the frame keeps the rest: the display backend hands out the same
++    // buffer for each frame of a scanout).
++    fn flush_area(resource: &VirtioGpuResource, scanout: &VirtioGpuScanout, rect: &Rect) -> Rect {
++        let width = scanout.width.min(resource.width);
++        let height = scanout.height.min(resource.height);
++        if scanout.full {
++            return Rect {
++                x: 0,
++                y: 0,
++                width,
++                height,
++            };
++        }
++        let x0 = rect.x.min(width);
++        let y0 = rect.y.min(height);
++        let x1 = rect.x.saturating_add(rect.width).min(width);
++        let y1 = rect.y.saturating_add(rect.height).min(height);
++        Rect {
++            x: x0,
++            y: y0,
++            width: x1 - x0,
++            height: y1 - y0,
++        }
++    }
++
+     /// If the resource is the scanout resource, flush it to the display.
+     pub fn flush_resource(&mut self, resource_id: u32, rect: Rect) -> VirtioGpuResult {
+         if resource_id == 0 {
+@@ -575,19 +606,24 @@ impl VirtioGpu {
+             .ok_or(ErrInvalidResourceId)?;
+ 
+         for scanout_id in resource.scanouts.iter_enabled() {
+-            let Some(Some(scanout)) = self.scanouts.get(scanout_id as usize) else {
++            let Some(Some(scanout)) = self.scanouts.get_mut(scanout_id as usize) else {
+                 continue;
+             };
++            let area = Self::flush_area(&resource, scanout, &rect);
++            if area.width == 0 || area.height == 0 {
++                continue;
++            }
+             let (frame_id, buffer) = self.display_backend.alloc_frame(scanout_id)?;
+-            let read = Self::read_2d_resource(&mut self.rutabaga, resource, scanout, buffer);
++            let read = Self::read_2d_resource(&mut self.rutabaga, resource, scanout, &area, buffer);
+             // Present the frame even if the read failed: the display API has no
+             // way to release it, and a backend may not hand out another one.
+             self.display_backend
+-                .present_frame(scanout_id, frame_id, Some(&rect))?;
++                .present_frame(scanout_id, frame_id, Some(&area))?;
+             if let Err(e) = read {
+                 log::error!("Failed to read resource {resource_id} for scanout {scanout_id}: {e}");
+                 return Err(ErrUnspec);
+             }
++            scanout.full = false;
+         }
+ 
+         #[cfg(windows)]
+@@ -1206,12 +1242,102 @@ mod test {
+             resource_id: 1,
+             width: 2,
+             height: 2,
++            full: true,
+         };
+         let mut frame = [0u8; 2 * 2 * 4];
+-        VirtioGpu::read_2d_resource(&mut rutabaga, resource, &scanout, &mut frame).unwrap();
++        let damage = krun_display::Rect {
++            x: 1,
++            y: 1,
++            width: 1,
++            height: 1,
++        };
++        // The first frame is full, whatever the damage.
++        let area = VirtioGpu::flush_area(&resource, &scanout, &damage);
++        assert_eq!((area.x, area.y, area.width, area.height), (0, 0, 2, 2));
++        VirtioGpu::read_2d_resource(&mut rutabaga, resource, &scanout, &area, &mut frame).unwrap();
+ 
+         let row = |y: usize| &guest[y * 4 * 4..][..2 * 4];
+         assert_eq!(frame[..2 * 4], *row(0));
+         assert_eq!(frame[2 * 4..], *row(1));
+     }
++
++    #[test]
++    fn test_flush_reads_only_the_damage() {
++        use super::{VirtioGpu, VirtioGpuResource, VirtioGpuScanout};
++        use krun_display::Rect;
++        use rutabaga_gfx::{
++            ResourceCreate3D, RutabagaBuilder, RutabagaComponentType, RutabagaFenceHandler,
++            RutabagaIovec, Transfer3D, RUTABAGA_PIPE_BIND_RENDER_TARGET, RUTABAGA_PIPE_TEXTURE_2D,
++        };
++
++        let mut rutabaga = RutabagaBuilder::new(RutabagaComponentType::Rutabaga2D, 0, 0)
++            .build(RutabagaFenceHandler::new(|_| {}), None)
++            .unwrap();
++        let (width, height) = (4, 3);
++        rutabaga
++            .resource_create_3d(
++                1,
++                ResourceCreate3D {
++                    target: RUTABAGA_PIPE_TEXTURE_2D,
++                    format: 0,
++                    bind: RUTABAGA_PIPE_BIND_RENDER_TARGET,
++                    width,
++                    height,
++                    depth: 1,
++                    array_size: 1,
++                    last_level: 0,
++                    nr_samples: 0,
++                    flags: 0,
++                },
++            )
++            .unwrap();
++        let mut guest: Vec<u8> = (0..width * height * 4).map(|b| b as u8).collect();
++        rutabaga
++            .attach_backing(
++                1,
++                vec![RutabagaIovec {
++                    base: guest.as_mut_ptr().cast(),
++                    len: guest.len(),
++                }],
++            )
++            .unwrap();
++        rutabaga
++            .transfer_write(0, 1, Transfer3D::new_2d(0, 0, width, height))
++            .unwrap();
++
++        // A 3x2 scanout of the 4x3 resource.
++        let resource = VirtioGpuResource::new(1, width, height, None, 0);
++        let scanout = VirtioGpuScanout {
++            resource_id: 1,
++            width: 3,
++            height: 2,
++            full: false,
++        };
++        let rect = |x, y, width, height| Rect {
++            x,
++            y,
++            width,
++            height,
++        };
++        let area = |r: Rect| {
++            let a = VirtioGpu::flush_area(&resource, &scanout, &r);
++            (a.x, a.y, a.width, a.height)
++        };
++        assert_eq!(area(rect(1, 1, 1, 1)), (1, 1, 1, 1));
++        // Clamped to the scanout.
++        assert_eq!(area(rect(2, 1, 10, 10)), (2, 1, 1, 1));
++        assert_eq!(area(rect(0, 0, u32::MAX, u32::MAX)), (0, 0, 3, 2));
++        assert_eq!(area(rect(5, 0, 1, 1)).2, 0);
++        assert_eq!(area(rect(u32::MAX, u32::MAX, 2, 2)).3, 0);
++
++        // Only the damage changes in the frame, at its place (stride: 3 pixels).
++        let mut frame = [0xeeu8; 3 * 2 * 4];
++        let damage = VirtioGpu::flush_area(&resource, &scanout, &rect(1, 1, 1, 1));
++        VirtioGpu::read_2d_resource(&mut rutabaga, resource, &scanout, &damage, &mut frame)
++            .unwrap();
++        let pixel = (3 + 1) * 4;
++        assert_eq!(frame[pixel..pixel + 4], guest[(4 + 1) * 4..][..4]);
++        assert!(frame[..pixel].iter().all(|&b| b == 0xee));
++        assert!(frame[pixel + 4..].iter().all(|&b| b == 0xee));
++    }
+ }

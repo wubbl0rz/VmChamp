@@ -1,0 +1,276 @@
+imago 0.2.6 (vmchamp): a guest discard frees qcow2 clusters; discard them in
+the image file once their refcount drops to 0, so the file shrinks while the
+vm runs (F_PUNCHHOLE on macOS), not only at vmchamp stop. Only for discards
+(not COW or metadata), as QEMU's pass-discard-request.
+
+--- a/src/qcow2/allocation.rs
++++ b/src/qcow2/allocation.rs
+@@ -95,6 +95,10 @@
+ 
+     /// Whether these are metadata clusters (or data clusters).
+     metadata: bool,
++
++    /// Whether to discard the clusters in the image file once their refcount drops to 0
++    /// (vmchamp: data clusters a guest discard has unmapped).
++    punch: bool,
+ }
+ 
+ impl ClustersToFreeEntry {
+@@ -104,6 +108,21 @@
+             first_cluster,
+             count,
+             metadata: false,
++            punch: false,
++        }
++    }
++
++    /// Create an entry for the given range of data clusters that a discard has unmapped.
++    ///
++    /// Once their refcount drops to 0, they are discarded in the image file, so it does not keep
++    /// their space (vmchamp).  Only for discards: the guest does not expect the old data back, so
++    /// an L2 table not yet written back that still points to them is no harm.
++    pub fn discarded(first_cluster: HostCluster, count: ClusterCount) -> Self {
++        ClustersToFreeEntry {
++            first_cluster,
++            count,
++            metadata: false,
++            punch: true,
+         }
+     }
+ 
+@@ -113,6 +132,7 @@
+             first_cluster,
+             count,
+             metadata: true,
++            punch: false,
+         }
+     }
+ }
+@@ -335,7 +355,8 @@
+         }
+ 
+         for entry in metadata_clusters {
+-            self.free_clusters(entry.first_cluster, entry.count).await;
++            self.free_clusters(entry.first_cluster, entry.count, false)
++                .await;
+         }
+ 
+         if data_clusters.is_empty() {
+@@ -349,7 +370,8 @@
+         }
+ 
+         for entry in data_clusters {
+-            self.free_clusters(entry.first_cluster, entry.count).await;
++            self.free_clusters(entry.first_cluster, entry.count, entry.punch)
++                .await;
+         }
+     }
+ 
+@@ -451,7 +473,8 @@
+                 // Already allocated, or some real error occurred; free everything allocated so far.
+                 // Do not go through `self.clusters_to_free`: As described above, the freed range
+                 // must be available for allocation immediately, so that retrying converges.
+-                self.free_clusters(start_index, index - start_index).await;
++                self.free_clusters(start_index, index - start_index, false)
++                    .await;
+                 return result.map(|_| index - start_index);
+             }
+ 
+@@ -701,11 +724,17 @@
+     ///
+     /// Best-effort operation.  On error, the given clusters may be leaked, but no errors are ever
+     /// returned (because there is no good way to handle such errors anyway).
+-    async fn free_clusters(&mut self, start: HostCluster, mut count: ClusterCount) {
++    ///
++    /// With `punch`, clusters whose refcount drops to 0 are discarded in the image file (best
++    /// effort; vmchamp), before anything can allocate them again.
++    async fn free_clusters(&mut self, start: HostCluster, mut count: ClusterCount, punch: bool) {
+         if count.0 == 0 {
+             return;
+         }
+ 
++        // Ranges of clusters that are free now, as (first cluster, count)
++        let mut holes: Vec<(u64, u64)> = Vec::new();
++
+         if start < self.first_free_cluster {
+             self.first_free_cluster = start;
+         }
+@@ -721,8 +750,16 @@
+                 Ok(Some(rb)) => {
+                     let mut rb = rb.lock_write().await;
+                     for i in rb_index..(rb_index + in_rb_count) {
+-                        if let Err(err) = rb.decrement(i) {
+-                            event!(Level::WARN, "Failed to free cluster: {err}");
++                        match rb.decrement(i) {
++                            Ok(_) if punch && rb.is_zero(i) => {
++                                let cluster = HostCluster::from_ref_indices(rt_index, i, rb_bits).0;
++                                match holes.last_mut() {
++                                    Some((first, n)) if *first + *n == cluster => *n += 1,
++                                    _ => holes.push((cluster, 1)),
++                                }
++                            }
++                            Ok(_) => (),
++                            Err(err) => event!(Level::WARN, "Failed to free cluster: {err}"),
+                         }
+                     }
+                 }
+@@ -740,6 +777,16 @@
+             rb_index = 0;
+             rt_index += 1;
+         }
++
++        // Still under the allocator lock: nothing can reuse the clusters before this is done.
++        let cluster_bits = self.header.cluster_bits();
++        for (first, n) in holes {
++            let offset = first << cluster_bits;
++            let length = n << cluster_bits;
++            if let Err(err) = self.file.discard(offset, length).await {
++                warn!("Failed to discard freed clusters at {offset:#x}+{length:#x}: {err}");
++            }
++        }
+     }
+ }
+ 
+--- a/src/qcow2/cancel_tests.rs
++++ b/src/qcow2/cancel_tests.rs
+@@ -368,8 +368,10 @@
+     let freed_host_offset = host_offset(&image, 0).await;
+     image.discard_to_zero(0, 512).await.unwrap();
+ 
+-    // The freed host cluster still holds the old data
+-    assert_eq!(state.data.lock()[freed_host_offset as usize], 0x11);
++    // vmchamp: the freed host cluster has been discarded (zeroed here); put stale data back, as a
++    // storage without discard support would still hold it
++    assert_eq!(state.data.lock()[freed_host_offset as usize], 0);
++    state.write(freed_host_offset, &[0x11u8; 512]);
+ 
+     let waker = futures::task::noop_waker();
+     let mut cx = Context::from_waker(&waker);
+--- a/src/qcow2/mappings.rs
++++ b/src/qcow2/mappings.rs
+@@ -771,6 +771,77 @@
+         );
+     }
+ 
++    /// vmchamp: discarding guest data discards the clusters it frees in the image file at once
++    /// (so the file shrinks while it is in use), and the image stays intact when they are
++    /// allocated again, also after reopening it.  Plain writes discard nothing.
++    #[maybe_async::test(feature = "sync", async(feature = "async", tokio::test))]
++    async fn test_discard_punches_freed_clusters() {
++        let state = Arc::new(MemStorageState::default());
++        let qcow2 = create_image(&state, 64 * 1024, 16).await;
++        let mut image = FormatAccess::new(qcow2);
++
++        image.write(&[0x11u8; 1024][..], 0).await.unwrap();
++        image.write(&[0x33u8; 512][..], 4096).await.unwrap();
++        image.write(&[0x12u8; 512][..], 512).await.unwrap(); // overwrite in place
++        image.flush().await.unwrap();
++        assert!(state.discarded.lock().is_empty(), "plain writes discarded");
++
++        let mut hosts = Vec::new();
++        for guest in [0, 512] {
++            let (Mapping::Raw { offset, .. }, _) = image.get_mapping(guest, 512).await.unwrap()
++            else {
++                panic!("Expected a data mapping");
++            };
++            hosts.push(offset);
++        }
++
++        image.discard_to_any(0, 1024).await.unwrap();
++        // Freed clusters are processed lazily (at the next flush or allocation)
++        image.flush().await.unwrap();
++        let discarded = state.discarded.lock().clone();
++        for host in &hosts {
++            assert!(
++                discarded
++                    .iter()
++                    .any(|(o, l)| *o <= *host && *host + 512 <= *o + *l),
++                "freed cluster at {host:#x} not discarded: {discarded:x?}"
++            );
++            let data = state.data.lock();
++            assert!(data[*host as usize..*host as usize + 512]
++                .iter()
++                .all(|b| *b == 0));
++        }
++        // Only the freed clusters
++        let total: u64 = discarded.iter().map(|(_, l)| *l).sum();
++        assert_eq!(total, 1024, "{discarded:x?}");
++
++        let mut buf = vec![0xffu8; 1024];
++        image.read(&mut buf[..], 0).await.unwrap();
++        assert!(buf.iter().all(|b| *b == 0));
++
++        // The freed clusters are reused; nothing else changes
++        image.write(&[0x22u8; 1024][..], 8192).await.unwrap();
++        let (Mapping::Raw { offset, .. }, _) = image.get_mapping(8192, 512).await.unwrap() else {
++            panic!("Expected a data mapping");
++        };
++        assert!(hosts.contains(&offset), "{offset:#x} not reused");
++        image.flush().await.unwrap();
++        drop(image);
++
++        let qcow2 = Qcow2::<MemStorage>::builder(MemStorage::new(Arc::clone(&state), false))
++            .backing(None)
++            .write(true)
++            .open(DenyImplicitOpenGate::default())
++            .await
++            .unwrap();
++        let image = FormatAccess::new(qcow2);
++        for (guest, want) in [(0u64, 0u8), (512, 0), (4096, 0x33), (8192, 0x22), (8704, 0x22)] {
++            let mut buf = vec![0xffu8; 512];
++            image.read(&mut buf[..], guest).await.unwrap();
++            assert!(buf.iter().all(|b| *b == want), "guest {guest:#x}: {:x}", buf[0]);
++        }
++    }
++
+     /// Fully discarding (to the backing file) must work on qcow2 v2 images, too, because it only
+     /// requires setting L2 entries to 0.
+     #[maybe_async::test(feature = "sync", async(feature = "async", tokio::test))]
+--- a/src/qcow2/metadata.rs
++++ b/src/qcow2/metadata.rs
+@@ -1981,7 +1981,7 @@
+ 
+         let leaked = if !retained {
+             old.allocation(self.table.cluster_bits, self.table.external_data_file)
+-                .map(|(first_cluster, count)| ClustersToFreeEntry::data(first_cluster, count))
++                .map(|(first_cluster, count)| ClustersToFreeEntry::discarded(first_cluster, count))
+         } else {
+             None
+         };
+@@ -2002,7 +2002,7 @@
+         self.table.modified.store(true, Ordering::Relaxed);
+ 
+         old.allocation(self.table.cluster_bits, self.table.external_data_file)
+-            .map(|(first_cluster, count)| ClustersToFreeEntry::data(first_cluster, count))
++            .map(|(first_cluster, count)| ClustersToFreeEntry::discarded(first_cluster, count))
+     }
+ }
+ 
+--- a/src/test/mem_storage.rs
++++ b/src/test/mem_storage.rs
+@@ -70,6 +70,9 @@
+     /// Allows held reads to complete (reading the data present at that point).
+     #[cfg(feature = "async")]
+     pub release_reads: AtomicBool,
++
++    /// Ranges discarded (offset and length); discarding zeroes them.
++    pub discarded: Mutex<Vec<(u64, u64)>>,
+ }
+ 
+ impl MemStorageState {
+@@ -274,6 +277,15 @@
+         Ok(())
+     }
+ 
++    async unsafe fn pure_discard(&self, offset: u64, length: u64) -> io::Result<()> {
++        self.state.discarded.lock().push((offset, length));
++        let mut data = self.state.data.lock();
++        let start = (offset as usize).min(data.len());
++        let end = ((offset + length) as usize).min(data.len());
++        data[start..end].fill(0);
++        Ok(())
++    }
++
+     async fn flush(&self) -> io::Result<()> {
+         Ok(())
+     }

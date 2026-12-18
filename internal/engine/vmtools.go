@@ -278,7 +278,7 @@ func untarXZ(dir string, b []byte) error {
 			}
 		case tar.TypeReg:
 			mode := os.FileMode(0o644)
-			if b := filepath.Base(name); b == "virtiofsd" || b == vsockdName || b == viewerBin || b == krunBin || strings.HasPrefix(b, "qemu-system-") {
+			if b := filepath.Base(name); b == "virtiofsd" || b == vsockdName || b == viewerBin || b == krunBin || b == gpuViewBin || strings.HasPrefix(b, "qemu-system-") {
 				mode = 0o755
 			}
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

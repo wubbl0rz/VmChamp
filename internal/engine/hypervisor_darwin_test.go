@@ -89,6 +89,14 @@ func TestKrunSpec(t *testing.T) {
 	if k, err = krunSpec(s); err != nil || k.ConsoleFile != "/c" || k.ConsoleSocket != "" {
 		t.Errorf("console %q %q %v", k.ConsoleSocket, k.ConsoleFile, err)
 	}
+	if k.Display != nil {
+		t.Errorf("a display without asking: %+v", k.Display)
+	}
+	screen := s
+	screen.Display = true
+	if k, err := krunSpec(screen); err != nil || k.Display == nil || *k.Display != (krun.Display{Socket: "/r/display.sock", Width: 1600, Height: 900}) {
+		t.Errorf("display %+v %v", k.Display, err)
+	}
 	usb := s
 	usb.USB = true
 	if k, err := krunSpec(usb); err != nil || !slices.Contains(k.Vsock, krun.VsockPort{Port: 3240, Socket: "/r/vsock-3240.sock"}) {

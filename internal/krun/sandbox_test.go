@@ -14,9 +14,10 @@ func TestSandbox(t *testing.T) {
 	s := Spec{
 		Kernel: "/b/vmlinuz", Initrd: "/b/initrd", Net: "/r/net.sock",
 		PidFile: "/r/krun.pid", Control: "/r/krun.sock", ConsoleSocket: "/r/consoled.sock",
-		Disks:  []Disk{{Path: "/m/root.qcow2", Qcow2: true, Backing: []string{"/b/root.raw"}}, {Path: "/m/seed", ReadOnly: true}},
-		Shares: []Share{{Tag: "vol0", Dir: odd}, {Tag: "vmchamp", Dir: "/g", ReadOnly: true}},
-		Vsock:  []VsockPort{{Port: 22, Socket: "/r/vsock-22.sock"}},
+		Disks:   []Disk{{Path: "/m/root.qcow2", Qcow2: true, Backing: []string{"/b/root.raw"}}, {Path: "/m/seed", ReadOnly: true}},
+		Shares:  []Share{{Tag: "vol0", Dir: odd}, {Tag: "vmchamp", Dir: "/g", ReadOnly: true}},
+		Vsock:   []VsockPort{{Port: 22, Socket: "/r/vsock-22.sock"}},
+		Display: &Display{Socket: "/r/display.sock", Width: 1280, Height: 800},
 	}
 	profile, params := s.Sandbox()
 	if !strings.HasPrefix(profile, "(version 1)\n(deny default)\n") || strings.Contains(profile, "/") {
@@ -30,7 +31,7 @@ func TestSandbox(t *testing.T) {
 		value[p[0]] = p[1]
 	}
 	var got []string
-	for _, m := range regexp.MustCompile(`(?m)^\(allow (.*) \((literal|subpath) \(param "(P\d+)"\)\)\)$`).FindAllStringSubmatch(profile, -1) {
+	for _, m := range regexp.MustCompile(`(?m)^\(allow (.*) \((literal|subpath|ipc-posix-name-prefix) \(param "(P\d+)"\)\)\)$`).FindAllStringSubmatch(profile, -1) {
 		got = append(got, m[2]+" "+value[m[3]]+": "+m[1])
 	}
 	const write = "file-read* file-write*"
@@ -45,6 +46,8 @@ func TestSandbox(t *testing.T) {
 		"literal /r/net.sock: network-outbound",
 		"literal /r/krun.sock: " + write + " network-bind network-inbound",
 		"literal /r/vsock-22.sock: " + write + " network-bind network-inbound",
+		"literal /r/display.sock: " + write + " network-bind network-inbound",
+		"ipc-posix-name-prefix vmchamp-krun.: ipc-posix-shm-read* ipc-posix-shm-write-create ipc-posix-shm-write-data ipc-posix-shm-write-unlink",
 		"literal /r/krun.pid: " + write,
 	}
 	if !slices.Equal(got, want) {
@@ -56,7 +59,7 @@ func TestSandbox(t *testing.T) {
 
 	// Nothing for what a vm does not have.
 	profile, _ = Spec{Kernel: "/k", Initrd: "/i", PidFile: "/p", Control: "/c"}.Sandbox()
-	if strings.Contains(profile, "outbound") || strings.Contains(profile, "subpath") {
+	if strings.Contains(profile, "outbound") || strings.Contains(profile, "subpath") || strings.Contains(profile, "shm") {
 		t.Errorf("bare:\n%s", profile)
 	}
 }

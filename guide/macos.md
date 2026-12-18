@@ -38,9 +38,9 @@ carries QEMU on Linux, and unpacks it into its cache.
   sockets on the host's network) is off: the guest has no way out but netd.
 - **Disks** are the same qcow2 chain as on Linux: base, layer, machine. Writes
   are never unsafe (`KRUN_SYNC_NONE` loses a qcow2's tables at a power-off),
-  a flush costs about 0.15 ms. Space that the guest freed goes back to the
-  Mac when the machine stops, before it starts and when a feature layer is
-  done, not while it runs.
+  a flush costs about 0.15 ms. Space that the guest frees (its root is
+  mounted with `discard`) goes back to the Mac while the machine runs; the
+  file is compacted further when it stops.
 - **Kernels:** each distro's own arm64 kernel, unpacked once per base to the
   plain Image that libkrun boots (Ubuntu's gzip and EFI zboot, Fedora's zstd
   zboot, EL's gzip zboot).
@@ -65,6 +65,10 @@ helpers; on a Mac:
 - **No foreign libraries:** the helper is signed with the hardened runtime and
   leaves the current folder before libkrun loads `libkrunfw` by its bare
   name (a guest could have put one in the project).
+- **The machine's screen** (feature `desktop`): the picture goes to the
+  viewer as shared memory, keys and the pointer come back over
+  `display.sock` (`0600`, in the run folder); the helper accepts only
+  connections of its own user.
 - **netd and consoled** have no sandbox on macOS.
 
 ### Why libkrun
@@ -105,6 +109,9 @@ of them would suit libkrun itself.
 | `power-button` | the button is `KEY_RESTART`: `stop` reboots the guest, or does nothing |
 | `shares-stale` | a file replaced on the Mac (git, editors) is "No such file" in the guest for 5 s |
 | `shares-mode` | files made in the guest are `0600` on the Mac: not executable, git shows them as changed |
+| `gpu-2d` | a screen without virglrenderer panics the helper (`SET_SCANOUT_BLOB`) |
+| `gpu-damage` | every frame sends the whole screen to the viewer |
+| `display-resize` | the viewer's window size never reaches the guest |
 
 ## Container machines
 
@@ -158,6 +165,33 @@ it a USB device again (`lsusb`, `/dev/ttyACM0`, …).
   container machine's engine VM has no USB). The machine boots with the
   helper's port only when `devices` was set before its start.
 
+## The desktop
+
+With the feature `desktop`, `start --desktop` on a vm machine opens
+`vmchamp-gpuview` (built in): the desktop runs on the machine's own
+screen, a virtio-gpu, not over VNC. The window's size becomes the screen's
+size; the guest gets the Mac's keyboard layout. Closing the window leaves
+the desktop running; `start --desktop` opens it again. Debian and Ubuntu
+get this screen; other distros and container machines use VNC
+(TigerVNC: `brew install tiger-vnc`).
+
+The clipboard (setting `clipboard`; `no` turns both ways off):
+
+- **Mac → machine:** Cmd+V, Ctrl+V or Shift+Insert in the window puts the
+  Mac's text (at most 1 MiB) into the machine's clipboard, then the key
+  pastes it there.
+- **Machine → Mac:** what a program in the machine copies (the clipboard,
+  not the selection a middle click pastes) reaches the Mac only while the
+  window has the keyboard focus; a copy without it is dropped. Text with
+  control or invisible characters is refused, as with `vmchamp-copy`.
+
+The Cmd keys act as on the Mac: Cmd+C, Cmd+V and Cmd+X send the copy,
+paste and cut keys every Linux program knows (Ctrl+Insert, Shift+Insert,
+Shift+Delete; Ctrl+C would stop a program in a terminal), Cmd+A and Cmd+Z
+send Ctrl+A and Ctrl+Z, another Cmd+key sends Super+key. Cmd+Q, Cmd+H and
+Cmd+W do nothing, so they never quit, hide or close the window by
+accident; it closes with its button.
+
 ## Not on a Mac
 
 Not possible:
@@ -175,9 +209,8 @@ Possible, but missing so far:
 
 | what | instead |
 |---|---|
-| a machine's disk file shrinks while it runs | it shrinks at `stop` and before a start |
 | a full Mac disk pauses the machine until there is space, as QEMU does | the guest gets I/O errors: keep space free (`vmchamp self status` warns) |
-| a viewer for `start --desktop` built in | `brew install tiger-vnc`, or `--no-viewer` |
+| a built-in viewer for container machines and for distros without apt | `brew install tiger-vnc`, or `--no-viewer` |
 | `vmchamp fork` to another host | not tested yet |
 | bash completion with macOS's bash 3.2 | zsh, or a newer bash ([install](install.md#macos)) |
 | the e2e suite (`e2e/`) | it reads QEMU's pidfiles and `/proc` |

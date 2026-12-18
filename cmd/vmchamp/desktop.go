@@ -43,7 +43,7 @@ import (
 var startDesktop, startNoViewer bool
 
 // desktopFeature is the feature that gives a machine its desktop.
-const desktopFeature = "desktop"
+const desktopFeature = engine.DesktopFeature
 
 // desktopViewerArgs are vncviewer's options. The host's selected text
 // (PRIMARY) stays on the host, only what is copied goes into the machine;
@@ -70,8 +70,7 @@ func desktopClipOff(p *project.Project) bool {
 	if err != nil {
 		return true
 	}
-	s, err := settings.Load(path)
-	return err != nil || (s != nil && s.Clipboard == settings.ClipboardNo)
+	return clipOffAt(path)
 }
 
 // desktopViewer finds the viewer (engine.ViewerTool); tests replace it.
@@ -99,6 +98,13 @@ func checkDesktop(p *project.Project, s *settings.Settings, opt string) error {
 	}
 	if startNoViewer {
 		return nil
+	}
+	if engine.ScreenMachine(s.Backend) {
+		// Its desktop is on its own screen (desktopscreen.go). A Linux
+		// without Xorg for it falls back to Xvnc, which then wants the
+		// VNC viewer.
+		_, err := desktopGPUView()
+		return err
 	}
 	if !hostHasDisplay() {
 		return fmt.Errorf("no display on this host for the viewer (DISPLAY and WAYLAND_DISPLAY are unset): %s forwards the desktop for a viewer elsewhere",
@@ -307,6 +313,15 @@ func (f *desktopForward) stop() {
 // desktopHold then holds until Ctrl+C.
 func openDesktop(ctx context.Context, conf string, p *project.Project) error {
 	alias := thisSetup().Alias(p.Name)
+	if sock := engine.DisplaySocket(p.VM()); sock != "" {
+		on, err := startScreenDesktop(ctx, conf, alias)
+		if err != nil {
+			return err
+		}
+		if on {
+			return openScreenDesktop(ctx, conf, alias, sock, p)
+		}
+	}
 	machineSock, err := startMachineDesktop(ctx, conf, alias)
 	if err != nil {
 		return err
@@ -364,8 +379,9 @@ func viewerGrace(goos string) time.Duration {
 // well before (its window closed at once); done gets its end. One that
 // failed before is an error with the end of logPath, which v writes to.
 func startViewer(v *exec.Cmd, logPath string, grace time.Duration) (done chan error, err error) {
+	name := filepath.Base(v.Path)
 	if err := v.Start(); err != nil {
-		return nil, fmt.Errorf("vncviewer: %w", err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	done = make(chan error, 1)
 	go func() { done <- v.Wait() }()
@@ -375,7 +391,7 @@ func startViewer(v *exec.Cmd, logPath string, grace time.Duration) (done chan er
 	select {
 	case err := <-done:
 		if err != nil {
-			return nil, fmt.Errorf("vncviewer ended at once: %w%s", err, logTail(logPath))
+			return nil, fmt.Errorf("%s ended at once: %w%s", name, err, logTail(logPath))
 		}
 		done <- nil
 	case <-time.After(grace):

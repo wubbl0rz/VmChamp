@@ -13,8 +13,11 @@ section after the version it tags).
   for PR 29); container machines on Colima, OrbStack or Docker Desktop.
   More: guide/macos.md.
 
-- `start --desktop` on a Mac opens Homebrew's TigerVNC
-  (`brew install tiger-vnc`), from a small app that fits Retina displays.
+- `start --desktop` on a Mac: a vm machine shows its desktop in vmchamp's own
+  window (the machine's screen, host keyboard layout); containers use TigerVNC.
+
+- Mac desktop window: the clipboard both ways (copies out only while it has
+  the focus) and Cmd+C/V/X/A/Z as on a Mac. More: guide/macos.md#the-desktop.
 
 - macOS: vm machines get the USB devices of `devices` over USB/IP,
   through vmchamp's USB helper (a launchd daemon setup installs with
@@ -28,6 +31,9 @@ section after the version it tags).
 
 - macOS: `vmchamp mounts open` mounts a dir of a machine with the Mac's
   own NFS client: no sudo, no macFUSE. More: guide/mounts.md#on-a-mac.
+
+- macOS: a vm machine's disk file shrinks while it runs, when the guest
+  frees space (not only at `stop`).
 
 - `VMCHAMP_KRUN` names another `vmchamp-krun`, the helper that runs VMs
   on macOS (for development).

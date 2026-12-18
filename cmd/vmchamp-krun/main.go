@@ -83,6 +83,13 @@ func run() error {
 		return fmt.Errorf("control socket: %w", err)
 	}
 	defer l.Close() // and removes it
+	if v.screen != nil {
+		dl, err := v.screen.serve(s.Display.Socket)
+		if err != nil {
+			return fmt.Errorf("display socket: %w", err)
+		}
+		defer dl.Close()
+	}
 	if err := os.WriteFile(s.PidFile, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
 		return err
 	}

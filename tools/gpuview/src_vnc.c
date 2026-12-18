@@ -1,0 +1,415 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * vmchamp-gpuview's source for container machines (and vm machines
+ * without a GPU desktop): a VNC server, the machine's Xvnc :20 through
+ * vmchamp's forward, a Unix socket (--vnc PATH). libvncclient, linked
+ * statically, no TLS or JPEG: security type None only, so a machine
+ * cannot make the viewer ask for a password.
+ *
+ * Its thread owns the connection: it reads the server's messages and
+ * writes everything, the core's input too (queued by the ops, a pipe
+ * wakes the thread), so there is one writer. Keys go as QEMU extended key
+ * events (the key's position; Xvnc's layout decides, as with vm machines)
+ * with the keysym for servers without them. The window size goes as
+ * SetDesktopSize: Xvnc follows the window. The clipboard: the core's
+ * paste sends the host's text (ClientCutText) right before the paste key;
+ * the server's cut text sets the host's clipboard (not PRIMARY).
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <SDL3/SDL.h>
+#include <rfb/rfbclient.h>
+
+#include "view.h"
+
+enum { I_KEY, I_BUTTON, I_ABS, I_SIZE, I_CUT };
+
+typedef struct In {
+	struct In *next;
+	int kind;
+	int a, b;
+	uint32_t c;
+	char *text;
+} In;
+
+static struct {
+	rfbClient *cl;
+	SDL_Thread *thread;
+	SDL_Mutex *lock;
+	In *head, **tail;
+	int wake[2];
+	bool stop;
+	int x, y, mask;
+	bool ext_ok;
+} N = { .wake = { -1, -1 } };
+
+static void closed(int status, const char *line)
+{
+	Cmd *c = view_cmd(C_CLOSED, strlen(line) + 1);
+	c->x = status;
+	memcpy(c->data, line, strlen(line) + 1);
+	view_post(c);
+}
+
+/* ---- the core's input (core's thread) -> our queue ---- */
+
+static void push(In *e)
+{
+	SDL_LockMutex(N.lock);
+	e->next = NULL;
+	*N.tail = e;
+	N.tail = &e->next;
+	SDL_UnlockMutex(N.lock);
+	char b = 0;
+	while (write(N.wake[1], &b, 1) < 0 && errno == EINTR)
+		;
+}
+
+static void push3(int kind, int a, int b, uint32_t c)
+{
+	In *e = SDL_calloc(1, sizeof(In));
+	if (!e)
+		return;
+	e->kind = kind;
+	e->a = a;
+	e->b = b;
+	e->c = c;
+	push(e);
+}
+
+static void op_key(unsigned evdev, uint32_t keysym, bool down)
+{
+	push3(I_KEY, (int)evdev, down, keysym);
+}
+
+static void op_button(int b, bool down)
+{
+	push3(I_BUTTON, b, down, 0);
+}
+
+static void op_abs(int x, int y)
+{
+	push3(I_ABS, x, y, 0);
+}
+
+static void op_rel(int dx, int dy)
+{
+}
+
+static void op_ui_info(int w, int h, int mmw, int mmh)
+{
+	push3(I_SIZE, w, h, 0);
+}
+
+static void op_refresh(int mhz)
+{
+}
+
+static void op_answer(void *token)
+{
+}
+
+static void op_clipboard(const char *text)
+{
+	In *e = SDL_calloc(1, sizeof(In));
+	if (!e)
+		return;
+	e->kind = I_CUT;
+	e->text = SDL_strdup(text);
+	push(e);
+}
+
+/* ---- on our thread ---- */
+
+/* VNC buttons: bits of the mask; 8 (back) is bit 7, 9 has none. */
+static int button_bit(int b)
+{
+	switch (b) {
+	case BTN_LEFT: return 1;
+	case BTN_MIDDLE: return 2;
+	case BTN_RIGHT: return 4;
+	case BTN_WHEEL_UP: return 8;
+	case BTN_WHEEL_DOWN: return 16;
+	case BTN_SIDE: return 128;
+	}
+	return 0;
+}
+
+static void send_cut(const char *t)
+{
+	size_t n = strlen(t);
+	if (SendClientCutTextUTF8(N.cl, (char *)t, (int)n))
+		return;
+	/* the classic message is Latin-1 */
+	char *l = SDL_malloc(n + 1);
+	size_t o = 0;
+	if (!l)
+		return;
+	for (const unsigned char *p = (const unsigned char *)t; *p;) {
+		uint32_t cp;
+		int k;
+		if (*p < 0x80) {
+			cp = *p;
+			k = 1;
+		} else if ((*p & 0xe0) == 0xc0 && p[1]) {
+			cp = ((p[0] & 0x1f) << 6) | (p[1] & 0x3f);
+			k = 2;
+		} else if ((*p & 0xf0) == 0xe0 && p[1] && p[2]) {
+			cp = 0x10000;
+			k = 3;
+		} else {
+			cp = 0x10000;
+			k = 1;
+			while (p[k] && (p[k] & 0xc0) == 0x80)
+				k++;
+		}
+		l[o++] = cp < 0x100 ? (char)cp : '?';
+		p += k;
+	}
+	SendClientCutText(N.cl, l, (int)o);
+	SDL_free(l);
+}
+
+static void drain(void)
+{
+	char buf[64];
+	while (read(N.wake[0], buf, sizeof(buf)) > 0)
+		;
+	SDL_LockMutex(N.lock);
+	In *e = N.head;
+	N.head = NULL;
+	N.tail = &N.head;
+	SDL_UnlockMutex(N.lock);
+	for (In *n; e; e = n) {
+		n = e->next;
+		switch (e->kind) {
+		case I_KEY: {
+			unsigned q = (unsigned)e->a < qnum_from_linux_len ? qnum_from_linux[e->a] : 0;
+			if (!(N.ext_ok && q && SendExtendedKeyEvent(N.cl, e->c, q, e->b)) && e->c)
+				SendKeyEvent(N.cl, e->c, e->b);
+			break;
+		}
+		case I_BUTTON: {
+			int bit = button_bit(e->a);
+			N.mask = e->b ? N.mask | bit : N.mask & ~bit;
+			SendPointerEvent(N.cl, N.x, N.y, N.mask);
+			break;
+		}
+		case I_ABS:
+			N.x = e->a;
+			N.y = e->b;
+			SendPointerEvent(N.cl, N.x, N.y, N.mask);
+			break;
+		case I_SIZE:
+			if (e->a > 0 && e->b > 0 && e->a <= 16384 && e->b <= 16384)
+				SendExtDesktopSize(N.cl, (uint16_t)e->a, (uint16_t)e->b);
+			break;
+		case I_CUT: send_cut(e->text); break;
+		}
+		SDL_free(e->text);
+		SDL_free(e);
+	}
+}
+
+/* A new size: a black frame of it (the updates fill it). */
+static rfbBool on_resize(rfbClient *cl)
+{
+	free(cl->frameBuffer);
+	size_t n = (size_t)cl->width * cl->height * 4;
+	cl->frameBuffer = calloc(1, n ? n : 1);
+	if (!cl->frameBuffer)
+		return FALSE;
+	if (cl->width <= 0 || cl->height <= 0 || cl->width > MAX_DIM || cl->height > MAX_DIM)
+		return TRUE;
+	Cmd *c = view_cmd(C_SCANOUT_MEM, n);
+	c->w = cl->width;
+	c->h = cl->height;
+	c->stride = cl->width * 4;
+	c->fmt = PIX_X8R8G8B8;
+	view_post(c); /* data zeroed: black */
+	return TRUE;
+}
+
+static void on_update(rfbClient *cl, int x, int y, int w, int h)
+{
+	if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > cl->width || y + h > cl->height)
+		return;
+	Cmd *c = view_cmd(C_UPDATE_MEM, (size_t)w * h * 4);
+	c->x = x;
+	c->y = y;
+	c->w = w;
+	c->h = h;
+	c->stride = w * 4;
+	c->fmt = PIX_X8R8G8B8;
+	for (int r = 0; r < h; r++)
+		memcpy(c->data + (size_t)r * w * 4, cl->frameBuffer + ((size_t)(y + r) * cl->width + x) * 4, (size_t)w * 4);
+	view_post(c);
+}
+
+static void post_text(const char *t, int n)
+{
+	if (n <= 0 || n > (1 << 20))
+		return;
+	Cmd *c = view_cmd(C_CLIPBOARD, (size_t)n);
+	memcpy(c->data, t, (size_t)n);
+	view_post(c);
+}
+
+static void on_cut_utf8(rfbClient *cl, const char *t, int n)
+{
+	post_text(t, n);
+}
+
+/* Latin-1 to UTF-8 */
+static void on_cut(rfbClient *cl, const char *t, int n)
+{
+	if (n <= 0 || n > (1 << 19))
+		return;
+	char *u = SDL_malloc((size_t)n * 2);
+	int o = 0;
+	if (!u)
+		return;
+	for (int i = 0; i < n; i++) {
+		unsigned char ch = (unsigned char)t[i];
+		if (ch < 0x80) {
+			u[o++] = (char)ch;
+		} else {
+			u[o++] = (char)(0xc0 | (ch >> 6));
+			u[o++] = (char)(0x80 | (ch & 0x3f));
+		}
+	}
+	post_text(u, o);
+	SDL_free(u);
+}
+
+/* The server's pointer shape: pixels in our format (B G R X), a mask
+ * byte per pixel. */
+static void on_cursor(rfbClient *cl, int hx, int hy, int w, int h, int bpp)
+{
+	if (w <= 0 || h <= 0 || w > 512 || h > 512 || bpp != 4 || !cl->rcSource || !cl->rcMask)
+		return;
+	Cmd *c = view_cmd(C_CURSOR, (size_t)w * h * 4);
+	c->w = w;
+	c->h = h;
+	c->x = hx < 0 ? 0 : hx >= w ? w - 1 : hx;
+	c->y = hy < 0 ? 0 : hy >= h ? h - 1 : hy;
+	for (int i = 0; i < w * h; i++) {
+		memcpy(c->data + 4 * i, cl->rcSource + 4 * i, 3);
+		c->data[4 * i + 3] = cl->rcMask[i] ? 0xff : 0;
+	}
+	view_post(c);
+}
+
+static void quiet(const char *fmt, ...)
+{
+}
+
+static int run(void *d)
+{
+	rfbClient *cl = N.cl;
+	char line[512];
+	for (;;) {
+		if (N.stop) {
+			drain(); /* the last input (released keys) goes out */
+			return 0;
+		}
+		if (!cl->buffered) {
+			struct pollfd p[2] = { { cl->sock, POLLIN, 0 }, { N.wake[0], POLLIN, 0 } };
+			int r = poll(p, 2, 500);
+			if (r < 0 && errno != EINTR)
+				break;
+			if (p[1].revents)
+				drain();
+			if (N.stop)
+				continue;
+			if (!(p[0].revents & (POLLIN | POLLHUP | POLLERR)))
+				continue;
+		}
+		if (!HandleRFBServerMessage(cl))
+			break;
+	}
+	if (!N.stop) {
+		snprintf(line, sizeof(line), "closed the desktop · the server ended the connection");
+		closed(0, line);
+	}
+	return 0;
+}
+
+static bool op_start(void)
+{
+	N.lock = SDL_CreateMutex();
+	N.tail = &N.head;
+	if (pipe(N.wake) < 0) {
+		fprintf(stderr, "error: pipe · %s\n", strerror(errno));
+		return false;
+	}
+	for (int i = 0; i < 2; i++) {
+		int fl = fcntl(N.wake[i], F_GETFL);
+		fcntl(N.wake[i], F_SETFL, fl | O_NONBLOCK);
+		fcntl(N.wake[i], F_SETFD, FD_CLOEXEC);
+	}
+	rfbClientLog = quiet;
+	rfbClient *cl = rfbGetClient(8, 3, 4);
+	if (!cl)
+		return false;
+	cl->format.redShift = 16;
+	cl->format.greenShift = 8;
+	cl->format.blueShift = 0;
+	cl->MallocFrameBuffer = on_resize;
+	cl->GotFrameBufferUpdate = on_update;
+	cl->GotXCutText = on_cut;
+	cl->GotXCutTextUTF8 = on_cut_utf8;
+	cl->GotCursorShape = on_cursor;
+	cl->canHandleNewFBSize = TRUE;
+	cl->appData.useRemoteCursor = TRUE;
+	cl->appData.encodingsString = "tight zrle copyrect zlib hextile raw";
+	cl->appData.compressLevel = 1;
+	cl->appData.enableJPEG = FALSE;
+	cl->appData.shareDesktop = TRUE;
+	cl->serverHost = strdup(source_args.host);
+	cl->serverPort = 0;
+	/* rfbInitClient frees the client when it fails */
+	if (!rfbInitClient(cl, NULL, NULL)) {
+		fprintf(stderr, "error: no VNC desktop on %s\n", source_args.host);
+		return false;
+	}
+	N.cl = cl;
+	N.ext_ok = true;
+	Cmd *a = view_cmd(C_ABS, 0);
+	a->flag = true;
+	view_post(a);
+	N.thread = SDL_CreateThread(run, "vnc", NULL);
+	return N.thread != NULL;
+}
+
+static void op_stop(void)
+{
+	if (!N.thread)
+		return;
+	N.stop = true;
+	char b = 0;
+	while (write(N.wake[1], &b, 1) < 0 && errno == EINTR)
+		;
+	SDL_WaitThread(N.thread, NULL);
+	N.thread = NULL;
+}
+
+const SourceOps src_vnc = {
+	.name = "vnc",
+	.start = op_start,
+	.key = op_key,
+	.button = op_button,
+	.abs = op_abs,
+	.rel = op_rel,
+	.ui_info = op_ui_info,
+	.refresh = op_refresh,
+	.answer = op_answer,
+	.clipboard = op_clipboard,
+	.stop = op_stop,
+};
