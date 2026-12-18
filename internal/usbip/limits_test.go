@@ -199,15 +199,18 @@ func TestOutBytesBounded(t *testing.T) {
 // A reader that waits for OUT room still ends with the session.
 func TestOutWaitEndsWithCtx(t *testing.T) {
 	guest, cancel, done := serveCancel(t, blockDev{}, true)
-	data := make([]byte, MaxTransfer)
-	go func() {
-		for i := range maxOutBytes/MaxTransfer + 1 {
-			if _, err := guest.Write(append(rawCmd(cmdSubmit, uint32(i+1), 0, 2, MaxTransfer, 0), data...)); err != nil {
-				return
-			}
+	msg := append(rawCmd(cmdSubmit, 0, 0, 2, MaxTransfer, 0), make([]byte, MaxTransfer)...)
+	guest.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	for i := range maxOutBytes / MaxTransfer {
+		be.PutUint32(msg[4:], uint32(i+1))
+		if _, err := guest.Write(msg); err != nil {
+			t.Fatal(err)
 		}
-	}()
-	time.Sleep(300 * time.Millisecond)
+	}
+	guest.SetWriteDeadline(time.Time{})
+	be.PutUint32(msg[4:], maxOutBytes/MaxTransfer+1)
+	go guest.Write(msg) // read up to its data, then waits for room
+	time.Sleep(100 * time.Millisecond)
 	cancel()
 	select {
 	case <-done:
