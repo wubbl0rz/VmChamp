@@ -587,6 +587,19 @@ func unattendedDesktop(ctx context.Context, args []string) error {
 	return f.hold(ctx)
 }
 
+// unattendedDesktopFeature refuses a machine made without the feature
+// desktop (features: its features). The GPU desktop (desktop-gpu) has no
+// VNC socket to hand on: it shows only in the viewer of vmchamp.
+func unattendedDesktopFeature(name, opt string, features []string) error {
+	switch {
+	case slices.Contains(features, desktopFeature):
+		return nil
+	case slices.Contains(features, gpuDesktopFeature):
+		return fmt.Errorf("%s has the GPU desktop (feature %s), which shows only in the viewer of vmchamp: vmchamp start%s -d --desktop", name, gpuDesktopFeature, opt)
+	}
+	return fmt.Errorf("%s has no desktop: vmchamp features add%s %s, then vmchamp start%s -d", name, opt, desktopFeature, opt)
+}
+
 // runningDesktopMachine checks that p's machine runs, was made with the
 // feature desktop and has its ssh entry, and returns the entry.
 func runningDesktopMachine(ctx context.Context, p *project.Project, home string) (string, error) {
@@ -598,8 +611,8 @@ func runningDesktopMachine(ctx context.Context, p *project.Project, home string)
 	if m == nil || !m.Running() {
 		return "", fmt.Errorf("%s does not run: vmchamp start%s -d", p.Name, opt)
 	}
-	if fs := strings.Split(m.Labels[engine.SettingLabel("features")], ","); !slices.Contains(fs, desktopFeature) {
-		return "", fmt.Errorf("%s has no desktop: vmchamp features add%s %s, then vmchamp start%s -d", p.Name, opt, desktopFeature, opt)
+	if err := unattendedDesktopFeature(p.Name, opt, strings.Split(m.Labels[engine.SettingLabel("features")], ",")); err != nil {
+		return "", err
 	}
 	conf := sshConfigPath(home, p.Name)
 	if _, err := os.Stat(conf); err != nil {

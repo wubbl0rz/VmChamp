@@ -238,6 +238,25 @@ func TestCheckDesktop(t *testing.T) {
 	}
 }
 
+// unattended desktop needs the feature desktop; the GPU desktop
+// (desktop-gpu) is refused with the command that shows it.
+func TestUnattendedDesktopFeature(t *testing.T) {
+	if err := unattendedDesktopFeature("app", "", []string{"mise", "desktop"}); err != nil {
+		t.Errorf("desktop: %v", err)
+	}
+	err := unattendedDesktopFeature("app", " -m app", []string{"mise"})
+	if err == nil || err.Error() != "app has no desktop: vmchamp features add -m app desktop, then vmchamp start -m app -d" {
+		t.Errorf("none: %v", err)
+	}
+	err = unattendedDesktopFeature("app", " -m app", []string{"desktop-gpu"})
+	if err == nil || err.Error() != "app has the GPU desktop (feature desktop-gpu), which shows only in the viewer of vmchamp: vmchamp start -m app -d --desktop" {
+		t.Errorf("desktop-gpu: %v", err)
+	}
+	if err := unattendedDesktopFeature("app", "", []string{"desktop-gpu", "desktop"}); err != nil {
+		t.Errorf("both: %v", err)
+	}
+}
+
 // start --desktop without the feature fails before anything starts,
 // naming features add; -d --desktop needs no terminal for that check.
 func TestStartDesktopNoFeature(t *testing.T) {
