@@ -17,6 +17,9 @@ import (
 // PlasmaPasteMax bytes); a line "-" is a copy that is no text (an image,
 // nothing, too long), which the host leaves out.
 
+// copyLineMax is the longest frame line ReadCopyFrame reads.
+const copyLineMax = 15
+
 // WriteCopyFrame writes b as a frame; nil writes "-".
 func WriteCopyFrame(w io.Writer, b []byte) error {
 	if b == nil {
@@ -30,19 +33,29 @@ func WriteCopyFrame(w io.Writer, b []byte) error {
 // ReadCopyFrame reads a frame; nil for "-". io.EOF at the end before a
 // frame; an error for anything not a frame.
 func ReadCopyFrame(r *bufio.Reader) ([]byte, error) {
-	line, err := r.ReadString('\n')
-	if err != nil {
-		if err == io.EOF && line == "" {
-			return nil, io.EOF
+	var line []byte
+	for {
+		c, err := r.ReadByte()
+		if err != nil {
+			if err == io.EOF && len(line) == 0 {
+				return nil, io.EOF
+			}
+			return nil, errors.New("copy: a frame cut off")
 		}
-		return nil, errors.New("copy: a frame cut off")
+		if c == '\n' {
+			break
+		}
+		// The machine's: a line without end must not grow the host.
+		if len(line) == copyLineMax {
+			return nil, fmt.Errorf("copy: not a frame: %.40q", line)
+		}
+		line = append(line, c)
 	}
-	line = strings.TrimSuffix(line, "\n")
-	if line == "-" {
+	if string(line) == "-" {
 		return nil, nil
 	}
-	n, err := strconv.Atoi(line)
-	if err != nil || n < 0 || n > PlasmaPasteMax {
+	n, err := strconv.Atoi(string(line))
+	if err != nil || strings.Trim(string(line), "0123456789") != "" || n > PlasmaPasteMax {
 		return nil, fmt.Errorf("copy: not a frame: %.40q", line)
 	}
 	b := make([]byte, n)
