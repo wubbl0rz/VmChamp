@@ -8,7 +8,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"time"
 	"unicode"
 
 	"github.com/wubbl0rz/VmChamp/internal/bridge"
@@ -22,7 +21,7 @@ import (
 // open, which runs vmchamp-desktop clipboard in the machine over ssh and
 // relays the frames. It lets through only the host's pastes into the
 // machine (UTF-8, at most guest.ClipMax bytes) and the machine's copies
-// that vmchamp-copy would take (bridge.CheckText, bridge.CopyLimit); the viewer keeps a copy
+// that vmchamp-copy would take (bridge.CheckText); the viewer keeps a copy
 // only while its window has the keyboard focus. None with clipboard=no.
 
 // desktopClipCommand is the viewer's clipboard command for p (internal
@@ -83,7 +82,6 @@ func desktopClipRelay(ctx context.Context, conf, alias string, from io.Reader, t
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	var mu sync.Mutex
-	allow := bridge.CopyLimit()
 	toViewer := func(f guest.ClipFrame) error {
 		mu.Lock()
 		defer mu.Unlock()
@@ -142,10 +140,6 @@ func desktopClipRelay(ctx context.Context, conf, alias string, from io.Reader, t
 				continue
 			}
 			if len(b) == 0 {
-				continue
-			}
-			if !allow(time.Now()) {
-				fmt.Fprintf(log, "clipboard: a copy in the machine not taken: %v\n", bridge.ErrCopyRate)
 				continue
 			}
 			f.ID, f.Data = 0, b

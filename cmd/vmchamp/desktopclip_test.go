@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wubbl0rz/VmChamp/internal/bridge"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
@@ -164,26 +162,5 @@ func TestDesktopClipOff(t *testing.T) {
 	}
 	if err := runDesktopClip(context.Background(), []string{filepath.Join(t.TempDir(), "gone.toml"), "c", "a"}); err == nil || ran {
 		t.Errorf("settings gone: %v, ssh ran %v", err, ran)
-	}
-}
-
-// The machine cannot swap the host's clipboard at will: bridge.CopyLimit.
-func TestDesktopClipRelayRate(t *testing.T) {
-	var copies []string
-	for i := range bridge.CopyBurst + 2 {
-		copies = append(copies, fmt.Sprint("copy ", i))
-	}
-	var pastes []string
-	var command string
-	fakeClipMachine(t, copies, &pastes, &command)
-	var out, log bytes.Buffer
-	if err := desktopClipRelay(context.Background(), "/c/ssh.conf", "app.vmchamp", bytes.NewReader(nil), &out, &log); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(readFrames(t, out.Bytes())); n != bridge.CopyBurst {
-		t.Errorf("%d copies to the viewer, want %d", n, bridge.CopyBurst)
-	}
-	if !strings.Contains(log.String(), "too many copies") {
-		t.Errorf("log %q", log.String())
 	}
 }

@@ -121,7 +121,6 @@ func runGPUCopy(ctx context.Context, args []string) error {
 		}
 	}()
 	wait := gpuCopyRetry[0]
-	allow := bridge.CopyLimit()
 	for ctx.Err() == nil {
 		if _, err := os.Stat(fl.Arg(0)); err != nil || clipOffAt(fl.Arg(0)) {
 			return nil
@@ -133,7 +132,7 @@ func runGPUCopy(ctx context.Context, args []string) error {
 			pw.CloseWithError(io.EOF)
 			done <- err
 		}()
-		got, err := gpuCopyRelay(bufio.NewReader(pr), gpuCopyStdout, os.Stderr, fl.Arg(0), allow)
+		got, err := gpuCopyRelay(bufio.NewReader(pr), gpuCopyStdout, os.Stderr, fl.Arg(0))
 		pr.CloseWithError(io.ErrClosedPipe)
 		<-done
 		if err != nil {
@@ -152,11 +151,11 @@ func runGPUCopy(ctx context.Context, args []string) error {
 }
 
 // gpuCopyRelay passes the machine's frames from r on to w: only text
-// vmchamp-copy would take (bridge.CheckText) as often as allow lets it,
-// nothing with clipboard=no (settings at path); what it drops it says on
-// log. got: a frame came. An error only when w fails (the viewer is
-// gone); the machine's side ending or sending garbage ends it without one.
-func gpuCopyRelay(r *bufio.Reader, w, log io.Writer, path string, allow func(time.Time) bool) (got bool, err error) {
+// vmchamp-copy would take (bridge.CheckText), nothing with clipboard=no
+// (settings at path); what it drops it says on log. got: a frame came.
+// An error only when w fails (the viewer is gone); the machine's side
+// ending or sending garbage ends it without one.
+func gpuCopyRelay(r *bufio.Reader, w, log io.Writer, path string) (got bool, err error) {
 	for {
 		b, err := guest.ReadCopyFrame(r)
 		if err != nil {
@@ -171,10 +170,6 @@ func gpuCopyRelay(r *bufio.Reader, w, log io.Writer, path string, allow func(tim
 			continue
 		}
 		if len(b) == 0 {
-			continue
-		}
-		if !allow(time.Now()) {
-			fmt.Fprintf(log, "clipboard: a copy in the machine not taken: %v\n", bridge.ErrCopyRate)
 			continue
 		}
 		if err := guest.WriteCopyFrame(w, b); err != nil {

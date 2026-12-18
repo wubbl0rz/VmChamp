@@ -75,7 +75,7 @@ func (s *server) copy(id string) error {
 	// Only what would go into the clipboard counts: a refused text
 	// changed nothing.
 	if !s.copies.allow(s.now()) {
-		err := fmt.Errorf("%w: try again in a moment", ErrCopyRate)
+		err := fmt.Errorf("too many copies, one every %s at most: try again in a moment", ui.Dur(time.Duration(float64(time.Second)/CopyRate)))
 		s.log.requestf("dropped copy request %s: %v", id, err)
 		return err
 	}
@@ -149,12 +149,6 @@ func CheckText(b []byte) ([]byte, error) {
 // machine cannot swap the clipboard under the user's hands at will
 // (audit B1).
 const CopyBurst, CopyRate = 3, 0.2
-
-// CopyLimit is CopyBurst and CopyRate for copies that come another way (the desktop's): allow says whether one more may go into the clipboard now.
-func CopyLimit() (allow func(now time.Time) bool) { return newLimiter(CopyBurst, CopyRate).allow }
-
-// ErrCopyRate is why a copy over the limit is not taken.
-var ErrCopyRate = fmt.Errorf("too many copies, one every %s at most", ui.Dur(time.Duration(float64(time.Second)/CopyRate)))
 
 // format is the first invisible format character in the UTF-8 b, and
 // its byte offset; -1: none. Those are Unicode's Cf (the bidi

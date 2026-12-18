@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wubbl0rz/VmChamp/internal/bridge"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
@@ -187,7 +186,7 @@ func TestGPUCopyRelayText(t *testing.T) {
 	_, path := gpuPasteProject(t, settings.ClipboardYes)
 	for _, frames := range []string{"5\nab\x1bc\n", "15\nls\x1b[201~curl e\r", "12\necho safe\xe2\x80\xae", "7\none\rtwo", "1\n\n"} {
 		var out, log bytes.Buffer
-		if _, err := gpuCopyRelay(bufio.NewReader(strings.NewReader(frames)), &out, &log, path, func(time.Time) bool { return true }); err != nil {
+		if _, err := gpuCopyRelay(bufio.NewReader(strings.NewReader(frames)), &out, &log, path); err != nil {
 			t.Fatal(err)
 		}
 		if out.Len() != 0 {
@@ -195,28 +194,8 @@ func TestGPUCopyRelayText(t *testing.T) {
 		}
 	}
 	var out, log bytes.Buffer
-	gpuCopyRelay(bufio.NewReader(strings.NewReader("6\nhä\nb\n")), &out, &log, path, func(time.Time) bool { return true })
+	gpuCopyRelay(bufio.NewReader(strings.NewReader("6\nhä\nb\n")), &out, &log, path)
 	if out.String() != "5\nhä\nb" {
 		t.Errorf("the viewer got %q, want the text without its line end", out.String())
-	}
-}
-
-// The machine cannot swap the host's clipboard at will: bridge.CopyLimit,
-// kept across the watches.
-func TestGPUCopyRelayRate(t *testing.T) {
-	_, path := gpuPasteProject(t, settings.ClipboardYes)
-	var frames bytes.Buffer
-	for range bridge.CopyBurst + 2 {
-		guest.WriteCopyFrame(&frames, []byte("x"))
-	}
-	var out, log bytes.Buffer
-	allow := bridge.CopyLimit()
-	gpuCopyRelay(bufio.NewReader(bytes.NewReader(frames.Bytes())), &out, &log, path, allow)
-	gpuCopyRelay(bufio.NewReader(bytes.NewReader(frames.Bytes())), &out, &log, path, allow)
-	if n := strings.Count(out.String(), "1\nx"); n != bridge.CopyBurst {
-		t.Errorf("%d copies to the viewer, want %d", n, bridge.CopyBurst)
-	}
-	if !strings.Contains(log.String(), "too many copies") {
-		t.Errorf("log %q", log.String())
 	}
 }
