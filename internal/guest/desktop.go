@@ -79,7 +79,8 @@ XTerm*saveLines: 10000`
 // cookie (-auth, DesktopAuthName in DIR, which the session's programs
 // get in XAUTHORITY) and lets in the user's uid without it (xhost
 // si:localuser, for programs started with DISPLAY=:20 only); other
-// users of the machine are refused.
+// users of the machine are refused. -SendPrimary=0: only the clipboard
+// (a copy) goes to the viewer, not every selection (PRIMARY).
 var desktopSession = `set -u
 dir=$1 sock=$2
 pidf=$dir/vmchamp-desktop.pid log=$dir/vmchamp-desktop.log
@@ -99,7 +100,7 @@ case $(tr -d '\0' 2>/dev/null </proc/self/attr/current) in
 *:unconfined_t:*) command -v runcon >/dev/null 2>&1 && rc="runcon -t unconfined_t --" ;;
 esac
 $rc Xvnc :` + strconv.Itoa(DesktopDisplay) + ` -geometry 1600x900 -depth 24 -rfbport -1 -nolisten tcp \
-  -rfbunixpath "$sock" -rfbunixmode 0600 -SecurityTypes None -AlwaysShared \
+  -rfbunixpath "$sock" -rfbunixmode 0600 -SecurityTypes None -AlwaysShared -SendPrimary=0 \
   -auth "$auth" -desktop "$(uname -n)" &
 x=$!
 echo $x > "$pidf"

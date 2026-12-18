@@ -66,6 +66,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "icon.h"
 #include "view.h"
 
 #define PROG "vmchamp-gpuview"
@@ -2242,13 +2243,15 @@ static bool open_window(void)
 		fprintf(stderr, "warning: VMCHAMP_GPUVIEW_RENDER=%s is not gl or soft: chosen by the GPU\n", m);
 	const char *why = "VMCHAMP_GPUVIEW_RENDER=soft";
 	if (soft) {
-		if (window_soft())
-			goto done;
-		return window_gl();
+		if (!window_soft() && !window_gl())
+			return false;
+		goto done;
 	}
 	if (!window_gl()) {
 		why = "no OpenGL ES 2";
-		return !gl && window_soft();
+		if (gl || !window_soft())
+			return false;
+		goto done;
 	}
 	const char *r = GL.GetString ? (const char *)GL.GetString(GL_RENDERER) : NULL;
 	if (gl || !cpu_gl(r))
@@ -2258,11 +2261,20 @@ static bool open_window(void)
 	V.gl = NULL;
 	SDL_DestroyWindow(V.win);
 	V.win = NULL;
-	if (!window_soft())
-		return window_gl();
+	if (!window_soft() && !window_gl())
+		return false;
 done:
-	if (S.on || S.debug)
-		fprintf(stderr, "drawing: %s%s%s\n", V.soft ? "soft (" : "GL", V.soft ? why : "", V.soft ? ")" : "");
+	/* "drawing: GL (AMD Radeon ...)", "drawing: GL (llvmpipe ...)" or
+	 * "drawing: soft (why)": whether the host draws on a GPU. */
+	if (S.on || S.debug) {
+		const char *how = why;
+		if (!V.soft) {
+			how = GL.GetString ? (const char *)GL.GetString(GL_RENDERER) : NULL;
+			if (!how)
+				how = "?";
+		}
+		fprintf(stderr, "drawing: %s (%s)\n", V.soft ? "soft" : "GL", how);
+	}
 	return true;
 }
 
@@ -2324,6 +2336,14 @@ int main(int argc, char **argv)
 	}
 	if (npaste)
 		paste_argv = paste;
+	/* "p · vmchamp · Ctrl+Alt+F: fullscreen": the machine, whose window
+	 * it is, and the one key the viewer has. */
+	static char title[256];
+	if (!strcmp(V.title, "vmchamp"))
+		snprintf(title, sizeof(title), "vmchamp · Ctrl+Alt+F: fullscreen");
+	else
+		snprintf(title, sizeof(title), "%s · vmchamp · Ctrl+Alt+F: fullscreen", V.title);
+	V.title = title;
 	if (vnc && (fdarg || npaste))
 		return usage_error("%s goes without --fd and --paste", "--vnc");
 	if (vnc) {
@@ -2360,8 +2380,8 @@ int main(int argc, char **argv)
 	SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
 	SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
 	SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL, "1");
-	SDL_SetHint(SDL_HINT_APP_ID, "vmchamp-gpuview");
-	SDL_SetAppMetadata("vmchamp", NULL, "vmchamp-gpuview");
+	SDL_SetHint(SDL_HINT_APP_ID, "vmchamp");
+	SDL_SetAppMetadata("vmchamp", NULL, "vmchamp");
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
 		fprintf(stderr, "error: cannot open a display · %s\n", SDL_GetError());
 		return 1;
@@ -2382,6 +2402,13 @@ int main(int argc, char **argv)
 	S.debug = dbg && !strcmp(dbg, "1");
 	if (!open_window())
 		return 1;
+	/* The window's icon (Wayland: xdg-toplevel-icon, X11: _NET_WM_ICON);
+	 * no .desktop file is written anywhere. */
+	SDL_Surface *icon = SDL_CreateSurfaceFrom(ICON_W, ICON_H, SDL_PIXELFORMAT_ABGR8888, (void *)icon_rgba, ICON_W * 4);
+	if (icon) {
+		SDL_SetWindowIcon(V.win, icon);
+		SDL_DestroySurface(icon);
+	}
 	if (!V.soft) {
 		/* Drawn when a frame comes: no wait for the vblank here (it
 		 * would hold the queue); VMCHAMP_GPUVIEW_VSYNC=1 waits. */
