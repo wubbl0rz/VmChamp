@@ -90,6 +90,14 @@ func selfBrief(sections []check.Section) []string {
 		}
 	}
 	add("container engine", "")
+	// Engines installed but not running (check.Engine), as setup shows them.
+	for _, s := range sections {
+		for _, it := range s.Items {
+			if s.Title == "engine" && it.Status == check.Info && it.Brief == "not running" {
+				parts = append(parts, it.Label+" not running")
+			}
+		}
+	}
 	add("/dev/kvm", "")
 	add("machines", "")
 	add("total", " used")

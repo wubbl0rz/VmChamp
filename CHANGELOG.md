@@ -8,8 +8,8 @@ section after the version it tags).
 
 ### Changed
 
-- `vmchamp setup` lists an installed but stopped engine too, grey as
-  `not running`, also when no engine runs at all.
+- `vmchamp setup` and `vmchamp self status` list an installed but
+  stopped engine too, as `not running`, also when no engine runs at all.
 
 - `vmchamp features new` makes the file and opens no editor, with a
   terminal or without: `vmchamp features edit` opens it.

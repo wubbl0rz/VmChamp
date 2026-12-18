@@ -417,3 +417,49 @@ func TestHostNoteItems(t *testing.T) {
 		t.Errorf("rootless: %+v", items)
 	}
 }
+
+// Installed but stopped engines: an item each, "not running" with no start
+// command, but not again the host engine that its own item reports down.
+func TestStoppedItems(t *testing.T) {
+	usable := engine.Candidate{Endpoint: engine.Endpoint{Host: "unix:///var/run/docker.sock", Kind: engine.KindDocker}, Version: "docker 29.1.0"}
+	podman := engine.Candidate{Endpoint: engine.Endpoint{Kind: engine.KindPodman}, Missing: "not running", Hint: "podman is not running"}
+	docker := engine.Candidate{Endpoint: engine.Endpoint{Kind: engine.KindDocker}, Missing: "not running", Hint: "docker is not running"}
+	colima := engine.Candidate{Endpoint: engine.Endpoint{Kind: engine.KindDocker}, Missing: "not running", Label: "Colima"}
+	absent := engine.Candidate{Endpoint: engine.Endpoint{Kind: engine.KindPodman}, Missing: "not installed"}
+	describe := func(its []Item) string {
+		var s []string
+		for _, it := range its {
+			if it.Status != Info || it.Hint != "" || it.Detail != it.Brief {
+				t.Errorf("item: %+v", it)
+			}
+			s = append(s, it.Label+" "+it.Brief)
+		}
+		return strings.Join(s, " · ")
+	}
+	for i, c := range []struct {
+		cs   []engine.Candidate
+		down string
+		want string
+	}{
+		{[]engine.Candidate{usable, podman}, "", "podman not running"},
+		{[]engine.Candidate{usable, absent}, "", ""},
+		{[]engine.Candidate{docker, podman}, engine.KindDocker, "podman not running"},
+		{[]engine.Candidate{docker, colima, absent}, engine.KindDocker, "Colima not running"},
+	} {
+		if got := describe(stoppedItems(c.cs, c.down)); got != c.want {
+			t.Errorf("%d: %q, want %q", i, got, c.want)
+		}
+	}
+
+	// In the engine section, after the engine's own items.
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("DOCKER_HOST", fakeEngine(t, nil))
+	old := engineChoices
+	engineChoices = func(context.Context) []engine.Candidate { return []engine.Candidate{usable, podman} }
+	t.Cleanup(func() { engineChoices = old })
+	s := Engine(&Env{Ctx: context.Background(), Backend: engine.BackendContainer})
+	if got := describe(s.Items[len(s.Items)-1:]); got != "podman not running" {
+		t.Errorf("section: %q", got)
+	}
+}
