@@ -524,6 +524,14 @@ func setMode(o, m string) {
 // configuration (Labwc, the wallpaper beside it) in the runtime dir rt,
 // then labwc on it; the user's own ~/.config/labwc instead, if any.
 func labwcSession(rt string) ([]string, error) {
+	// The pointer drawn into the frame: with a native context GPU (gpu
+	// native) labwc's cursor plane does not reach the viewer, the pointer
+	// is invisible (user test 2026-12-18, AMD; KWin's does). gpu soft is
+	// not told apart (it has a render node too): the frame's pointer for
+	// both.
+	if os.Getenv("WLR_NO_HARDWARE_CURSORS") == "" {
+		os.Setenv("WLR_NO_HARDWARE_CURSORS", "1")
+	}
 	if home, err := os.UserHomeDir(); err == nil {
 		if fi, err := os.Stat(filepath.Join(home, ".config", "labwc")); err == nil && fi.IsDir() {
 			return []string{"labwc"}, nil

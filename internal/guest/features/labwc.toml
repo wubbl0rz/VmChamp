@@ -14,9 +14,10 @@ hint = "it runs on the GPU screen of a vm (setting gpu), with a Mesa that so far
 # X11 programs. wl-clipboard: the host's paste; wlr-randr: the screen
 # follows the viewer's window. mesa and vulkan-radeon are the GPU
 # drivers; mesa-utils, vulkan-tools, glmark2 and vkmark measure it.
-# polkit for the unit's rule, kbd for chvt.
+# polkit for the unit's rule, kbd for chvt. adwaita-cursors: without a
+# cursor theme the pointer is invisible (labwc draws none of its own).
 [packages]
-arch = ["labwc", "foot", "fuzzel", "swaybg", "waybar", "ttf-dejavu", "xorg-xwayland", "wl-clipboard", "wlr-randr", "mesa", "vulkan-radeon", "mesa-utils", "vulkan-tools", "glmark2", "vkmark", "polkit", "kbd"]
+arch = ["labwc", "foot", "fuzzel", "swaybg", "waybar", "ttf-dejavu", "adwaita-cursors", "xorg-xwayland", "wl-clipboard", "wlr-randr", "mesa", "vulkan-radeon", "mesa-utils", "vulkan-tools", "glmark2", "vkmark", "polkit", "kbd"]
 
 [notHere]
 debian = "its Mesa has no amdgpu-virtio (the GPU screen needs it); take arch or cachyos"
@@ -47,7 +48,7 @@ ConditionPathExists=/dev/tty0
 Type=simple
 User=%i
 PAMName=login
-Environment=XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=labwc XDG_CURRENT_DESKTOP=labwc:wlroots
+Environment=XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=labwc XDG_CURRENT_DESKTOP=labwc:wlroots XCURSOR_THEME=Adwaita XCURSOR_SIZE=24
 WorkingDirectory=-~
 TTYPath=/dev/tty1
 TTYReset=yes
