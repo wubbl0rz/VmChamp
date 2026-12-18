@@ -16,26 +16,25 @@ func kvmRun(t *testing.T, nested, group bool, groups, mode string, udevRule bool
 		t.Skip("no sh")
 	}
 	dir := t.TempDir()
-	bin, log := filepath.Join(dir, "bin"), filepath.Join(dir, "log")
-	getent := "exit 2"
+	log := filepath.Join(dir, "log")
+	// The commands are shell functions, not scripts on PATH: macOS checks
+	// every freshly written program at its first exec, which took seconds
+	// and under load stalled for minutes (go test on the Mac, 2026-12-17).
+	getent := "return 2"
 	if group {
 		getent = "echo kvm:x:993:"
 	}
-	for name, s := range map[string]string{
-		"getent":   getent,
-		"groupadd": `echo "groupadd $*" >> ` + log,
-		"gpasswd":  `echo "gpasswd $*" >> ` + log,
-		"chown":    `echo "chown $*" >> ` + log,
-		"chmod":    `echo "chmod $*" >> ` + log,
-		"id":       `echo "` + groups + `"`,
-		"stat":     `echo ` + mode,
+	fakes := ""
+	for _, f := range [][2]string{
+		{"getent", getent},
+		{"groupadd", `echo "groupadd $*" >> ` + log},
+		{"gpasswd", `echo "gpasswd $*" >> ` + log},
+		{"chown", `echo "chown $*" >> ` + log},
+		{"chmod", `echo "chmod $*" >> ` + log},
+		{"id", `echo "` + groups + `"`},
+		{"stat", `echo ` + mode},
 	} {
-		if err := os.MkdirAll(bin, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+s+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		fakes += f[0] + "() { " + f[1] + "; }\n"
 	}
 	lib := filepath.Join(dir, "lib")
 	if err := os.MkdirAll(lib, 0o755); err != nil {
@@ -68,8 +67,8 @@ func kvmRun(t *testing.T, nested, group bool, groups, mode string, udevRule bool
 		}
 		s = strings.ReplaceAll(s, r[0], r[1])
 	}
-	cmd := exec.Command("sh", "-c", s)
-	cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH")}
+	cmd := exec.Command("sh", "-c", fakes+s)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
 	if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
 		t.Fatalf("kvm setup: %v %s\n%s", err, out, s)
 	}
