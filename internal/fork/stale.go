@@ -24,8 +24,8 @@ import (
 // names them) and lists each in its journal, a file in the journal dir
 // (project.ForkDir) that it holds locked while it runs, before it makes
 // the dir. A receive that ends removes its temp dirs and its journal,
-// one ended by SIGHUP, SIGTERM or SIGINT too (the source's ssh went:
-// Ctrl-C there; cleanOnSignal). One killed on the way (SIGKILL, power
+// one ended by SIGHUP, SIGTERM, SIGINT or SIGPIPE too (the source's ssh
+// went: Ctrl-C there; cleanOnSignal). One killed on the way (SIGKILL, power
 // cut) leaves both: the next receive (CleanStale) removes what an
 // unlocked journal lists, and vmchamp self status names it (Stale). No
 // resume: a fork that broke off starts anew.
@@ -111,10 +111,12 @@ func (j *journal) closeLocked() {
 }
 
 // The signals that end a receive whose source went; tests replace how
-// they arrive and the exit.
+// they arrive and the exit. SIGPIPE: over ssh without a terminal no
+// SIGHUP comes, the receive's stdout just closes, and its next write
+// (the refusal) would end it before its cleanup.
 var (
 	notifySignals = func(c chan<- os.Signal) {
-		signal.Notify(c, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
+		signal.Notify(c, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT, syscall.SIGPIPE)
 	}
 	stopSignals  = signal.Stop
 	exitOnSignal = func(s os.Signal) {
@@ -127,7 +129,7 @@ var (
 	}
 )
 
-// cleanOnSignal closes the journal when SIGHUP, SIGTERM or SIGINT comes,
+// cleanOnSignal closes the journal when SIGHUP, SIGTERM, SIGINT or SIGPIPE comes,
 // then ends the process; stop ends that (before close).
 func (j *journal) cleanOnSignal() (stop func()) {
 	c := make(chan os.Signal, 1)

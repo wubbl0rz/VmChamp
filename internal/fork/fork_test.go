@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -680,6 +681,57 @@ func TestReceiveSignal(t *testing.T) {
 	src.CloseWithError(errors.New("source gone"))
 	if err := <-done; err == nil {
 		t.Error("no error")
+	}
+	if left := temps(t, target); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+// receiveChildEnv makes the test binary a receive into the dir it names
+// (TestMain).
+const receiveChildEnv = "VMCHAMP_TEST_RECEIVE_INTO"
+
+// A receive whose source went over ssh without a terminal gets no signal:
+// its stdout is closed and its stdin ends. Its refusal on the closed stdout
+// must not kill it (SIGPIPE) before it removes its temp dirs and journal
+// (nightly 2026-12-17: Ctrl-C on the source left both on the target).
+func TestReceiveStdoutGone(t *testing.T) {
+	target := t.TempDir()
+	os.MkdirAll(filepath.Join(target, "src"), 0o755)
+	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	cmd.Env = append(os.Environ(), receiveChildEnv+"="+target)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	tr := sampleTree(t)
+	var tarb bytes.Buffer
+	Pack(&tarb, tr, nil)
+	writeHello(in)
+	writeLine(in, Manifest{Proto: Proto, Name: "app", Dir: "src/app", Settings: "x", Parts: []Part{{Name: PartDir}}})
+	in.Write(tarb.Bytes()[:tarb.Len()/2]) // the receive waits for the rest
+	for deadline := time.Now().Add(10 * time.Second); len(temps(t, target)) < 2; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			cmd.Process.Kill()
+			t.Fatalf("no temp dir and journal: %v", temps(t, target))
+		}
+	}
+	out.Close() // the source's ssh went: no one reads the replies
+	in.Close()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		cmd.Process.Kill()
+		t.Fatal("the receive did not end")
 	}
 	if left := temps(t, target); len(left) > 0 {
 		t.Errorf("left behind: %v", left)
