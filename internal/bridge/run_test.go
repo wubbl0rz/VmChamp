@@ -906,7 +906,7 @@ func TestLimiter(t *testing.T) {
 
 // Ready hears of the ready line once per session, and of its end.
 func TestRunReady(t *testing.T) {
-	exe, _ := helper(t)
+	exe, out := helper(t)
 	var got []bool
 	err := Run(context.Background(), Config{
 		SSH: []string{exe, "serve"}, Alias: "m", Editor: zedAt(exe),
@@ -915,6 +915,9 @@ func TestRunReady(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// serve opens two editors, which write into out after Run: wait for
+	// them, or TempDir's cleanup races them (flaked on a Mac).
+	editorURLs(t, out, 2)
 	if fmt.Sprint(got) != "[true false]" {
 		t.Errorf("Ready got %v, want [true false]", got)
 	}
