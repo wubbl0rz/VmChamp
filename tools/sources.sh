@@ -203,6 +203,21 @@ for spec in $alpine_named $alpine_pkgs; do
 	pkg_version "$spec"
 done
 [ -z "$stale" ] || problem "THIRD-PARTY.md does not name:$stale" "update THIRD-PARTY.md to $versions and $vversions"
+# The macOS bundle links libvncclient (GPL) into vmchamp-gpuview and libusb
+# (LGPL) into vmchamp-usbd: their source is the one in here, the viewer's
+# LibVNCServer tarball (the same sha256) and the libusb release tarball
+# that is Alpine's distfile (the same version).
+dversions=tools/vmassets-darwin/vmassets-darwin-arm64.versions
+[ -f "$dversions" ] || die "no $dversions"
+dvnc=$(field libvncserver 2 "$dversions")
+[ "$(field libvncserver 3 "$dversions")" = "sha256:$libvnc_sha256" ] ||
+	problem "the macOS bundle's LibVNCServer $dvnc is not the viewer's $libvnc_version (sha256 $libvnc_sha256): its source would not be in here" \
+		"build both bundles from the same LibVNCServer tarball"
+dusb=$(field libusb 2 "$dversions")
+pkg_version libusb:libusb-dev:apk
+[ "$dusb" = "${pv%-r*}" ] ||
+	problem "the macOS bundle's libusb $dusb is not the Linux bundle's (Alpine libusb $pv): its source would not be in here" \
+		"build both bundles with the same libusb version"
 # THIRD-PARTY-GO.txt and THIRD-PARTY.md's Go modules are those linked.
 if [ -n "$licence_check" ] && ! lic=$(go run ./tools/licences -check 2>&1); then
 	problem "$(printf '%s\n' "$lic" | sed '/^run: /d; /^exit status /d; s/^licences: //' | awk '{ printf "%s%s", (NR > 1 ? "; " : ""), $0 }')" \
@@ -265,15 +280,17 @@ else
 	get "https://download.qemu.org/$qt.sig" "$stage/qemu/$qt.sig" || die "no $qt.sig"
 fi
 mkdir -p "$stage/tools"
-# The build: tools/qemu-static and the Dockerfile with its stages. In a
+# The build: tools/qemu-static and the Dockerfile with its stages, the
+# viewer's (tools/viewer-static, tools/gpuview) and the macOS bundle's
+# (tools/vmassets-darwin: it links libusb and libvncclient). In a
 # git clone the files git has; in the release's context (the tag, no
 # .git) all of them but dl/ and out/.
 build_files() {
 	if git rev-parse --git-dir >/dev/null 2>&1; then
-		git ls-files -co --exclude-standard "$qs" "$vs" tools/gpuview tools/release/Dockerfile
+		git ls-files -co --exclude-standard "$qs" "$vs" tools/gpuview tools/vmassets-darwin tools/release/Dockerfile
 	else
-		find "$qs" "$vs" tools/gpuview tools/release/Dockerfile -type f ! -path "$qs/dl/*" ! -path "$qs/out/*" \
-			! -path "$vs/dl/*" ! -path "$vs/out/*" | sort
+		find "$qs" "$vs" tools/gpuview tools/vmassets-darwin tools/release/Dockerfile -type f ! -path "$qs/dl/*" ! -path "$qs/out/*" \
+			! -path "$vs/dl/*" ! -path "$vs/out/*" ! -path "tools/vmassets-darwin/out/*" | sort
 	fi
 }
 build_files | while read -r f; do
@@ -460,9 +477,15 @@ glib/                 GLib's release tarball (LGPL-2.1-or-later), linked
                       libmount, no NLS)
 viewer/               LibVNCServer's source (GPLv2: the tag's archive, of
                       which only libvncclient is built), linked statically
-                      into vmchamp-gpuview
+                      into vmchamp-gpuview, on Linux and on macOS
 tools/gpuview/        vmchamp-gpuview's source (GPLv3, vmchamp's own)
 tools/viewer-static/  the viewer's build.sh and its record
+tools/vmassets-darwin/ the macOS bundle's build.sh, record and patches
+                      (to libkrun, Apache-2.0, and imago, MIT): it links
+                      libvncclient (viewer/ above) into vmchamp-gpuview
+                      and libusb (alpine/, its distfile is the libusb
+                      release tarball it builds from) into vmchamp-usbd;
+                      the rest of its source is vmchamp's (the git tag)
 virtiofsd/            virtiofsd at $virtiofsd_tag, vendor/ = its crates:
                       virtiofsd itself is Apache-2.0 AND BSD-3-Clause, but
                       it links libseccomp and libcap-ng (LGPL) statically,
@@ -470,7 +493,8 @@ virtiofsd/            virtiofsd at $virtiofsd_tag, vendor/ = its crates:
                       it with a changed library: here, its source and all
                       that builds it
 alpine/v<release>/    the LGPL libraries from Alpine linked statically:
-                      libusb into QEMU, libseccomp into QEMU
+                      libusb into QEMU (and vmchamp-usbd on macOS),
+                      libseccomp into QEMU
                       and virtiofsd, libcap-ng into virtiofsd. aport/ =
                       APKBUILD and patches, at the aports commit in
                       APORTS-COMMIT; distfiles/ = the upstream sources.

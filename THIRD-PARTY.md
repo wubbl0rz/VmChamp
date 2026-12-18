@@ -51,6 +51,10 @@ other libraries are under permissive licenses (below) and ask for no
 source. The bundle is a release asset too, `viewer-amd64.tar.xz`,
 checked against `tools/viewer-static/viewer-amd64.sha256`.
 
+The macOS bundle's copyleft parts, libvncclient and libusb, are built
+from the same source files as these, and the tarball has its build
+(`tools/vmassets-darwin/`); see "The bundle for macOS" below.
+
 ## The programs in the bundle
 
 | Program | Version | License | Upstream |
@@ -124,6 +128,11 @@ EGL/GL libraries at run time (none of them is shipped):
 | libvncclient (VNC; only zlib: no TLS, JPEG, LZO or SASL) | LibVNCServer 0.9.15 | GPL-2.0-or-later |
 | libffi, PCRE2, zlib (GLib's, Ubuntu 22.04 packages) | see VERSIONS | MIT, BSD-3-Clause, Zlib |
 
+On Wayland it draws through the host's `libwayland-client`, the one SDL3
+loaded (looked up with dlsym, not linked); it is compiled against
+libwayland's `wayland-util.h` (MIT, Ubuntu's libwayland-dev, see
+VERSIONS).
+
 GLib's and LibVNCServer's source are in the sources tarball (`glib/`,
 `viewer/`), with what is needed to relink. It carries a key code
 table generated with keycodemapdb (from QEMU 11.1.4's
@@ -137,8 +146,11 @@ vmchamp for macOS (`vmchamp-darwin-arm64`) carries
 programs: `vmchamp-krun`, the USB helper `vmchamp-usbd` and the desktop
 window `vmchamp-gpuview`. Their own source is vmchamp's
 (`cmd/vmchamp-krun`, `cmd/vmchamp-usbd`, `cmd/vmchamp-gpuview`, GPLv3);
-libkrun, libusb, SDL3, libvncclient and the Go standard library
-(BSD-3-Clause) are linked into them. Releases ship the bundle as an asset too.
+libkrun, libusb, SDL3, libvncclient, the Go standard library and
+golang.org/x/sys (BSD-3-Clause, the same licence text as Go's; in
+`vmchamp-krun` and `vmchamp-usbd`, at the version in `go.mod`) are
+linked into them. `vmchamp-gpuview` carries the same keycodemapdb key
+table as on Linux (above). Releases ship the bundle as an asset too.
 `tools/vmassets-darwin/build.sh` builds it; every crate with its licence
 is in the bundle's `VERSIONS`
 (`tools/vmassets-darwin/vmassets-darwin-arm64.versions`).
@@ -149,12 +161,14 @@ is in the bundle's `VERSIONS`
 | The Rust crates it is built with (`Cargo.lock`) | as locked | each crate's own (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0) | https://crates.io |
 | The Rust standard library | Rust 1.100.1 | MIT OR Apache-2.0 | https://www.rust-lang.org |
 | krun-rutabaga-gfx (libkrun's copy of crosvm's rutabaga_gfx), in libkrun | v1.19.8 | BSD-3-Clause | https://github.com/libkrun/libkrun |
+| imago (libkrun's qcow2 code), patched, in libkrun | 0.2.6 (sha256 806cbce8c1481e696ef9edf13e8cb41fea77557607146f60f9ceba809ba36238) | MIT | https://crates.io/crates/imago |
 | libusb, in `vmchamp-usbd` | 1.0.30 (sha256 fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf) | LGPL-2.1-or-later | https://github.com/libusb/libusb |
 | SDL3, in `vmchamp-gpuview` | 3.4.22 (sha256 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427) | Zlib | https://github.com/libsdl-org/SDL |
 | libvncclient of LibVNCServer, in `vmchamp-gpuview` | 0.9.15 (sha256 62352c7795e231dfce044beb96156065a05a05c974e5de9e023d688d8ff675d7) | GPL-2.0-or-later | https://github.com/LibVNC/libvncserver |
 
 Our patches (`tools/vmassets-darwin/patches/`) are under the license of
-the files they change, Apache-2.0.
+the files they change: Apache-2.0 for libkrun's, MIT for imago's
+(`patches/imago/`).
 
 All of these are compatible with the GPLv3. libusb (LGPL-2.1) is linked
 statically into a GPLv3 program whose whole source, with the build script
@@ -162,8 +176,13 @@ that relinks it against any libusb, is vmchamp's; the others but
 libvncclient ask for no source with a binary, but for their notices: the bundle's `THIRD-PARTY.txt` has the
 licence texts and NOTICE files of every crate (krun-rutabaga-gfx's own
 too), of libkrun, SDL3, LibVNCServer, Rust's and Go's standard library.
-libvncclient (GPL-2.0-or-later) is used under the GPLv3; its source is at
-the link above, and build.sh rebuilds `vmchamp-gpuview` with it.
+libvncclient (GPL-2.0-or-later) is used under the GPLv3. The sources
+tarball of each release holds the source of both: `viewer/` has the
+LibVNCServer tarball (the same sha256 as above), `alpine/` has the
+libusb 1.0.30 release tarball (Alpine's distfile, the same file), and
+`tools/vmassets-darwin/` the build that links them; `tools/sources.sh
+--check` fails when the macOS bundle has another version of either than
+the Linux bundles.
 
 ## Go modules linked into vmchamp
 
