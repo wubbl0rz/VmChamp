@@ -126,9 +126,14 @@ func TestClaudeRenewNeverForwardsRefresh(t *testing.T) {
 	ends := farEnds()
 	fakeLogin(t, loginPath, old, ends)
 	countRefresh(t, func() { fakeLogin(t, loginPath, renewed, ends) })
-	machinePath := watchMachine(t, "vmchamp-api", always, log)
+	machine, machinePath := fakeClaudeMachine(t)
+	stop := runWatcher(t, func(ctx context.Context) { watchClaudeMachine(ctx, machine, "vmchamp-api", always, log.say) })
 	eventually(t, "the machine has the renewed token", func() bool { return machineToken(machinePath).Same(renewed) })
 	eventually(t, "the login machine stopped", func() bool { return lm.stops.Load() == 1 })
+	// The bridge ends before the files are looked at: it may be noting the
+	// machine's new token (a temp file, renamed), which the walk would
+	// catch half-way.
+	stop()
 
 	files := []string{machinePath}
 	for _, f := range []func() (string, error){authDir, claudeDir} {
