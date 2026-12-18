@@ -57,7 +57,9 @@ func TestCodexOwnStartPaced(t *testing.T) {
 	codexOwnGap = time.Hour
 	fakeCodexLogin(t, loginPath, fakeCodexToken(1, time.Hour, 30*time.Hour), fakeCodexRefresh)
 	refreshes := codexRenews(t, loginPath, fakeCodexToken(2, time.Minute, 30*time.Hour), nil)
-	watchCodexTest(t, "vmchamp-api", always, log)
+	machine, _ := fakeCodexMachine(t)
+	bridge := func(ctx context.Context) { watchCodexMachine(ctx, machine, "vmchamp-api", always, log.say) }
+	stop := runWatcher(t, bridge)
 	eventually(t, "renewed once", func() bool { return lm.stops.Load() == 1 && refreshes.Load() == 1 })
 	time.Sleep(150 * time.Millisecond)
 	if lm.starts.Load() != 1 || refreshes.Load() != 1 {
@@ -66,7 +68,10 @@ func TestCodexOwnStartPaced(t *testing.T) {
 	if !codexOwnPaced(time.Now()) {
 		t.Error("the start is not noted")
 	}
+	// The gap is read by the bridge: changed only while none runs.
+	stop()
 	codexOwnGap = 5 * time.Millisecond
+	runWatcher(t, bridge)
 	eventually(t, "again after the gap", func() bool { return lm.starts.Load() >= 2 })
 }
 
