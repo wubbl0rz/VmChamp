@@ -7,10 +7,8 @@ import (
 	"testing"
 )
 
-// ioregPortRE is a location as ParseIOReg writes it; a negative
-// locationID ("-0000001") is let through (ioreg's own output never has
-// one, and internal/usb is part of the recorded usbd bundle's source sum).
-var ioregPortRE = regexp.MustCompile(`^-?[0-9a-f]{7,8}$`)
+// ioregPortRE is a location as ParseIOReg writes it: 8 hex digits.
+var ioregPortRE = regexp.MustCompile(`^[0-9a-f]{8}$`)
 
 // FuzzParseIOReg: whatever ioreg prints, ParseIOReg reads it or fails,
 // never panics; each device has a location of hex digits, a bus and
