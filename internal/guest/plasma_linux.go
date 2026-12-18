@@ -557,15 +557,35 @@ func edidRefresh(dir, out, m string) string {
 }
 
 func dtdRefresh(b []byte, m string) string {
-	if len(b) < 72 {
-		return ""
+	// The detailed timings of the base block, then the DisplayID
+	// extension (block 2) that QEMU writes instead when the pixel clock
+	// does not fit a DTD (655.35 MHz: 1920x1080 at 240 Hz).
+	for off := 54; off+18 <= 126 && off+18 <= len(b); off += 18 {
+		d := b[off : off+18]
+		clk := int(d[0]) | int(d[1])<<8 // 10 kHz
+		if clk == 0 {
+			continue // not a timing
+		}
+		ha := int(d[2]) | int(d[4]>>4)<<8
+		hb := int(d[3]) | int(d[4]&0xf)<<8
+		va := int(d[5]) | int(d[7]>>4)<<8
+		vb := int(d[6]) | int(d[7]&0xf)<<8
+		if hz := refreshOf(clk, ha, hb, va, vb, m); hz != "" {
+			return hz
+		}
 	}
-	d := b[54:72]
-	clk := int(d[0]) | int(d[1])<<8 // 10 kHz
-	ha := int(d[2]) | int(d[4]>>4)<<8
-	hb := int(d[3]) | int(d[4]&0xf)<<8
-	va := int(d[5]) | int(d[7]>>4)<<8
-	vb := int(d[6]) | int(d[7]&0xf)<<8
+	if len(b) >= 384 && b[256] == 0x70 && b[261] == 0x03 {
+		d := b[256:]
+		le := func(i int) int { return int(d[i]) | int(d[i+1])<<8 }
+		clk := int(d[8]) | int(d[9])<<8 | int(d[10])<<16
+		return refreshOf(clk, le(12)+1, le(14)+1, le(20)+1, le(22)+1, m)
+	}
+	return ""
+}
+
+// refreshOf is "@HZ" of a timing (clock in 10 kHz, active and blank
+// pixels) when its size is m, else "".
+func refreshOf(clk, ha, hb, va, vb int, m string) string {
 	if clk == 0 || fmt.Sprintf("%dx%d", ha, va) != m {
 		return ""
 	}

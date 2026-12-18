@@ -125,6 +125,22 @@ func TestDTDRefresh(t *testing.T) {
 	if got := dtdRefresh(b[:60], "1280x720"); got != "" {
 		t.Errorf("short: %q", got)
 	}
+	// 1920x1080 at 240 Hz: the clock does not fit a DTD, QEMU writes no
+	// DTD for it but a DisplayID extension (edid-generate.c's timings:
+	// blank 35 % of x, 3.5 % of y; clock = Hz*1000 * htotal * vtotal / 1e7)
+	l := make([]byte, 384)
+	d := l[256:]
+	d[0], d[1], d[2], d[3], d[5], d[7] = 0x70, 0x13, 23, 0x03, 0x03, 0x14
+	clk := 240000 * (1920 + 672) * (1080 + 37) / 10000000
+	d[8], d[9], d[10] = byte(clk), byte(clk>>8), byte(clk>>16)
+	put := func(i, v int) { d[i], d[i+1] = byte(v), byte(v>>8) }
+	put(12, 1920-1)
+	put(14, 672-1)
+	put(20, 1080-1)
+	put(22, 37-1)
+	if got := dtdRefresh(l, "1920x1080"); got != "@239.999" && got != "@240.000" {
+		t.Errorf("DisplayID 1920x1080@240: %q", got)
+	}
 }
 
 func TestNativeGPUNoDevice(t *testing.T) {
