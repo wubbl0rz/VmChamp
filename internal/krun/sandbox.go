@@ -2,6 +2,7 @@ package krun
 
 import (
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -13,7 +14,7 @@ import (
 // the Mac's user. So nothing but the files of its Spec is open to it, and a
 // hole in any of libkrun's devices leads no further either.
 
-// Sandbox is the profile for s, whose paths must be real ones (no links: the
+// Sandbox is the profile for s, for this process, whose paths must be real ones (no links: the
 // kernel compares them with what a file is called in the end), and the
 // values of its params, as name, value, name, value, ….
 func (s Spec) Sandbox() (profile string, params []string) {
@@ -61,9 +62,10 @@ func (s Spec) Sandbox() (profile string, params []string) {
 	}
 	if s.Display != nil {
 		allow(serve, "literal", s.Display.Socket)
-		// The frames' shared memory (ShmPrefix): made, sized, mapped and
-		// unlinked at once; the viewer gets it as an fd.
-		allow("ipc-posix-shm-read* ipc-posix-shm-write-create ipc-posix-shm-write-data ipc-posix-shm-write-unlink", "ipc-posix-name-prefix", ShmPrefix)
+		// The frames' shared memory (ShmPrefix and this process's pid: not
+		// another vm's): made, sized, mapped and unlinked at once; the
+		// viewer gets it as an fd.
+		allow("ipc-posix-shm-read* ipc-posix-shm-write-create ipc-posix-shm-write-data ipc-posix-shm-write-unlink", "ipc-posix-name-prefix", ShmPrefix+strconv.Itoa(os.Getpid())+".")
 	}
 	allow(write, "literal", s.PidFile)
 	return b.String(), params
