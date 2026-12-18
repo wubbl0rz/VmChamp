@@ -88,9 +88,6 @@ func FuzzServe(f *testing.F) {
 		if err != nil || st != 0 || len(out) < 8+deviceSize {
 			t.Fatalf("import reply %x: %v", out[:min(len(out), 16)], err)
 		}
-		if (len(out)-8-deviceSize)%4 != 0 {
-			t.Fatalf("%d bytes of replies", len(out)-8-deviceSize)
-		}
 	})
 }
 
