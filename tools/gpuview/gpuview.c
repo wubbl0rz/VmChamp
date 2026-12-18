@@ -41,6 +41,9 @@
  *
  * --paste ARG (repeated) is the command that sets the guest's clipboard
  * from stdin, run on a paste key (see "paste" below); none: no paste.
+ * --copy ARG (repeated) is the command that prints the guest's copies
+ * (see "copy" below), run while the window is open; none: the source's
+ * own way, if it has one.
  *
  * Debug: --dump-frame FILE writes the frame shown as PNG (after changes,
  * at most every 200 ms), for tests without a screen grabber.
@@ -56,12 +59,15 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <limits.h>
+#include <fcntl.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <SDL3/SDL.h>
@@ -71,7 +77,7 @@
 
 #define PROG "vmchamp-gpuview"
 #define USAGE \
-	"  " PROG " --fd N --title TEXT [--paste ARG]... [--no-clipboard]\n" \
+	"  " PROG " --fd N --title TEXT [--paste ARG]... [--copy ARG]... [--no-clipboard]\n" \
 	"  " PROG " --vnc SOCKET --title TEXT [--no-clipboard]\n"
 
 #define DRM_MOD_INVALID 0x00ffffffffffffffULL
@@ -1962,6 +1968,114 @@ static void paste_start(void)
 	SDL_DetachThread(t);
 }
 
+/* ---- copy: the guest's copies to the host ----
+ *
+ * The --copy command (vmchamp's internal gpu-copy: vmchamp-plasma watch
+ * over ssh) runs while the window is open and prints each copy in the
+ * guest as a line with its length and the text (UTF-8, at most PASTE_MAX
+ * bytes); "-" is a copy that is no text. Each goes as C_CLIPBOARD to
+ * the loop, which sets the host's clipboard only while the window has
+ * the focus (see the top). */
+
+static const char **copy_argv; /* NULL: no copy command */
+static pid_t copy_pid;
+
+/* Reads exactly n bytes (blocking); false at the end or on an error. */
+static bool read_full(int fd, void *buf, size_t n)
+{
+	char *p = buf;
+	while (n) {
+		ssize_t r = read(fd, p, n);
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r <= 0)
+			return false;
+		p += r;
+		n -= (size_t)r;
+	}
+	return true;
+}
+
+/* On a thread: the command's frames to the loop, until it ends. */
+static int copy_thread(void *data)
+{
+	int fd = (int)(intptr_t)data;
+	for (;;) {
+		char line[16];
+		size_t n = 0;
+		for (;;) {
+			if (n == sizeof(line) - 1 || !read_full(fd, line + n, 1))
+				goto end;
+			if (line[n] == '\n')
+				break;
+			n++;
+		}
+		line[n] = 0;
+		if (!strcmp(line, "-"))
+			continue;
+		char *e;
+		long len = strtol(line, &e, 10);
+		if (!n || *e || len < 0 || len > PASTE_MAX)
+			goto end;
+		Cmd *c = view_cmd(C_CLIPBOARD, (size_t)len);
+		if (!read_full(fd, c->data, (size_t)len)) {
+			SDL_free(c);
+			goto end;
+		}
+		if (len)
+			view_post(c);
+		else
+			SDL_free(c);
+	}
+end:
+	close(fd);
+	if (S.debug)
+		fprintf(stderr, "copy: the guest's copies ended\n");
+	return 0;
+}
+
+/* Starts the copy command, its stdout to copy_thread; fd (the source's
+ * socket) is not handed on. */
+static void copy_start(int fd)
+{
+	int p[2];
+	if (pipe2(p, O_CLOEXEC) < 0) {
+		fprintf(stderr, "warning: copy: pipe · %s\n", strerror(errno));
+		return;
+	}
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+	posix_spawn_file_actions_adddup2(&fa, p[1], 1);
+	if (fd > 2)
+		posix_spawn_file_actions_addclose(&fa, fd);
+	extern char **environ;
+	int err = posix_spawn(&copy_pid, copy_argv[0], &fa, NULL, (char *const *)copy_argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	close(p[1]);
+	if (err) {
+		copy_pid = 0;
+		close(p[0]);
+		fprintf(stderr, "warning: copy: %s · %s\n", copy_argv[0], strerror(err));
+		return;
+	}
+	SDL_Thread *t = SDL_CreateThread(copy_thread, "copy", (void *)(intptr_t)p[0]);
+	if (!t) {
+		close(p[0]);
+		return;
+	}
+	SDL_DetachThread(t);
+}
+
+static void copy_stop(void)
+{
+	if (!copy_pid)
+		return;
+	kill(copy_pid, SIGTERM);
+	waitpid(copy_pid, NULL, 0);
+	copy_pid = 0;
+}
+
 /* Ctrl+Alt+F: fullscreen on and off (as QEMU's GTK UI); the F does not
  * reach the guest, Ctrl and Alt do (pressed and released, no harm). */
 static bool fullscreen_key(const SDL_KeyboardEvent *k)
@@ -2044,7 +2158,12 @@ static void handle_cmd(Cmd *c)
 			break;
 		}
 		char *t = SDL_strndup((const char *)c->data, c->len);
-		if (t) {
+		/* What the host has already (the guest's echo of a paste):
+		 * left as it is. */
+		char *have = t && SDL_HasClipboardText() ? SDL_GetClipboardText() : NULL;
+		bool same = have && !strcmp(have, t);
+		SDL_free(have);
+		if (t && !same) {
 			SDL_free(paste_last); /* the guest's own copy: pasted there as is */
 			paste_last = SDL_strdup(t);
 			SDL_SetClipboardText(t);
@@ -2290,17 +2409,17 @@ int main(int argc, char **argv)
 {
 	const char *fdarg = NULL, *vnc = NULL;
 	V.title = "vmchamp";
-	static const char *paste[64];
-	int npaste = 0;
+	static const char *paste[64], *copy[64];
+	int npaste = 0, ncopy = 0;
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i], *v = NULL;
 		if (!strcmp(a, "--no-clipboard")) {
 			V.no_clip = true;
 			continue;
 		}
-		const char *opts[] = { "--fd", "--title", "--dump-frame", "--paste", "--vnc" };
+		const char *opts[] = { "--fd", "--title", "--dump-frame", "--paste", "--vnc", "--copy" };
 		int which = -1;
-		for (int o = 0; o < 5; o++) {
+		for (int o = 0; o < 6; o++) {
 			size_t l = strlen(opts[o]);
 			if (!strncmp(a, opts[o], l) && (a[l] == 0 || a[l] == '=')) {
 				which = o;
@@ -2329,13 +2448,19 @@ int main(int argc, char **argv)
 			V.dump = v;
 		else if (which == 4)
 			vnc = v;
-		else if (npaste < (int)SDL_arraysize(paste) - 1)
+		else if (which == 5) {
+			if (ncopy == (int)SDL_arraysize(copy) - 1)
+				return usage_error("too many %s", "--copy");
+			copy[ncopy++] = v;
+		} else if (npaste < (int)SDL_arraysize(paste) - 1)
 			paste[npaste++] = v;
 		else
 			return usage_error("too many %s", "--paste");
 	}
 	if (npaste)
 		paste_argv = paste;
+	if (ncopy && !V.no_clip)
+		copy_argv = copy;
 	/* "p · vmchamp · Ctrl+Alt+F: fullscreen": the machine, whose window
 	 * it is, and the one key the viewer has. */
 	static char title[256];
@@ -2344,8 +2469,8 @@ int main(int argc, char **argv)
 	else
 		snprintf(title, sizeof(title), "%s · vmchamp · Ctrl+Alt+F: fullscreen", V.title);
 	V.title = title;
-	if (vnc && (fdarg || npaste))
-		return usage_error("%s goes without --fd and --paste", "--vnc");
+	if (vnc && (fdarg || npaste || ncopy))
+		return usage_error("%s goes without --fd, --paste and --copy", "--vnc");
 	if (vnc) {
 		src = &src_vnc;
 		source_args.host = vnc;
@@ -2424,6 +2549,8 @@ int main(int argc, char **argv)
 		SDL_DetachThread(st);
 	if (!src->start())
 		return 1;
+	if (copy_argv)
+		copy_start(source_args.fd);
 	timer_set(T_SHOW, 1000);
 
 	while (!V.quit) {
@@ -2451,6 +2578,7 @@ int main(int argc, char **argv)
 	/* Nothing stays pressed in the guest. */
 	release_all();
 	answer_pending();
+	copy_stop();
 	src->stop();
 	cache_flush();
 	maps_flush();

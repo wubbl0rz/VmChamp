@@ -12,14 +12,16 @@ section after the version it tags).
   host's GPU, and `start --desktop` shows its KDE Plasma (feature
   `desktop-gpu`: CachyOS's KDE, CachyOS only) in vmchamp's own viewer;
   setup refuses it on a host without an AMD GPU, `status` shows it. The desktop takes the
-  host's keyboard layout, follows the viewer's window size, and pastes
-  with wl-copy or xclip, so other desktops (labwc, X) work too.
+  host's keyboard layout, follows the viewer's window size, pastes with
+  wl-copy or xclip, and its copies reach the host's clipboard while the
+  viewer has the focus, so other desktops (labwc, X) work too.
   More: guide/setup.md, guide/start.md.
 
 - `vmchamp start --desktop` shows VNC desktops in vmchamp's own viewer
   too (TigerVNC is no longer bundled); the machine's copies reach the
   host's clipboard only while its window has the focus (copies only, not
-  every selection); Ctrl+Alt+F is fullscreen (the title says so), the
+  every selection: xterm copies with Ctrl+Shift+C, pastes with
+  Ctrl+Shift+V); Ctrl+Alt+F is fullscreen (the title says so), the
   window has vmchamp's icon; on a host without GPU (X11) it draws without OpenGL, at a
   fraction of the CPU. More: guide/start.md.
 

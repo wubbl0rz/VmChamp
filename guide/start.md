@@ -157,9 +157,11 @@ hold.
   clipboard (wl-copy on Wayland, xclip on X, whichever desktop runs),
   then the key goes on. Only on these keys in the focused
   window, never in the background; the same text is not sent twice, so a
-  copy made in the machine in between stays its paste. Off with
-  [clipboard](setup.md#settings) `no`. Copying out of the machine:
-  `vmchamp-copy`.
+  copy made in the machine in between stays its paste. Copying out: what
+  you copy in the machine (Ctrl+C, Ctrl+Shift+C in Konsole; not a mere
+  selection) reaches the host's clipboard while the viewer's window has
+  the focus, text up to 1 MiB; copies made while it has none are
+  dropped. Off both ways with [clipboard](setup.md#settings) `no`.
 - The keyboard: the desktop gets your host's layout and variant (KDE's or
   GNOME's setting, else the system's) when it starts; the viewer sends
   keys by their position. The screen follows the viewer's window size.

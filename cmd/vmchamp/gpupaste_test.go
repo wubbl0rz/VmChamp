@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/project"
@@ -38,11 +42,11 @@ func gpuPasteProject(t *testing.T, clip settings.Clipboard) (*project.Project, s
 }
 
 func TestGPUViewerPasteArgs(t *testing.T) {
-	if args := gpuViewerArgs("app", nil); slices.Contains(args, "--paste") {
+	if args := gpuViewerArgs("app", nil, nil); slices.Contains(args, "--paste") || slices.Contains(args, "--copy") {
 		t.Errorf("no paste command: %q", args)
 	}
-	args := gpuViewerArgs("app", []string{"/x/vmchamp", "internal", "gpu-paste"})
-	want := []string{"--fd", "3", "--title", "app", "--paste", "/x/vmchamp", "--paste", "internal", "--paste", "gpu-paste"}
+	args := gpuViewerArgs("app", []string{"/x/vmchamp", "internal", "gpu-paste"}, []string{"/x/vmchamp", "gpu-copy"})
+	want := []string{"--fd", "3", "--title", "app", "--paste", "/x/vmchamp", "--paste", "internal", "--paste", "gpu-paste", "--copy", "/x/vmchamp", "--copy", "gpu-copy"}
 	if !slices.Equal(args, want) {
 		t.Errorf("args %q, want %q", args, want)
 	}
@@ -55,6 +59,10 @@ func TestGPUViewerPasteArgs(t *testing.T) {
 		}
 		if on && !slices.Equal(cmd[1:], []string{"internal", "gpu-paste", path, "/c/ssh.conf", "app.vmchamp"}) {
 			t.Errorf("clipboard=%s: paste command %q", clip, cmd)
+		}
+		cp := gpuCopyCommand(p, "/c/ssh.conf", "app.vmchamp")
+		if (cp != nil) != on || on && !slices.Equal(cp[1:], []string{"internal", "gpu-copy", path, "/c/ssh.conf", "app.vmchamp"}) {
+			t.Errorf("clipboard=%s: copy command %q", clip, cp)
 		}
 	}
 }
@@ -103,5 +111,71 @@ func TestRunGPUPaste(t *testing.T) {
 	}
 	if err := run(filepath.Join(t.TempDir(), "missing.toml"), "secret"); err == nil || len(sent) != 0 {
 		t.Errorf("no settings: err %v, sent %q", err, sent)
+	}
+}
+
+// Security (GPU copy): internal gpu-copy passes only text frames on, at
+// most guest.PlasmaPasteMax bytes, nothing with clipboard=no (read for
+// each copy), and ends with the viewer.
+func TestRunGPUCopy(t *testing.T) {
+	_, path := gpuPasteProject(t, settings.ClipboardYes)
+	var frames bytes.Buffer
+	for _, b := range [][]byte{[]byte("one"), nil, []byte("a\xff"), []byte("twö\nlines")} {
+		guest.WriteClipFrame(&frames, b)
+	}
+	machine := frames.String()
+	calls := 0
+	var out bytes.Buffer
+	gpuCopyStdout = &out
+	var gone atomic.Bool
+	gpuCopyParentGone = func(int) bool { return gone.Load() }
+	gpuCopyRetry = [2]time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() {
+		gpuCopySSH, gpuCopyStdout = sshMachine, os.Stdout
+		gpuCopyParentGone = func(ppid int) bool { return os.Getppid() != ppid }
+		gpuCopyRetry = [2]time.Duration{2 * time.Second, 30 * time.Second}
+	})
+	gpuCopySSH = func(ctx context.Context, conf, alias, command string, _ io.Reader, w io.Writer) error {
+		calls++
+		if command != guest.PlasmaCommand+" watch" || conf != "/c/ssh.conf" || alias != "app.vmchamp" {
+			t.Errorf("ssh %s %s %q", conf, alias, command)
+		}
+		if calls == 1 {
+			io.WriteString(w, machine)
+			return nil
+		}
+		// The second watch: clipboard=no meanwhile; then the viewer ends.
+		s, _ := settings.Load(path)
+		s.Clipboard = settings.ClipboardNo
+		s.Save(path, filepath.Dir(path))
+		io.WriteString(w, machine)
+		gone.Store(true)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	done := make(chan error, 1)
+	go func() { done <- runGPUCopy(context.Background(), []string{path, "/c/ssh.conf", "app.vmchamp"}) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("gpu-copy did not end with the viewer")
+	}
+	r := bufio.NewReader(&out)
+	var got []string
+	for {
+		b, err := guest.ReadClipFrame(r)
+		if err != nil {
+			break
+		}
+		got = append(got, string(b))
+	}
+	if want := []string{"one", "twö\nlines"}; !slices.Equal(got, want) {
+		t.Errorf("frames %q, want %q (the text of the first watch only)", got, want)
+	}
+	if calls != 2 {
+		t.Errorf("%d watches, want 2", calls)
 	}
 }

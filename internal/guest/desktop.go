@@ -58,14 +58,17 @@ the host with: vmchamp start --desktop
 
 // desktopResources are the X resources the session merges (xrdb): a
 // dark xterm in the wallpaper's tones, the cursor in vmchamp's gold
-// (ui.LogoStops), a readable font. Lines of "name: value", without
-// quotes (they go into a double-quoted word of a single-quoted sh -c).
+// (ui.LogoStops), a readable font; a selection stays the machine's
+// (PRIMARY, middle click), Ctrl+Shift+C copies it to the clipboard
+// (which reaches the host), Ctrl+Shift+V pastes the clipboard. Lines of
+// "name: value", without quotes (they go into a double-quoted word of a single-quoted sh -c).
 const desktopResources = `XTerm*faceName: DejaVu Sans Mono
 XTerm*faceSize: 11
 XTerm*background: #161b22
 XTerm*foreground: #c9d1d9
 XTerm*cursorColor: #fcd23c
-XTerm*selectToClipboard: true
+XTerm*selectToClipboard: false
+XTerm*VT100.translations: #override Ctrl Shift <Key>C: copy-selection(CLIPBOARD) \n Ctrl Shift <Key>V: insert-selection(CLIPBOARD)
 XTerm*saveLines: 10000`
 
 // desktopSession is the session, run detached (setsid) by Desktop's

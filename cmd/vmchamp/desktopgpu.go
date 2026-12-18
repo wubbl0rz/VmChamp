@@ -10,6 +10,7 @@ package main
 // attaches again.
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -17,9 +18,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -46,12 +49,124 @@ var gpuViewer = func() (string, error) {
 // window title (the machine's name) and paste, the command that puts its
 // stdin into the machine's clipboard (one --paste per word; none: the
 // viewer pastes nothing from the host).
-func gpuViewerArgs(title string, paste []string) []string {
+func gpuViewerArgs(title string, paste, copy []string) []string {
 	args := []string{"--fd", strconv.Itoa(gpuViewerFd), "--title", title}
 	for _, a := range paste {
 		args = append(args, "--paste", a)
 	}
+	for _, a := range copy {
+		args = append(args, "--copy", a)
+	}
 	return args
+}
+
+// gpuCopyCommand is the viewer's copy command for p (internal
+// gpu-copy), none with clipboard=no: the machine's copies, as frames
+// (guest.WriteClipFrame) on its stdout.
+func gpuCopyCommand(p *project.Project, conf, alias string) []string {
+	cmd := gpuPasteCommand(p, conf, alias)
+	if cmd == nil {
+		return nil
+	}
+	cmd[2] = "gpu-copy"
+	return cmd
+}
+
+// gpuCopyRetry: how long internal gpu-copy waits before it asks again
+// when the machine's watch ended (the session restarts, the machine
+// stops): from the first to the last, doubling.
+var gpuCopyRetry = [2]time.Duration{2 * time.Second, 30 * time.Second}
+
+// gpuCopySSH runs the watch in the machine (sshMachine), gpuCopyStdout
+// gets the frames; tests replace both.
+var (
+	gpuCopySSH              = sshMachine
+	gpuCopyStdout io.Writer = os.Stdout
+)
+
+// gpuCopyParentGone tells whether the viewer that started internal
+// gpu-copy ended (its parent changed); tests replace it.
+var gpuCopyParentGone = func(ppid int) bool { return os.Getppid() != ppid }
+
+// runGPUCopy is internal gpu-copy SETTINGS CONF ALIAS, which the GPU
+// viewer runs while it is open: vmchamp-plasma watch in the machine, each
+// copy there (UTF-8 text, at most guest.PlasmaPasteMax bytes) as a frame
+// on stdout, for the viewer, which sets the host's clipboard only while
+// its window has the focus. Nothing passes with clipboard=no (read again
+// for each copy). It asks again when the watch ends, and ends with the
+// viewer.
+func runGPUCopy(ctx context.Context, args []string) error {
+	fl := newFlags("internal gpu-copy")
+	parseFlags(fl, args)
+	if fl.NArg() != 3 {
+		commandError(fl.Name(), "want SETTINGS CONF ALIAS")
+	}
+	// The viewer ends it with SIGTERM: the ssh ends with it (the context).
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ppid := os.Getppid()
+	go func() {
+		for ctx.Err() == nil {
+			if gpuCopyParentGone(ppid) {
+				cancel()
+				return
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(2 * time.Second):
+			}
+		}
+	}()
+	wait := gpuCopyRetry[0]
+	for ctx.Err() == nil {
+		if _, err := os.Stat(fl.Arg(0)); err != nil || clipOffAt(fl.Arg(0)) {
+			return nil
+		}
+		pr, pw := io.Pipe()
+		done := make(chan error, 1)
+		go func() {
+			err := gpuCopySSH(ctx, fl.Arg(1), fl.Arg(2), guest.PlasmaCommand+" watch", nil, pw)
+			pw.CloseWithError(io.EOF)
+			done <- err
+		}()
+		got, err := gpuCopyRelay(bufio.NewReader(pr), gpuCopyStdout, fl.Arg(0))
+		pr.CloseWithError(io.ErrClosedPipe)
+		<-done
+		if err != nil {
+			return err // the viewer is gone
+		}
+		if got {
+			wait = gpuCopyRetry[0]
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, gpuCopyRetry[1])
+	}
+	return nil
+}
+
+// gpuCopyRelay passes the machine's frames from r on to w, the text only
+// and nothing with clipboard=no (settings at path); got: a frame came.
+// An error only when w fails (the viewer is gone); the machine's side
+// ending or sending garbage ends it without one.
+func gpuCopyRelay(r *bufio.Reader, w io.Writer, path string) (got bool, err error) {
+	for {
+		b, err := guest.ReadClipFrame(r)
+		if err != nil {
+			return got, nil
+		}
+		got = true
+		if b = guest.ClipText(b); b == nil || clipOffAt(path) {
+			continue
+		}
+		if err := guest.WriteClipFrame(w, b); err != nil {
+			return got, err
+		}
+	}
 }
 
 // gpuPasteCommand is the viewer's paste command for p (internal
@@ -181,7 +296,7 @@ func openGPUDesktop(ctx context.Context, conf string, p *project.Project) error 
 	}
 	defer log.Close()
 	alias := thisSetup().Alias(p.Name)
-	c := exec.Command(viewer, gpuViewerArgs(p.Name, gpuPasteCommand(p, conf, alias))...)
+	c := exec.Command(viewer, gpuViewerArgs(p.Name, gpuPasteCommand(p, conf, alias), gpuCopyCommand(p, conf, alias))...)
 	c.ExtraFiles = []*os.File{sock} // gpuViewerFd
 	c.Stdout, c.Stderr = log, log
 	c.SysProcAttr = detachedProc()

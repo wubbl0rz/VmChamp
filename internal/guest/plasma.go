@@ -58,7 +58,7 @@ var ErrPlasmaStopped = errors.New("Plasma does not run")
 const PlasmaPasteMax = 1 << 20
 
 // PlasmaUsage is vmchamp-plasma's help.
-const PlasmaUsage = `usage: vmchamp-plasma start [--keyboard LAYOUT[:VARIANT]]|stop|status|paste
+const PlasmaUsage = `usage: vmchamp-plasma start [--keyboard LAYOUT[:VARIANT]]|stop|status|paste|watch
 
 KDE Plasma (Wayland) on this machine GPU screen (feature desktop-gpu, setting
 gpu): a session of yours on seat0, as after a login there. It runs until
@@ -74,6 +74,9 @@ viewer keeps it.
   paste    put stdin (UTF-8 text, at most 1 MiB) into its clipboard
            (wl-copy on Wayland, xclip on X, whichever desktop); the
            host's viewer runs it on a paste key (Ctrl+V)
+  watch    print each copy into its clipboard (not the selection) from
+           now on, for the host's viewer, which puts it into the host's
+           clipboard while its window has the focus
 
 Another session instead of Plasma: a drop-in of the unit with
 ExecStart=/.vmchamp/vmchamp internal guest plasma session COMMAND...

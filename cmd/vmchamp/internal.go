@@ -29,6 +29,7 @@ func internalCommands() map[string]func(context.Context, []string) error {
 		"popup":            runPopup,        // the bridge's question window (X11)
 		"desktop-view":     runDesktopView,  // start --desktop's viewer and its forward
 		"gpu-paste":        runGPUPaste,     // the GPU viewer's paste into the machine
+		"gpu-copy":         runGPUCopy,      // the machine's copies for the GPU viewer
 		"login-start":      loginStart,      // auth's start of the login machine
 		"login-make":       loginMake,       // its first start
 		"login-stop":       loginStop,       // its stop

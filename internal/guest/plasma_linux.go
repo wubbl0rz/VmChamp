@@ -2,6 +2,7 @@ package guest
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image/jpeg"
@@ -51,6 +52,16 @@ func Plasma(w io.Writer, args []string) error {
 			return ErrUsage
 		}
 		return plasmaPaste(plasmaStdin)
+	case "watch":
+		if len(args) != 1 {
+			return ErrUsage
+		}
+		return plasmaWatch(context.Background(), w)
+	case "copied":
+		if len(args) != 1 {
+			return ErrUsage
+		}
+		return plasmaCopied(plasmaStdin, w, os.Getenv("CLIPBOARD_STATE"))
 	case "start":
 		switch {
 		case len(args) == 3 && args[1] == "--keyboard":
