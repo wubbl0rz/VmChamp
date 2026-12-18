@@ -57,13 +57,11 @@ type VMSpec struct {
 	// QMP socket usbQMPFile. Only then: its emulation is surface a guest
 	// could poke at.
 	USB bool
-	// GPU: the setting gpu ("" none, GPUNative): gpuArgs, the render
-	// node as fd gpuRenderFd, and qemu confined (QemuConfine) in
-	// MachineDir, the machine's dir.
-	GPU        string
-	MachineDir string
-	GPUMemMiB  int    // the GPU memory budget (GPUMemMiB)
-	GPUNode    string // the host's render node (GPURenderNode)
+	// GPU: the setting gpu ("" none, GPUNative): gpuArgs and qemu
+	// confined to its own files (QemuConfine).
+	GPU       string
+	GPUMemMiB int    // the GPU memory budget (GPUMemMiB)
+	GPUNode   string // the host's render node (GPURenderNode)
 	// Display: a screen (2D), a keyboard and a tablet, which
 	// vmchamp-gpuview shows (DisplaySocket). Only libkrun on macOS has it
 	// (krunSpec); QEMU ignores it.
@@ -230,8 +228,6 @@ func checkSpec(s VMSpec) error {
 		return fmt.Errorf("vm %s: a GPU machine needs a GPU memory budget", s.Name)
 	case s.GPU != "" && (s.GPUNode == "" || strings.Contains(s.GPUNode, ",")):
 		return fmt.Errorf("vm %s: a GPU machine needs its render node", s.Name)
-	case s.GPU != "" && s.MachineDir == "":
-		return fmt.Errorf("vm %s: a GPU machine needs its machine dir (confined qemu)", s.Name)
 	}
 	for _, sh := range s.Shares {
 		if sh.Tag == "" || sh.Dir == "" {

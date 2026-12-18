@@ -23,7 +23,8 @@ import (
 //     sockets (a datagram sendto() reaches any path, e.g. journald; audit
 //     VV-2). Landlock (up to ABI 6) cannot restrict connect()/sendto() on
 //     path unix sockets, so without this the process reaches every socket of
-//     the user (QEMU's QMP, ssh agent, D-Bus).
+//     the user (QEMU's QMP, ssh agent, D-Bus). QemuConfine has no NoConnect
+//     yet: a GPU machine's QEMU still reaches them.
 //
 // Without Landlock it warns on stderr and goes on, unless p.NeedLandlock.
 // vhost-device-vsock (VsockdConfine) and virtiofsd with

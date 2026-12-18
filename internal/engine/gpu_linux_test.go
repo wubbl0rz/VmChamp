@@ -9,10 +9,10 @@ import (
 )
 
 // TestConfineQemu: a GPU machine's qemu (QemuConfine) reads its backing
-// files and ROMs and writes its runtime and machine dirs and its one
-// render node, nothing else: not another node, not the user's files,
-// not a backing file, not /etc. Without the
-// confine (VM-F2) qemu, which holds the host's render node, could.
+// files, kernel and ROMs and writes its runtime dir, its root overlay and its
+// one render node, nothing else: not machine.json or a new file in the machine
+// dir (audit F2), not another node, not the user's files, not a backing file,
+// not /etc. Without the confine (VM-F2) qemu, which holds the host's render node, could.
 func TestConfineQemu(t *testing.T) {
 	needLandlock(t)
 	run, dir, base, data, home, dri := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
@@ -24,6 +24,9 @@ func TestConfineQemu(t *testing.T) {
 	os.WriteFile(backing, []byte("base"), 0o600)
 	os.WriteFile(filepath.Join(data, "rom"), []byte("rom"), 0o600)
 	os.WriteFile(filepath.Join(home, "secret"), []byte("secret"), 0o600)
+	for _, f := range []string{"kernel", "initrd", "root.qcow2", "machine.json"} {
+		os.WriteFile(filepath.Join(dir, f), []byte(f), 0o600)
+	}
 	var out, errb bytes.Buffer
 	cmd := confineHelper(t, "qemu", strings.Join([]string{run, dir, backing, data, home, node}, ":"))
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -33,10 +36,15 @@ func TestConfineQemu(t *testing.T) {
 	want := []string{
 		"read root.raw: 4 <nil>",
 		"read rom: 3 <nil>",
+		"read kernel: 6 <nil>",
 		"read secret: 0 permission denied",
 		"read passwd: 0 permission denied",
 		"write qemu.pid: <nil>",
 		"write root.qcow2: <nil>",
+		"write machine.json: permission denied",
+		"write made: permission denied",
+		"write kernel: permission denied",
+		"listen l.sock: permission denied",
 		"write renderD128: <nil>",
 		"write renderD129: permission denied",
 		"write root.raw: permission denied",

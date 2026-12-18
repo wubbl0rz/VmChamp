@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -97,23 +98,48 @@ func gpuArgs(run, node string, memMiB int) []string {
 	}
 }
 
-// QemuConfine is the Landlock profile of a confined qemu (a GPU machine:
-// the render node sits in QEMU, security audit VM-F2): rw only its
-// runtime dir (sockets, pidfile, the host key disk), its machine dir
-// (root overlay, kernel, initrd), /dev/kvm and the one render node
-// (node; no other device of /dev/dri); read only the overlay's backing
-// files (base, feature layers), the ROMs (data) and the sysfs libdrm
-// reads about the GPU. It refuses to run without Landlock.
-func QemuConfine(run, dir, node string, backing []string, data string) ConfineProfile {
-	p := ConfineProfile{RW: []string{run, dir, "/dev/kvm", node}, NeedLandlock: true}
-	for _, b := range backing {
-		if b != "" && !strings.HasPrefix(b, dir+"/") && !slices.Contains(p.RO, b) {
-			p.RO = append(p.RO, b)
+// QemuConfine is the Landlock profile of the confined qemu of spec s (a GPU
+// machine: the render node sits in QEMU, security audit VM-F2): rw only its
+// runtime dir (sockets, pidfile, the host key disk), its writable disks (the
+// root overlay, as files), the console log without consoled, /dev/kvm and the
+// one render node (no other device of /dev/dri); read only the kernel, the
+// initrd, read-only disks, the backing files (base, feature layers), the ROMs
+// (data) and the sysfs libdrm reads about the GPU. Nothing else of the machine
+// dir: not machine.json, no new file (audit F2). It refuses to run without Landlock.
+func QemuConfine(s VMSpec, backing []string, data string) ConfineProfile {
+	p := ConfineProfile{RW: []string{s.RuntimeDir}, NeedLandlock: true}
+	inRun := func(f string) bool { return strings.HasPrefix(f, s.RuntimeDir+"/") }
+	rw := func(f string) {
+		if f != "" && !inRun(f) && !slices.Contains(p.RW, f) {
+			p.RW = append(p.RW, f)
 		}
 	}
-	if data != "" {
-		p.RO = append(p.RO, data)
+	ro := func(f string) {
+		if f != "" && !inRun(f) && !slices.Contains(p.RW, f) && !slices.Contains(p.RO, f) {
+			p.RO = append(p.RO, f)
+		}
 	}
+	for _, d := range s.Disks {
+		if !d.ReadOnly {
+			rw(d.Path)
+		}
+	}
+	if !s.ConsoleCap {
+		rw(s.ConsoleLog) // made by gpuQemuCmd: no right to create files
+	}
+	rw("/dev/kvm")
+	rw(s.GPUNode)
+	ro(s.Kernel)
+	ro(s.Initrd)
+	for _, d := range s.Disks {
+		if d.ReadOnly {
+			ro(d.Path)
+		}
+	}
+	for _, b := range backing {
+		ro(b)
+	}
+	ro(data)
 	p.RO = append(p.RO, gpuSysfs...)
 	return p
 }
@@ -148,7 +174,15 @@ func gpuQemuCmd(spec VMSpec, bin, data string, args []string) (*exec.Cmd, error)
 		}
 		backing = append(backing, fs...)
 	}
-	p := QemuConfine(spec.RuntimeDir, spec.MachineDir, spec.GPUNode, backing, data)
+	if !spec.ConsoleCap {
+		// QEMU may write the console log but not create it.
+		f, err := os.OpenFile(spec.ConsoleLog, os.O_WRONLY|os.O_CREATE, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		f.Close()
+	}
+	p := QemuConfine(spec, backing, data)
 	// Without Landlock in the kernel confine warns and goes on (seccomp
 	// stays); CheckGPU told the user before the start.
 	p.NeedLandlock = gpuNeedLandlock()

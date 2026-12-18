@@ -590,7 +590,6 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 		Display:    vmScreens && hasFeature(s.Labels, DesktopFeature),
 	}
 	if s.GPU != "" {
-		spec.MachineDir = dir // its qemu is confined to it (QemuConfine)
 		spec.GPUMemMiB = GPUMemMiB(s.GPUMem)
 		node, err := GPURenderNode()
 		if err != nil {
