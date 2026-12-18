@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <arpa/inet.h>
 
 #include <SDL3/SDL.h>
 #include <rfb/rfbclient.h>
@@ -176,6 +177,43 @@ static void send_cut(const char *t)
 	SDL_free(l);
 }
 
+/* SetDesktopSize: one screen of the window's size, with the id the
+ * server gave its screen (ExtendedDesktopSize). Not libvncclient's
+ * SendExtDesktopSize: it sends the screen's id, position and flags
+ * uninitialised; Xvnc then closes the connection ("configured a
+ * different screen layout than requested") or keeps the garbage id, and
+ * an id 0 libvncclient ignores (its screen stays unknown, it skipped every
+ * later resize and never took the server's new size). With no screen
+ * known (none yet, or id 0 from an older viewer) it goes as id 1:
+ * --vnc is vmchamp's Xvnc, which knows SetDesktopSize. The server
+ * answers with its new size (on_resize). */
+static void send_size(int w, int h)
+{
+	rfbClient *cl = N.cl;
+	if (w <= 0 || h <= 0 || w > 16384 || h > 16384)
+		return;
+	bool known = cl->screen.width && cl->screen.height;
+	if (known && w == cl->width && h == cl->height)
+		return;
+	rfbSetDesktopSizeMsg m;
+	memset(&m, 0, sizeof(m));
+	m.type = rfbSetDesktopSize;
+	m.width = htons((uint16_t)w);
+	m.height = htons((uint16_t)h);
+	m.numberOfScreens = 1;
+	rfbExtDesktopScreen s = cl->screen; /* id and flags as the server sent them */
+	if (!known) {
+		memset(&s, 0, sizeof(s));
+		s.id = htonl(1);
+	}
+	s.x = 0;
+	s.y = 0;
+	s.width = htons((uint16_t)w);
+	s.height = htons((uint16_t)h);
+	if (WriteToRFBServer(cl, (char *)&m, sz_rfbSetDesktopSizeMsg))
+		WriteToRFBServer(cl, (char *)&s, sz_rfbExtDesktopScreen);
+}
+
 static void drain(void)
 {
 	char buf[64];
@@ -206,10 +244,7 @@ static void drain(void)
 			N.y = e->b;
 			SendPointerEvent(N.cl, N.x, N.y, N.mask);
 			break;
-		case I_SIZE:
-			if (e->a > 0 && e->b > 0 && e->a <= 16384 && e->b <= 16384)
-				SendExtDesktopSize(N.cl, (uint16_t)e->a, (uint16_t)e->b);
-			break;
+		case I_SIZE: send_size(e->a, e->b); break;
 		case I_CUT: send_cut(e->text); break;
 		}
 		SDL_free(e->text);

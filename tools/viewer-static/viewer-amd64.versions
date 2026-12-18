@@ -14,7 +14,7 @@ gpuview-src krun_display.h sha256:d82391d370c7f94817a826d3fc2beb799a745790c006eb
 gpuview-src scancode.h sha256:bf7eec844397063b30a067ef4b33c295c580a11e79402caacbeb01c01c78e7b5
 gpuview-src src_dbus.c sha256:40bdf8443afb5d0bcd4e5e9ea362dcbd02e1b485994a092f6ff4ff92a515754f
 gpuview-src src_krun.c sha256:606e4428a6586f393ab9f86ef97ed7dd5b24a2bddd31115e98e1b2eba8917f81
-gpuview-src src_vnc.c sha256:5f343c4e70db6de0fc5972bf8a674735c2a4da73411fb8c63451170390b498db
+gpuview-src src_vnc.c sha256:9d3f079603240eb6d3b11266be0ce339b654c93af3213326c58171e948eef60c
 gpuview-src view.h sha256:056ab9d23625c892928b977fa542793ccc69795bc973bc905cc0ece44af14ef6
 gpuview needs glibc >= 2.34 and the host's GL driver (EGL); SDL3 3.4.22, GLib 2.90.2, libvncclient 0.9.15 linked in
 gpuview links libm.so.6 libc.so.6
