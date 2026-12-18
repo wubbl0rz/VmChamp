@@ -101,6 +101,33 @@ cat > /etc/xdg/kscreenlockerrc <<'END'
 Autolock=false
 LockOnResume=false
 END
+# The power button (vmchamp stop) shuts down: Plasma's PowerDevil takes
+# the button from logind and would only show the logout screen, so the
+# stop waited for its timeout and killed the machine. In vmchamp's own
+# config dir, first in the session's XDG_CONFIG_DIRS (after the user's
+# own config dir, which wins).
+mkdir -p /etc/vmchamp/xdg /etc/xdg/plasma-workspace/env
+cat > /etc/vmchamp/xdg/powerdevilrc <<'END'
+# Installed by the vmchamp feature desktop-gpu: the power button (vmchamp
+# stop) shuts down. The user's own powerdevilrc wins.
+[AC][SuspendAndShutdown]
+PowerButtonAction=8
+
+[Battery][SuspendAndShutdown]
+PowerButtonAction=8
+
+[LowBattery][SuspendAndShutdown]
+PowerButtonAction=8
+END
+cat > /etc/xdg/plasma-workspace/env/vmchamp.sh <<'END'
+# Installed by the vmchamp feature desktop-gpu: vmchamp's defaults
+# (/etc/vmchamp/xdg) before the system's.
+case ":${XDG_CONFIG_DIRS:-/etc/xdg}:" in
+*:/etc/vmchamp/xdg:*) ;;
+*) export XDG_CONFIG_DIRS="/etc/vmchamp/xdg:${XDG_CONFIG_DIRS:-/etc/xdg}" ;;
+esac
+END
+chmod 644 /etc/vmchamp/xdg/powerdevilrc /etc/xdg/plasma-workspace/env/vmchamp.sh
 mkdir -p /usr/share/bash-completion/completions
 cat > /usr/share/bash-completion/completions/vmchamp-plasma <<'END'
 # bash completion of vmchamp-plasma. Installed by the feature desktop-gpu.

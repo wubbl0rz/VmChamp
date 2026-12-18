@@ -10,7 +10,8 @@ section after the version it tags).
 
 - `vmchamp setup gpu=native` (experimental, Linux, AMD): a vm gets the
   host's GPU, and `start --desktop` shows its KDE Plasma (feature
-  `desktop-gpu`: CachyOS's KDE, CachyOS only) in vmchamp's own viewer;
+  `desktop-gpu`: CachyOS's KDE, CachyOS only; `vmchamp stop` shuts it
+  down cleanly) in vmchamp's own viewer;
   setup refuses it on a host without an AMD GPU, `status` shows it. The desktop takes the
   host's keyboard layout, follows the viewer's window size, pastes with
   wl-copy or xclip, and its copies reach the host's clipboard while the
