@@ -490,6 +490,9 @@ func followMode(last map[string]string) {
 		changed := false
 		for _, o := range connectedOutputs(drmSysDir) {
 			m := preferredMode(drmSysDir, o)
+			if m != "" {
+				m += edidRefresh(drmSysDir, o, m)
+			}
 			if m == "" || m == last[o] {
 				continue
 			}
@@ -504,10 +507,47 @@ func followMode(last map[string]string) {
 	}
 }
 
-// setMode switches output o to mode m.
+// edidRefresh is "@HZ" ("@59.960") of mode m ("1280x720") from the
+// first detailed timing of connector out's EDID, which QEMU writes with
+// the host monitor's refresh rate; "" when it is not m. Without it
+// wlr-randr's custom mode has no refresh and wlroots paces wrongly.
+func edidRefresh(dir, out, m string) string {
+	es, _ := filepath.Glob(filepath.Join(dir, "card[0-9]*-"+out, "edid"))
+	for _, e := range es {
+		if b, err := os.ReadFile(e); err == nil {
+			return dtdRefresh(b, m)
+		}
+	}
+	return ""
+}
+
+func dtdRefresh(b []byte, m string) string {
+	if len(b) < 72 {
+		return ""
+	}
+	d := b[54:72]
+	clk := int(d[0]) | int(d[1])<<8 // 10 kHz
+	ha := int(d[2]) | int(d[4]>>4)<<8
+	hb := int(d[3]) | int(d[4]&0xf)<<8
+	va := int(d[5]) | int(d[7]>>4)<<8
+	vb := int(d[6]) | int(d[7]&0xf)<<8
+	if clk == 0 || fmt.Sprintf("%dx%d", ha, va) != m {
+		return ""
+	}
+	hz := float64(clk) * 10000 / float64((ha+hb)*(va+vb))
+	if hz < 1 || hz > 1000 {
+		return ""
+	}
+	return fmt.Sprintf("@%.3f", hz)
+}
+
+// setMode switches output o to mode m ("1280x720", "1280x720@59.960").
 func setMode(o, m string) {
 	var c *exec.Cmd
 	if s := waylandSocket(runtimeDir()); s != "" {
+		if strings.Contains(m, "@") {
+			m += "Hz"
+		}
 		c = exec.Command("wlr-randr", "--output", o, "--custom-mode", m)
 		c.Env = append(os.Environ(), "WAYLAND_DISPLAY="+s)
 	} else if d := xDisplay(xSocketDir); d != "" {

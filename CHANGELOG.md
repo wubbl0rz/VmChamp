@@ -19,7 +19,9 @@ section after the version it tags).
 
 - `vmchamp start --desktop` shows VNC desktops in vmchamp's own viewer
   too (TigerVNC is no longer bundled); the machine's copies reach the
-  host's clipboard only while its window has the focus. More: guide/start.md.
+  host's clipboard only while its window has the focus; Ctrl+Alt+F is
+  fullscreen; on a host without GPU (X11) it draws without OpenGL, at a
+  fraction of the CPU. More: guide/start.md.
 
 ### Fixed
 

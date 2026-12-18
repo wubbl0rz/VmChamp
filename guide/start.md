@@ -130,7 +130,9 @@ never opens one.
   while you work elsewhere is dropped, so the machine cannot replace what
   you copied on the host. Text from the host goes in when you press Ctrl+V,
   Ctrl+Shift+V or Shift+Insert in the window. With `clipboard = "no"`
-  neither.
+  neither. Ctrl+Alt+F switches fullscreen on and off. On a host without a
+  GPU (Mesa's llvmpipe) on X11 it draws without OpenGL, only what changed:
+  a fraction of the CPU (`VMCHAMP_GPUVIEW_RENDER=gl` or `soft` chooses).
   Without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, as over ssh)
   `--desktop` fails and names `--no-viewer`.
 - `--no-viewer` prints the host's socket for a viewer of your choice

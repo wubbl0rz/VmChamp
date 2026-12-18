@@ -45,6 +45,13 @@
  * Debug: --dump-frame FILE writes the frame shown as PNG (after changes,
  * at most every 200 ms), for tests without a screen grabber.
  * VMCHAMP_GPUVIEW_STATS=1: one line of counts a second on stderr.
+ *
+ * Without a real GPU (GL is Mesa's llvmpipe, or there is no GL) the frame
+ * is drawn without GL, into the window surface, only the rows that
+ * changed (see "drawing without OpenGL"); X11 only.
+ * VMCHAMP_GPUVIEW_RENDER=gl or soft chooses.
+ *
+ * Ctrl+Alt+F: fullscreen on and off.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -210,6 +217,12 @@ static struct {
 	SDL_Window *win;
 	SDL_GLContext gl;
 	bool shown, wayland, no_clip;
+	bool soft;      /* drawn without GL: the window surface */
+	bool soft_full; /* the window surface needs the whole frame */
+	SDL_Surface *ws;
+	int soft_w, soft_h;
+	bool cur_drawn; /* the pointer is in the window surface at cur_rect */
+	SDL_Rect cur_rect;
 	bool focused; /* the window has the keyboard: only then the guest's copies reach the host */
 	const char *title, *dump;
 
@@ -354,6 +367,7 @@ static void stats_tick(void)
 #define GL_SCISSOR_TEST 0x0C11
 #define GL_EXTENSIONS 0x1F03
 #define GL_MAX_TEXTURE_SIZE 0x0D33
+#define GL_RENDERER 0x1F01
 
 static struct {
 	void (*GenTextures)(int, unsigned *);
@@ -397,6 +411,7 @@ static struct {
 	unsigned (*GetError)(void);
 	void (*Flush)(void);
 	void (*EGLImageTargetTexture2DOES)(unsigned, void *);
+	const unsigned char *(*GetString)(unsigned);
 	unsigned prog;
 	int u_m, u_alpha, u_tex;
 	int max_tex;
@@ -444,6 +459,7 @@ static bool gl_init(void)
 		return false;
 	}
 	(void)L(EGLImageTargetTexture2DOES);
+	(void)L(GetString);
 #undef L
 	GL.prog = GL.CreateProgram();
 	GL.AttachShader(GL.prog, shader(GL_VERTEX_SHADER, vs_src));
@@ -719,6 +735,8 @@ static bool egl_init(void)
 
 static bool dmabuf_import(Dmabuf *d)
 {
+	if (V.soft)
+		return false;
 	if (!egl_init())
 		return false;
 	int32_t at[8 + 10 * MAX_PLANES + 1];
@@ -1254,15 +1272,188 @@ static bool draw_frame(int fw, int fh, bool fit)
 	return true;
 }
 
+/* ---- drawing without OpenGL (no real GPU on the host) ----
+ *
+ * Mesa's software GL (llvmpipe) draws the whole window for every frame,
+ * and the host's compositor copies all of it: most of the viewer's CPU
+ * on a host without GPU. Here the frame goes into SDL's window surface
+ * (X11: XShm) and only the rows that changed are copied and shown; at
+ * scale 1 (the guest follows the window's size) that is the guest's
+ * damage, not the window. Scaled, the whole frame. Wayland has no such
+ * surface in SDL: the GL path stays there. */
+
+static SDL_PixelFormat sdl_fmt(uint32_t fmt)
+{
+	if (fmt == PIX_R5G6B5)
+		return SDL_PIXELFORMAT_RGB565;
+	if (fmt == PIXFMT(24, PT_ARGB, 0, 8, 8, 8))
+		return SDL_PIXELFORMAT_BGR24; /* bytes B G R */
+	if (fmt == PIXFMT(24, PT_ABGR, 0, 8, 8, 8))
+		return SDL_PIXELFORMAT_RGB24;
+	float m[16];
+	if (!fmt_matrix(fmt, m))
+		return SDL_PIXELFORMAT_UNKNOWN;
+	switch ((fmt >> 16) & 0xff) {
+	case PT_ARGB: return SDL_PIXELFORMAT_XRGB8888;
+	case PT_ABGR: return SDL_PIXELFORMAT_XBGR8888;
+	case PT_BGRA: return SDL_PIXELFORMAT_BGRX8888;
+	case PT_RGBA: return SDL_PIXELFORMAT_RGBX8888;
+	}
+	return SDL_PIXELFORMAT_UNKNOWN;
+}
+
+/* The frame in memory now; NULL: black. */
+static Surf *frame_surf(void)
+{
+	if (V.disabled)
+		return NULL;
+	if (V.kind == SRC_SURF)
+		return V.surf;
+	if (V.kind == SRC_DMABUF && V.dmabuf)
+		return V.dmabuf->lin;
+	return NULL;
+}
+
+/* Frame rows [y0, y1) into the window surface at (ox, oy + y0), scale 1. */
+static void soft_rows(const Surf *s, SDL_PixelFormat sf, SDL_Surface *ws, int ox, int oy, int y0, int y1)
+{
+	int bpp = (s->fmt >> 24) / 8, wbpp = SDL_BYTESPERPIXEL(ws->format);
+	const uint8_t *src = s->base + s->off + (size_t)V.sx * bpp;
+	uint8_t *dst = (uint8_t *)ws->pixels + (size_t)ox * wbpp;
+	if (!V.flip) {
+		SDL_ConvertPixels(V.w, y1 - y0, sf, src + (size_t)(V.sy + y0) * s->stride, s->stride, ws->format,
+			dst + (size_t)(oy + y0) * ws->pitch, ws->pitch);
+	} else {
+		for (int y = y0; y < y1; y++)
+			SDL_ConvertPixels(V.w, 1, sf, src + (size_t)(V.sy + V.h - 1 - y) * s->stride, s->stride,
+				ws->format, dst + (size_t)(oy + y) * ws->pitch, ws->pitch);
+	}
+	S.up_mib += (double)V.w * wbpp * (y1 - y0) / 1048576.0;
+}
+
+static void soft_cursor(SDL_Surface *ws, double sc, SDL_Rect *r)
+{
+	SDL_Surface *c = SDL_CreateSurfaceFrom(V.cur_w, V.cur_h, SDL_PIXELFORMAT_ARGB8888, V.cur_px, V.cur_w * 4);
+	if (!c)
+		return;
+	SDL_SetSurfaceBlendMode(c, SDL_BLENDMODE_BLEND);
+	*r = (SDL_Rect){ (int)(V.ox + (V.mouse_x - V.hot_x) * sc), (int)(V.oy + (V.mouse_y - V.hot_y) * sc),
+		(int)(V.cur_w * sc + 0.5), (int)(V.cur_h * sc + 0.5) };
+	if (sc == 1.0)
+		SDL_BlitSurface(c, NULL, ws, r);
+	else
+		SDL_BlitSurfaceScaled(c, NULL, ws, r, SDL_SCALEMODE_LINEAR);
+	SDL_DestroySurface(c);
+	SDL_GetRectIntersection(r, &(SDL_Rect){ 0, 0, ws->w, ws->h }, r);
+}
+
+static void soft_render(void)
+{
+	SDL_Surface *ws = SDL_GetWindowSurface(V.win);
+	if (!ws) {
+		if (!V.warned)
+			fprintf(stderr, "warning: no window surface · %s\n", SDL_GetError());
+		V.warned = true;
+		return;
+	}
+	if (ws != V.ws) {
+		V.ws = ws;
+		V.soft_full = true;
+	}
+	Surf *s = frame_surf();
+	SDL_PixelFormat sf = s && s->base ? sdl_fmt(s->fmt) : SDL_PIXELFORMAT_UNKNOWN;
+	if (sf == SDL_PIXELFORMAT_UNKNOWN || V.w <= 0 || V.h <= 0 || V.sx + V.w > s->w || V.sy + V.h > s->h) {
+		if (s && s->base && !V.warned && V.w > 0) {
+			fprintf(stderr, "warning: cannot show the frame · pixel format 0x%08x, %dx%d stride %d\n", s->fmt,
+				s->w, s->h, s->stride);
+			V.warned = true;
+		}
+		if (V.kind != SRC_NONE)
+			S.black++;
+		SDL_FillSurfaceRect(ws, NULL, 0);
+		SDL_UpdateWindowSurface(V.win);
+		V.soft_full = true;
+		V.cur_drawn = false;
+		return;
+	}
+	double sc = MIN_((double)ws->w / V.w, (double)ws->h / V.h);
+	double dw = V.w * sc, dh = V.h * sc;
+	int ox = (int)((ws->w - dw) / 2), oy = (int)((ws->h - dh) / 2);
+	if (sc != V.scale || ox != (int)V.ox || oy != (int)V.oy || V.soft_w != V.w || V.soft_h != V.h)
+		V.soft_full = true;
+	V.scale = sc;
+	V.ox = ox;
+	V.oy = oy;
+	V.soft_w = V.w;
+	V.soft_h = V.h;
+	SDL_Rect rects[DAMAGE_N + 4];
+	int n = 0;
+	bool cursor = !V.abs && V.mouse_on && V.cur_px;
+	if (V.soft_full || !s->uploaded || sc != 1.0) {
+		if (ox > 0 || oy > 0)
+			SDL_FillSurfaceRect(ws, NULL, 0);
+		if (sc == 1.0) {
+			soft_rows(s, sf, ws, ox, oy, 0, V.h);
+		} else { /* scaled: the whole frame (a flipped one is not turned here) */
+			SDL_Surface *f = SDL_CreateSurfaceFrom(s->w, s->h, sf, s->base + s->off, s->stride);
+			if (f) {
+				SDL_BlitSurfaceScaled(f, &(SDL_Rect){ V.sx, V.sy, V.w, V.h }, ws,
+					&(SDL_Rect){ ox, oy, (int)(dw + 0.5), (int)(dh + 0.5) }, SDL_SCALEMODE_LINEAR);
+				SDL_DestroySurface(f);
+			}
+			S.up_mib += (double)ws->w * ws->h * 4 / 1048576.0;
+		}
+		rects[n++] = (SDL_Rect){ 0, 0, ws->w, ws->h };
+		S.imports++;
+	} else {
+		/* the rows under the pointer: drawn over, now and before */
+		if (V.cur_drawn)
+			surf_damage(s, V.cur_rect.y - oy, V.cur_rect.h);
+		if (cursor)
+			surf_damage(s, V.mouse_y - V.hot_y, V.cur_h);
+		for (int i = 0; i < s->nb; i++) {
+			int y0 = CLAMP_(s->b0[i], 0, V.h), y1 = CLAMP_(s->b1[i], 0, V.h);
+			if (V.sy || V.flip) { /* bands are buffer rows */
+				y0 = 0;
+				y1 = V.h;
+			}
+			if (y0 >= y1)
+				continue;
+			soft_rows(s, sf, ws, ox, oy, y0, y1);
+			rects[n++] = (SDL_Rect){ ox, oy + y0, V.w, y1 - y0 };
+			if (y1 - y0 == V.h)
+				break;
+		}
+		if (n)
+			S.partial++;
+		else
+			S.hits++;
+	}
+	s->nb = 0;
+	s->uploaded = true;
+	V.soft_full = false;
+	V.cur_drawn = false;
+	if (cursor) {
+		soft_cursor(ws, sc, &V.cur_rect);
+		V.cur_drawn = true;
+	}
+	if (n)
+		SDL_UpdateWindowSurfaceRects(V.win, rects, n);
+}
+
 static void render(void)
 {
 	V.redraw = false;
 	if (!V.shown)
 		return;
-	int fw = 0, fh = 0;
-	SDL_GetWindowSizeInPixels(V.win, &fw, &fh);
-	draw_frame(fw, fh, true);
-	SDL_GL_SwapWindow(V.win);
+	if (V.soft) {
+		soft_render();
+	} else {
+		int fw = 0, fh = 0;
+		SDL_GetWindowSizeInPixels(V.win, &fw, &fh);
+		draw_frame(fw, fh, true);
+		SDL_GL_SwapWindow(V.win);
+	}
 	if (V.drawn_seq != V.frame_seq) {
 		V.drawn_seq = V.frame_seq;
 		S.painted++;
@@ -1372,10 +1563,33 @@ static bool png_write(const char *path, const uint8_t *rgba, int w, int h)
 	return fclose(f) == 0;
 }
 
+static void dump_soft(void)
+{
+	Surf *s = frame_surf();
+	SDL_PixelFormat sf = s && s->base ? sdl_fmt(s->fmt) : SDL_PIXELFORMAT_UNKNOWN;
+	if (sf == SDL_PIXELFORMAT_UNKNOWN || V.sx + V.w > s->w || V.sy + V.h > s->h)
+		return;
+	uint8_t *px = SDL_malloc((size_t)V.w * V.h * 4);
+	if (!px)
+		return;
+	/* ABGR8888: the bytes R G B A */
+	SDL_ConvertPixels(V.w, V.h, sf, s->base + s->off + (size_t)V.sy * s->stride + (size_t)V.sx * ((s->fmt >> 24) / 8),
+		s->stride, SDL_PIXELFORMAT_ABGR8888, px, V.w * 4);
+	char tmpname[PATH_MAX];
+	snprintf(tmpname, sizeof(tmpname), "%s.tmp", V.dump);
+	if (png_write(tmpname, px, V.w, V.h))
+		rename(tmpname, V.dump);
+	SDL_free(px);
+}
+
 static void dump_now(void)
 {
 	if (V.w <= 0 || V.h <= 0 || V.disabled || V.kind == SRC_NONE)
 		return;
+	if (V.soft) {
+		dump_soft();
+		return;
+	}
 	unsigned t = tex_new(), fb = 0;
 	GL.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, V.w, V.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
 	GL.GenFramebuffers(1, &fb);
@@ -1747,8 +1961,30 @@ static void paste_start(void)
 	SDL_DetachThread(t);
 }
 
+/* Ctrl+Alt+F: fullscreen on and off (as QEMU's GTK UI); the F does not
+ * reach the guest, Ctrl and Alt do (pressed and released, no harm). */
+static bool fullscreen_key(const SDL_KeyboardEvent *k)
+{
+	static bool held;
+	if (k->scancode != SDL_SCANCODE_F)
+		return false;
+	if (!k->down) {
+		bool was = held;
+		held = false;
+		return was;
+	}
+	if (!(k->mod & SDL_KMOD_CTRL) || !(k->mod & SDL_KMOD_ALT))
+		return false;
+	if (!k->repeat)
+		SDL_SetWindowFullscreen(V.win, !(SDL_GetWindowFlags(V.win) & SDL_WINDOW_FULLSCREEN));
+	held = true;
+	return true;
+}
+
 static void on_key(const SDL_KeyboardEvent *k)
 {
+	if (fullscreen_key(k))
+		return;
 	if (k->repeat)
 		return; /* the guest repeats itself */
 	unsigned ev = evdev_of(k);
@@ -1911,9 +2147,13 @@ static void handle_event(const SDL_Event *e)
 	case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
 	case SDL_EVENT_WINDOW_RESIZED:
 		V.redraw = true;
+		V.soft_full = true;
 		timer_set(T_UI, 300);
 		break;
-	case SDL_EVENT_WINDOW_EXPOSED: V.redraw = true; break;
+	case SDL_EVENT_WINDOW_EXPOSED:
+		V.redraw = true;
+		V.soft_full = true;
+		break;
 	case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
 	case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
 	case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: send_refresh(); break;
@@ -1935,6 +2175,95 @@ static int signal_thread(void *d)
 	SDL_Event e = { .type = ev_quit };
 	SDL_PushEvent(&e);
 	return 0;
+}
+
+/* ---- the window: GL or the window surface ---- */
+
+static bool window_gl(void)
+{
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+	SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
+	V.win = SDL_CreateWindow(V.title, 1024, 768,
+		SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+	if (!V.win) {
+		fprintf(stderr, "error: cannot open a window · %s\n", SDL_GetError());
+		return false;
+	}
+	V.gl = SDL_GL_CreateContext(V.win);
+	if (!V.gl)
+		fprintf(stderr, "error: no OpenGL ES 2 · %s\n", SDL_GetError());
+	if (V.gl && gl_init())
+		return true;
+	if (V.gl)
+		SDL_GL_DestroyContext(V.gl);
+	V.gl = NULL;
+	SDL_DestroyWindow(V.win);
+	V.win = NULL;
+	return false;
+}
+
+static bool window_soft(void)
+{
+	SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
+	V.win = SDL_CreateWindow(V.title, 1024, 768,
+		SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+	if (!V.win) {
+		fprintf(stderr, "error: cannot open a window · %s\n", SDL_GetError());
+		return false;
+	}
+	if (SDL_GetWindowSurface(V.win)) {
+		V.soft = true;
+		return true;
+	}
+	fprintf(stderr, "warning: cannot draw without OpenGL here · %s\n", SDL_GetError());
+	SDL_DestroyWindow(V.win);
+	V.win = NULL;
+	return false;
+}
+
+/* GL's renderer draws on the CPU: Mesa's llvmpipe and softpipe. */
+static bool cpu_gl(const char *r)
+{
+	return r && (strstr(r, "llvmpipe") || strstr(r, "softpipe") || strstr(r, "SwiftShader") ||
+			    strstr(r, "Software Rasterizer"));
+}
+
+/* VMCHAMP_GPUVIEW_RENDER: gl, soft or unset (soft when GL draws on the
+ * CPU or there is none, where the window surface works: X11). */
+static bool open_window(void)
+{
+	const char *m = getenv("VMCHAMP_GPUVIEW_RENDER");
+	bool gl = m && !strcmp(m, "gl"), soft = m && !strcmp(m, "soft");
+	if (m && *m && !gl && !soft)
+		fprintf(stderr, "warning: VMCHAMP_GPUVIEW_RENDER=%s is not gl or soft: chosen by the GPU\n", m);
+	const char *why = "VMCHAMP_GPUVIEW_RENDER=soft";
+	if (soft) {
+		if (window_soft())
+			goto done;
+		return window_gl();
+	}
+	if (!window_gl()) {
+		why = "no OpenGL ES 2";
+		return !gl && window_soft();
+	}
+	const char *r = GL.GetString ? (const char *)GL.GetString(GL_RENDERER) : NULL;
+	if (gl || !cpu_gl(r))
+		goto done;
+	why = r;
+	SDL_GL_DestroyContext(V.gl);
+	V.gl = NULL;
+	SDL_DestroyWindow(V.win);
+	V.win = NULL;
+	if (!window_soft())
+		return window_gl();
+done:
+	if (S.on || S.debug)
+		fprintf(stderr, "drawing: %s%s%s\n", V.soft ? "soft (" : "GL", V.soft ? why : "", V.soft ? ")" : "");
+	return true;
 }
 
 static int usage_error(const char *fmt, const char *arg)
@@ -2044,29 +2373,6 @@ int main(int argc, char **argv)
 	ev_quit = ev_wake + 2;
 	q_lock = SDL_CreateMutex();
 
-	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
-	SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
-	V.win = SDL_CreateWindow(V.title, 1024, 768,
-		SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
-	if (!V.win) {
-		fprintf(stderr, "error: cannot open a window · %s\n", SDL_GetError());
-		return 1;
-	}
-	V.gl = SDL_GL_CreateContext(V.win);
-	if (!V.gl) {
-		fprintf(stderr, "error: no OpenGL ES 2 · %s\n", SDL_GetError());
-		return 1;
-	}
-	if (!gl_init())
-		return 1;
-	/* Drawn when a frame comes: no wait for the vblank here (it would
-	 * hold the queue); VMCHAMP_GPUVIEW_VSYNC=1 waits. */
-	const char *vs = getenv("VMCHAMP_GPUVIEW_VSYNC");
-	SDL_GL_SetSwapInterval(vs && !strcmp(vs, "1") ? 1 : 0);
 	const char *stats = getenv("VMCHAMP_GPUVIEW_STATS");
 	if (stats && !strcmp(stats, "1")) {
 		S.on = true;
@@ -2074,6 +2380,14 @@ int main(int argc, char **argv)
 	}
 	const char *dbg = getenv("VMCHAMP_GPUVIEW_DEBUG");
 	S.debug = dbg && !strcmp(dbg, "1");
+	if (!open_window())
+		return 1;
+	if (!V.soft) {
+		/* Drawn when a frame comes: no wait for the vblank here (it
+		 * would hold the queue); VMCHAMP_GPUVIEW_VSYNC=1 waits. */
+		const char *vs = getenv("VMCHAMP_GPUVIEW_VSYNC");
+		SDL_GL_SetSwapInterval(vs && !strcmp(vs, "1") ? 1 : 0);
+	}
 	SDL_Thread *st = SDL_CreateThread(signal_thread, "signals", &sigs);
 	if (st)
 		SDL_DetachThread(st);

@@ -110,3 +110,19 @@ func TestConnectedOutputs(t *testing.T) {
 		t.Fatalf("no modes: %q", m)
 	}
 }
+
+func TestDTDRefresh(t *testing.T) {
+	// QEMU's EDID of a 1280x720 window on a 60 Hz monitor (the first
+	// detailed timing at byte 54)
+	b := make([]byte, 128)
+	copy(b[54:], []byte{0x27, 0x1e, 0x00, 0xc0, 0x51, 0xd0, 0x19, 0x20})
+	if got := dtdRefresh(b, "1280x720"); got != "@59.960" {
+		t.Errorf("1280x720: %q", got)
+	}
+	if got := dtdRefresh(b, "1920x1080"); got != "" {
+		t.Errorf("another mode: %q", got)
+	}
+	if got := dtdRefresh(b[:60], "1280x720"); got != "" {
+		t.Errorf("short: %q", got)
+	}
+}
