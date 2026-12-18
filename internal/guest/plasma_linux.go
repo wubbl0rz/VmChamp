@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 )
 
 // plasmaSystemctl runs systemctl (a seam for tests, which never run it).
@@ -381,7 +382,9 @@ func startFollow() {
 	}
 	c := exec.Command(exe, "internal", "guest", "plasma", "follow")
 	c.Stdout, c.Stderr = os.Stderr, os.Stderr
-	c.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
+	// No Pdeathsig: it fires when the forking OS thread ends, and the
+	// exec into the session ends every thread but the exec'ing one (the
+	// follower died at random). It ends by itself after the session.
 	if c.Start() == nil {
 		go c.Wait()
 	}
@@ -390,7 +393,10 @@ func startFollow() {
 // followWait: after a DRM hotplug the compositor probes the connector
 // (the kernel's mode list gets the viewer's window size first); the
 // follower looks for the new preferred mode this long.
-const followWait = 2 * time.Second
+const (
+	followWait   = 5 * time.Second
+	followSettle = 1500 * time.Millisecond
+)
 
 // plasmaFollow is the session's mode follower: the viewer's window size
 // reaches the guest as a new preferred mode of the virtio-gpu connector
@@ -408,15 +414,33 @@ func plasmaFollow() error {
 	if err := syscall.Bind(fd, &syscall.SockaddrNetlink{Family: syscall.AF_NETLINK, Groups: 1}); err != nil {
 		return err
 	}
+	// It ends when the session does (its parent, the helper exec'd into
+	// the compositor): every 2 s a look whether it was reparented.
+	ppid := os.Getppid()
+	tv := syscall.Timeval{Sec: 2}
+	if err := syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &tv); err != nil {
+		return err
+	}
+	// Once at the start, when the session is up: the mode the compositor
+	// took at its start may lack the refresh the viewer gave QEMU since
+	// (a custom mode without one runs at 60 Hz, and the guest's page
+	// flips follow the mode).
 	last := map[string]string{}
-	for _, o := range connectedOutputs(drmSysDir) {
-		last[o] = preferredMode(drmSysDir, o)
+	for end := time.Now().Add(followStartWait); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		if waylandSocket(runtimeDir()) != "" || xDisplay(xSocketDir) != "" {
+			time.Sleep(time.Second)
+			followMode(last)
+			break
+		}
 	}
 	buf := make([]byte, 8192)
 	for {
+		if os.Getppid() != ppid {
+			return nil
+		}
 		n, _, err := syscall.Recvfrom(fd, buf, 0)
 		if err != nil {
-			if err == syscall.EINTR {
+			if err == syscall.EINTR || err == syscall.EAGAIN {
 				continue
 			}
 			return err
@@ -441,6 +465,8 @@ func drmChange(ev []byte) bool {
 	}
 	return change && drm
 }
+
+const followStartWait = 15 * time.Second
 
 // drmSysDir is where the connectors are (a var for tests).
 var drmSysDir = "/sys/class/drm"
@@ -483,24 +509,33 @@ func preferredMode(dir, out string) string {
 }
 
 // followMode sets each connected output whose preferred mode changed
-// from last to it, in the session that runs (Wayland before X).
+// from last to it, in the session that runs (Wayland before X). The
+// hotplug comes before virtio-gpu's new modes and EDID are read (they
+// show up in sysfs a little later, without another event): so it looks
+// again every 100 ms until nothing changed for followSettle (at most
+// followWait), and takes each new value, the refresh too.
 func followMode(last map[string]string) {
-	deadline := time.Now().Add(followWait)
+	start := time.Now()
+	quiet := start
 	for {
-		changed := false
 		for _, o := range connectedOutputs(drmSysDir) {
 			m := preferredMode(drmSysDir, o)
-			if m != "" {
-				m += edidRefresh(drmSysDir, o, m)
-			}
-			if m == "" || m == last[o] {
+			if m == "" {
 				continue
 			}
-			changed = true
+			hz := edidRefresh(drmSysDir, o, m)
+			if hz == "" && time.Since(start) < followWait-200*time.Millisecond {
+				quiet = time.Now() /* the EDID is not the new mode's yet: wait (no mode without its refresh, which would be 60 Hz) */
+				continue
+			}
+			if m += hz; m == last[o] {
+				continue
+			}
 			last[o] = m
 			setMode(o, m)
+			quiet = time.Now()
 		}
-		if changed || time.Now().After(deadline) {
+		if now := time.Now(); now.Sub(quiet) > followSettle || now.Sub(start) > followWait {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -555,10 +590,44 @@ func setMode(o, m string) {
 	} else {
 		return
 	}
-	if out, err := c.CombinedOutput(); err != nil {
+	out, err := c.CombinedOutput()
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "vmchamp follow: %s: %v %s\n", c.Args[0], err, strings.TrimSpace(string(out)))
+		return
 	}
+	fmt.Fprintf(os.Stderr, "vmchamp follow: %s %s\n", o, m)
 }
+
+// nativeGPU tells whether the virtio-gpu at render node dev has a DRM
+// native context (gpu native): context init and the capset DRM (6).
+func nativeGPU(dev string) bool {
+	f, err := os.OpenFile(dev, os.O_RDWR|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	param := func(p uint64) (uint64, bool) {
+		var v uint64
+		arg := [2]uint64{p, uint64(uintptr(unsafe.Pointer(&v)))}
+		_, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), drmIoctlVirtgpuGetparam, uintptr(unsafe.Pointer(&arg)))
+		return v, e == 0
+	}
+	ci, ok := param(virtgpuParamContextInit)
+	if !ok || ci == 0 {
+		return false
+	}
+	caps, ok := param(virtgpuParamSupportedCapsetIDs)
+	return ok && caps&(1<<virtioGPUCapsetDRM) != 0
+}
+
+// virtgpu_drm.h: DRM_IOWR(DRM_COMMAND_BASE + DRM_VIRTGPU_GETPARAM,
+// struct drm_virtgpu_getparam {u64 param; u64 value (a pointer)}).
+const (
+	drmIoctlVirtgpuGetparam        = 0xC0106443
+	virtgpuParamContextInit        = 6
+	virtgpuParamSupportedCapsetIDs = 7
+	virtioGPUCapsetDRM             = 6
+)
 
 // labwcSession is the feature labwc's session (session --labwc): its
 // configuration (Labwc, the wallpaper beside it) in the runtime dir rt,
@@ -571,6 +640,13 @@ func labwcSession(rt string) ([]string, error) {
 	// both.
 	if os.Getenv("WLR_NO_HARDWARE_CURSORS") == "" {
 		os.Setenv("WLR_NO_HARDWARE_CURSORS", "1")
+	}
+	// Without a native context GPU, GL is llvmpipe in the guest: labwc
+	// composes with pixman instead, cheaper and smoother (workvm,
+	// 2026-12-18: guest CPU -25 %, more frames). WLR_RENDERER in a unit
+	// drop-in wins.
+	if os.Getenv("WLR_RENDERER") == "" && !nativeGPU("/dev/dri/renderD128") {
+		os.Setenv("WLR_RENDERER", "pixman")
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		if fi, err := os.Stat(filepath.Join(home, ".config", "labwc")); err == nil && fi.IsDir() {

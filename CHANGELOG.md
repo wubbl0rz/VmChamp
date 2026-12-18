@@ -14,7 +14,8 @@ section after the version it tags).
   host without an AMD GPU, `status` shows it. The desktop takes the
   host's keyboard layout, follows the viewer's window size, and pastes
   with wl-copy or xclip, so other desktops (labwc, X) work too. The
-  feature `labwc` is a small desktop for it in the look of `desktop`.
+  feature `labwc` is a small desktop for it in the look of `desktop`
+  (it composes with pixman when the machine has no native GPU).
   More: guide/setup.md, guide/start.md.
 
 - `vmchamp start --desktop` shows VNC desktops in vmchamp's own viewer

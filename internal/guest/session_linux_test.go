@@ -126,3 +126,16 @@ func TestDTDRefresh(t *testing.T) {
 		t.Errorf("short: %q", got)
 	}
 }
+
+func TestNativeGPUNoDevice(t *testing.T) {
+	if nativeGPU(filepath.Join(t.TempDir(), "renderD128")) {
+		t.Error("missing device: native")
+	}
+	f := filepath.Join(t.TempDir(), "plain")
+	if err := os.WriteFile(f, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if nativeGPU(f) {
+		t.Error("plain file (the ioctl fails): native")
+	}
+}
