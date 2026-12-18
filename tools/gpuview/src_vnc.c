@@ -28,6 +28,7 @@
 #include <rfb/rfbclient.h>
 
 #include "view.h"
+#include "bounds.h"
 
 enum { I_KEY, I_BUTTON, I_ABS, I_SIZE, I_CUT };
 
@@ -48,6 +49,12 @@ static struct {
 	bool stop;
 	int x, y, mask;
 	bool ext_ok;
+	/* Held back while the core is behind (queue_room): the whole frame
+	 * (scanout) or the rect of what changed (dirty), sent from the frame
+	 * buffer when there is room (flush). */
+	bool scanout, dirty;
+	int dx0, dy0, dx1, dy1;
+	char why[160]; /* why on_resize refused the server's size */
 } N = { .wake = { -1, -1 } };
 
 static void closed(int status, const char *line)
@@ -252,30 +259,11 @@ static void drain(void)
 	}
 }
 
-/* A new size: a black frame of it (the updates fill it). */
-static rfbBool on_resize(rfbClient *cl)
+/* The rect of the frame buffer to the core: a scanout of it all, or an
+ * update. */
+static void post_rect(rfbClient *cl, CmdKind kind, int x, int y, int w, int h)
 {
-	free(cl->frameBuffer);
-	size_t n = (size_t)cl->width * cl->height * 4;
-	cl->frameBuffer = calloc(1, n ? n : 1);
-	if (!cl->frameBuffer)
-		return FALSE;
-	if (cl->width <= 0 || cl->height <= 0 || cl->width > MAX_DIM || cl->height > MAX_DIM)
-		return TRUE;
-	Cmd *c = view_cmd(C_SCANOUT_MEM, n);
-	c->w = cl->width;
-	c->h = cl->height;
-	c->stride = cl->width * 4;
-	c->fmt = PIX_X8R8G8B8;
-	view_post(c); /* data zeroed: black */
-	return TRUE;
-}
-
-static void on_update(rfbClient *cl, int x, int y, int w, int h)
-{
-	if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > cl->width || y + h > cl->height)
-		return;
-	Cmd *c = view_cmd(C_UPDATE_MEM, (size_t)w * h * 4);
+	Cmd *c = view_cmd(kind, (size_t)w * h * 4);
 	c->x = x;
 	c->y = y;
 	c->w = w;
@@ -285,6 +273,72 @@ static void on_update(rfbClient *cl, int x, int y, int w, int h)
 	for (int r = 0; r < h; r++)
 		memcpy(c->data + (size_t)r * w * 4, cl->frameBuffer + ((size_t)(y + r) * cl->width + x) * 4, (size_t)w * 4);
 	view_post(c);
+}
+
+/* What was held back goes, if the core has room for it now. */
+static void flush(rfbClient *cl)
+{
+	if (N.scanout) {
+		if (!queue_room(view_queued(), (size_t)cl->width * cl->height * 4))
+			return;
+		N.scanout = N.dirty = false;
+		post_rect(cl, C_SCANOUT_MEM, 0, 0, cl->width, cl->height);
+	} else if (N.dirty) {
+		int w = N.dx1 - N.dx0, h = N.dy1 - N.dy0;
+		if (!queue_room(view_queued(), (size_t)w * h * 4))
+			return;
+		N.dirty = false;
+		post_rect(cl, C_UPDATE_MEM, N.dx0, N.dy0, w, h);
+	}
+}
+
+/* A new size: a black frame of it (the updates fill it). The server's
+ * size is refused before anything is allocated: up to 65535 x 65535 (16
+ * GiB) otherwise; the connection ends. */
+static rfbBool on_resize(rfbClient *cl)
+{
+	free(cl->frameBuffer);
+	cl->frameBuffer = NULL;
+	N.scanout = N.dirty = false;
+	if (!dim_ok(cl->width, cl->height)) {
+		snprintf(N.why, sizeof(N.why), "the server's desktop is %dx%d, at most %dx%d", cl->width, cl->height, MAX_DIM,
+			MAX_DIM);
+		return FALSE;
+	}
+	size_t n = (size_t)cl->width * cl->height * 4;
+	cl->frameBuffer = calloc(1, n);
+	if (!cl->frameBuffer) {
+		snprintf(N.why, sizeof(N.why), "no memory for a desktop of %dx%d", cl->width, cl->height);
+		return FALSE;
+	}
+	N.scanout = true;
+	flush(cl);
+	return TRUE;
+}
+
+/* A rect changed: a copy to the core, or, while it is behind, into the
+ * rect held back. */
+static void on_update(rfbClient *cl, int x, int y, int w, int h)
+{
+	if (!cl->frameBuffer || w <= 0 || h <= 0 || !rect_in(x, y, w, h, cl->width, cl->height))
+		return;
+	flush(cl);
+	if (N.scanout)
+		return;
+	if (!N.dirty && queue_room(view_queued(), (size_t)w * h * 4)) {
+		post_rect(cl, C_UPDATE_MEM, x, y, w, h);
+		return;
+	}
+	if (!N.dirty) {
+		N.dx0 = x, N.dy0 = y, N.dx1 = x + w, N.dy1 = y + h;
+		N.dirty = true;
+	} else {
+		N.dx0 = x < N.dx0 ? x : N.dx0;
+		N.dy0 = y < N.dy0 ? y : N.dy0;
+		N.dx1 = x + w > N.dx1 ? x + w : N.dx1;
+		N.dy1 = y + h > N.dy1 ? y + h : N.dy1;
+	}
+	flush(cl);
 }
 
 static void post_text(const char *t, int n)
@@ -355,8 +409,10 @@ static int run(void *d)
 			return 0;
 		}
 		if (!cl->buffered) {
+			flush(cl);
 			struct pollfd p[2] = { { cl->sock, POLLIN, 0 }, { N.wake[0], POLLIN, 0 } };
-			int r = poll(p, 2, 500);
+			/* held back: looks again for room soon */
+			int r = poll(p, 2, N.scanout || N.dirty ? 10 : 500);
 			if (r < 0 && errno != EINTR)
 				break;
 			if (p[1].revents)
@@ -369,7 +425,10 @@ static int run(void *d)
 		if (!HandleRFBServerMessage(cl))
 			break;
 	}
-	if (!N.stop) {
+	if (!N.stop && N.why[0]) {
+		snprintf(line, sizeof(line), "error: closed the desktop · %s", N.why);
+		closed(1, line);
+	} else if (!N.stop) {
 		snprintf(line, sizeof(line), "closed the desktop · the server ended the connection");
 		closed(0, line);
 	}
@@ -411,7 +470,10 @@ static bool op_start(void)
 	cl->serverPort = 0;
 	/* rfbInitClient frees the client when it fails */
 	if (!rfbInitClient(cl, NULL, NULL)) {
-		fprintf(stderr, "error: no VNC desktop on %s\n", source_args.host);
+		if (N.why[0])
+			fprintf(stderr, "error: no VNC desktop on %s · %s\n", source_args.host, N.why);
+		else
+			fprintf(stderr, "error: no VNC desktop on %s\n", source_args.host);
 		return false;
 	}
 	N.cl = cl;
