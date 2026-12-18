@@ -300,7 +300,9 @@ shows in vmchamp's viewer ([start --desktop](start.md#the-desktop-of-a-gpu-machi
   fails in the machine, the host keeps its memory.
 
 - **Host:** an AMD render node (`/dev/dri/renderD*`, driver `amdgpu`) your
-  user may open (group `render`). With Landlock (Linux 5.13+, active in
+  user may open (group `render`). Without such a node `setup` refuses
+  `gpu=native` and names what is missing, as `backend=vm` without KVM.
+  `vmchamp status` shows the setting with its GPU memory budget. With Landlock (Linux 5.13+, active in
   `/sys/kernel/security/lsm`) QEMU runs confined: files only in the
   machine's own dirs, its base, `/dev/kvm` and that one render node.
   Without it `start` warns and QEMU runs with seccomp only.

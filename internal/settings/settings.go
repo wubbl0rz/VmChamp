@@ -386,11 +386,16 @@ func (s *Settings) pairs() [][2]string {
 // for tests.
 var canVM = engine.CanQEMU
 
+// noGPU says what this host lacks for gpu native (engine.NoGPUReason), ""
+// if nothing; a var for tests.
+var noGPU = engine.NoGPUReason
+
 // Parse reads a settings file: TOML, top-level keys typed as keyKinds says.
 // An unknown key is refused: a newer vmchamp may have written it, and an
 // older one must not drop it. Missing keys are zero; size keys the backend
 // does not take are not checked. backend vm is refused where it cannot run
-// (canVM). Errors name the key and its line.
+// (canVM), gpu native where the host has no GPU for it (noGPU). Errors
+// name the key and its line.
 func Parse(b []byte) (*Settings, error) {
 	m, err := tomlkv.Decode(b)
 	if err != nil {
@@ -444,6 +449,11 @@ func Parse(b []byte) (*Settings, error) {
 	}
 	if s.GPU != "" && engine.CapsOf(s.Backend).Kind != engine.KindVM {
 		return nil, keyError(b, "gpu", fmt.Errorf("only with backend %s, %s is a container", engine.BackendVM, s.Backend))
+	}
+	if s.GPU != "" {
+		if why := noGPU(); why != "" {
+			return nil, keyError(b, "gpu", fmt.Errorf("%s is not available on this host (%s)", s.GPU, why))
+		}
 	}
 	if s.GPUMemMiB > 0 && s.GPU == "" {
 		return nil, keyError(b, "gpu_memory", errors.New("only with gpu = \"native\""))

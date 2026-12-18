@@ -10,7 +10,8 @@ section after the version it tags).
 
 - `vmchamp setup gpu=native` (experimental, Linux, AMD): a vm gets the
   host's GPU, and `start --desktop` shows its KDE Plasma (feature
-  `plasma`, CachyOS/Arch) in vmchamp's own viewer. More: guide/setup.md.
+  `plasma`, CachyOS/Arch) in vmchamp's own viewer; setup refuses it on a
+  host without an AMD GPU, `status` shows it. More: guide/setup.md.
 
 - `vmchamp start --desktop` shows VNC desktops in vmchamp's own viewer
   too (TigerVNC is no longer bundled); the machine's copies reach the

@@ -48,20 +48,39 @@ func renderNodes() []RenderNode {
 // gpuNode picks the render node of a GPU machine: the first AMD one
 // (amdgpu), with a reason when there is none.
 func gpuNode() (RenderNode, error) {
+	n, why := gpuNodeWhy()
+	if why != "" {
+		return RenderNode{}, errors.New("gpu native: " + why + ": gpu = off")
+	}
+	return n, nil
+}
+
+// gpuNodeWhy is gpuNode with the reason alone ("no GPU render node
+// (/dev/dri/renderD*)"), "" when there is a node.
+func gpuNodeWhy() (RenderNode, string) {
 	ns := renderNodes()
 	if len(ns) == 0 {
-		return RenderNode{}, errors.New("gpu native: this host has no GPU render node (/dev/dri/renderD*)")
+		return RenderNode{}, "this host has no GPU render node (/dev/dri/renderD*)"
 	}
 	for _, n := range ns {
 		if n.Vendor == amdVendor && n.Driver == "amdgpu" {
-			return n, nil
+			return n, ""
 		}
 	}
 	var seen []string
 	for _, n := range ns {
 		seen = append(seen, filepath.Base(n.Path)+" "+cmp.Or(n.Driver, "?"))
 	}
-	return RenderNode{}, fmt.Errorf("gpu native needs an AMD GPU (amdgpu); this host has %s: gpu = off", strings.Join(seen, ", "))
+	return RenderNode{}, "no AMD GPU (amdgpu), this host has " + strings.Join(seen, ", ")
+}
+
+// NoGPUReason says what this host lacks for gpu native (no render node,
+// no supported driver), or "": settings refuse the mode with it, as
+// backend vm without KVM (NoVMsReason). That the user may open the node
+// is start's check (CheckGPU): a group fixes it.
+func NoGPUReason() string {
+	_, why := gpuNodeWhy()
+	return why
 }
 
 // CheckGPU tells whether this host can start a machine with gpu mode

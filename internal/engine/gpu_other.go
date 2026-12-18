@@ -17,3 +17,6 @@ func CheckGPU(mode string) (string, error) {
 }
 
 func gpuNode() (struct{ Path string }, error) { return struct{ Path string }{}, errGPULinux }
+
+// NoGPUReason: no GPU machines here.
+func NoGPUReason() string { return "only on Linux hosts" }

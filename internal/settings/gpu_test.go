@@ -80,3 +80,25 @@ func TestGPUMemoryKey(t *testing.T) {
 		t.Fatalf("off keeps the budget: %v %d", err, s.GPUMemMiB)
 	}
 }
+
+// gpu native is refused where the host has no GPU for it (noGPU), with
+// the reason, as backend vm without KVM: in the file and in Set.
+func TestGPUNotHere(t *testing.T) {
+	noGPU = func() string { return "this host has no GPU render node (/dev/dri/renderD*)" }
+	defer func() { noGPU = func() string { return "" } }()
+	_, err := Parse([]byte("backend = \"vm\"\ncpus = 2\nmemory = 2048\ngpu = \"native\"\n"))
+	if err == nil || !strings.Contains(err.Error(), "line 4: gpu: native is not available on this host (this host has no GPU render node") {
+		t.Fatalf("Parse: %v", err)
+	}
+	s := &Settings{Backend: engine.BackendVM}
+	if err := s.Set(Host{}, "gpu", "native"); err == nil || !strings.Contains(err.Error(), "gpu: native is not available on this host (this host has no GPU render node") || s.GPU != "" {
+		t.Fatalf("Set: %v %q", err, s.GPU)
+	}
+	// Off stays possible.
+	if _, err := Parse([]byte("backend = \"vm\"\ncpus = 2\nmemory = 2048\ngpu = \"off\"\n")); err != nil {
+		t.Fatalf("off: %v", err)
+	}
+	if err := s.Set(Host{}, "gpu", "off"); err != nil {
+		t.Fatalf("Set off: %v", err)
+	}
+}

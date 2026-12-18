@@ -58,6 +58,9 @@ func TestGPUNode(t *testing.T) {
 	if _, err := gpuNode(); err == nil || !strings.Contains(err.Error(), "no GPU render node") {
 		t.Fatalf("no node: %v", err)
 	}
+	if why := NoGPUReason(); why != "this host has no GPU render node (/dev/dri/renderD*)" {
+		t.Fatalf("NoGPUReason, no node: %q", why)
+	}
 	node := func(name, vendor, driver string) {
 		d := filepath.Join(sys, name, "device")
 		os.MkdirAll(filepath.Join(sys, "drivers", driver), 0o755)
@@ -69,9 +72,15 @@ func TestGPUNode(t *testing.T) {
 	if _, err := gpuNode(); err == nil || !strings.Contains(err.Error(), "renderD128 i915") {
 		t.Fatalf("intel only: %v", err)
 	}
+	if why := NoGPUReason(); why != "no AMD GPU (amdgpu), this host has renderD128 i915" {
+		t.Fatalf("NoGPUReason, intel only: %q", why)
+	}
 	node("renderD129", "0x1002", "amdgpu")
 	n, err := gpuNode()
 	if err != nil || n.Path != "/dev/dri/renderD129" {
 		t.Fatalf("%+v %v", n, err)
+	}
+	if why := NoGPUReason(); why != "" {
+		t.Fatalf("NoGPUReason with amdgpu: %q", why)
 	}
 }
