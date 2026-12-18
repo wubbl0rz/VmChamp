@@ -25,7 +25,7 @@ func TestSSHFSTildeHostDir(t *testing.T) {
 	if err := openSSHFS(io.Discard, sshfsOpenReq{p: p, m: sshfsRunning, conf: conf, machine: "/var/log", host: "~/sshfs"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.mounted) != 1 || f.mounted[0][2] != filepath.Join(root, "sshfs") {
+	if len(f.mounted) != 1 || mountedDir(f.mounted[0]) != filepath.Join(root, "sshfs") {
 		t.Fatalf("mounted %q, want it at %s", f.mounted, filepath.Join(root, "sshfs"))
 	}
 	var b strings.Builder

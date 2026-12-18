@@ -26,6 +26,9 @@ section after the version it tags).
 - macOS: `vmchamp-notify --popup` shows a dialog with an OK button, not a
   notice.
 
+- macOS: `vmchamp mounts open` mounts a dir of a machine with the Mac's
+  own NFS client: no sudo, no macFUSE. More: guide/mounts.md#on-a-mac.
+
 - `VMCHAMP_KRUN` names another `vmchamp-krun`, the helper that runs VMs
   on macOS (for development).
 

@@ -757,7 +757,7 @@ machine dirs open on the host.`,
 	"mounts open": {
 		usage: []string{"mounts open [-m NAME|DIR] MACHINE_PATH HOST_DIR"},
 		about: `Mount MACHINE_PATH of the running machine at HOST_DIR on the host
-(sshfs). HOST_DIR must be empty and outside the project.`,
+(sshfs; NFS on a Mac). HOST_DIR must be empty and outside the project.`,
 		opts: [][2]string{
 			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
@@ -768,8 +768,8 @@ machine dirs open on the host.`,
 	},
 	"mounts close": {
 		usage: []string{"mounts close HOST_DIR"},
-		about: `Unmount a dir that mounts open mounted, lazily if it is busy.
-Remove the dir if mounts open made it.`,
+		about: `Unmount a dir that mounts open mounted, lazily if it is busy (not
+on a Mac). Remove the dir if mounts open made it.`,
 		opts: [][2]string{},
 		examples: []string{
 			"vmchamp mounts close ~/mnt/build",

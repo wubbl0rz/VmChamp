@@ -270,6 +270,10 @@ https://github.com/cyphar/filepath-securejoin/tree/v0.7.0
 |---|---|---|---|
 | Podman's default seccomp profile, verbatim (`podman-seccomp.json`; container machines get a profile made from it) | `internal/engine/podman-seccomp.json` | Apache-2.0 (its text is in `THIRD-PARTY-GO.txt`) | containers/container-libs at dadba8bfe851, `common/pkg/seccomp/seccomp.json`: https://github.com/containers/container-libs |
 
+`internal/nfs3` is derived from github.com/willscott/go-nfs v0.1.0
+(Apache-2.0, its LICENSE is in that directory); `internal/nfs3/doc.go`
+says what was changed.
+
 `internal/netd/dhcp.go` and `internal/netd/link.go` are derived from
 github.com/containers/gvisor-tap-vsock (Apache-2.0; listed above); their
 headers say so and what was changed.
