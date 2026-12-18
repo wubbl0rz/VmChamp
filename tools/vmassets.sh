@@ -15,7 +15,7 @@
 #       prints the cache folder.
 #
 # --viewer first (tools/vmassets.sh --viewer get …) does the same for the
-# viewer bundle (static vncviewer, tools/viewer-static/viewer-<goarch>.sha256,
+# viewer bundle (vmchamp-gpuview, tools/viewer-static/viewer-<goarch>.sha256,
 # embedded by the build tag viewer from internal/engine/viewer/), with its
 # own cache folder (vmchamp-build/viewer). VMASSETS_BUILD and VMASSETS_URL
 # apply to it too.

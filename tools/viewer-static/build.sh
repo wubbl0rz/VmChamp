@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds the static TigerVNC vncviewer for goarch (default: the host's)
+# Builds the viewer bundle for goarch (default: the host's):
+# vmchamp-gpuview (tools/gpuview; dynamic only against glibc),
 # into out/<goarch>/ and out/viewer-<goarch>.tar.xz: the target
 # viewer-static of ../release/Dockerfile (its stages and pins; the release
 # builds the same stages), with docker buildx. ../../build.sh usually
@@ -29,9 +30,9 @@ docker buildx version >/dev/null 2>&1 || {
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/viewer-static.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
-# The context: only the Dockerfile (the tarballs are downloaded and
-# checked in it).
-(cd ../.. && tar -cf - tools/release/Dockerfile) |
+# The context: the Dockerfile (the tarballs are downloaded and checked
+# in it) and the GPU viewer's source.
+(cd ../.. && tar -cf - tools/release/Dockerfile tools/gpuview) |
 	docker buildx build ${VIEWER_BUILD_FLAGS:-} --platform "linux/$goarch" \
 		-f tools/release/Dockerfile --target viewer-static \
 		--build-arg GOARCH=$goarch --output "type=local,dest=$tmp" -

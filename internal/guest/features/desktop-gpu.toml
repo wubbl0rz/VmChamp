@@ -1,0 +1,143 @@
+summary = "KDE Plasma (Wayland) on the machine GPU screen, as CachyOS's KDE: vmchamp start --desktop (setting gpu)"
+
+# Plasma runs on the vm's virtio-gpu (setting gpu = "native": the host's
+# Radeon through virglrenderer's AMD native context), not in a VNC
+# server: guest Mesa needs amdgpu-virtio (Arch and CachyOS build it),
+# and the desktop is CachyOS's KDE: CachyOS only.
+[requires]
+kind = ["vm"]
+linux = ["cachyos"]
+hint = "it runs on the GPU screen of a vm (setting gpu), as CachyOS's KDE desktop"
+gpu = "without a GPU: feature desktop"
+
+# As CachyOS's installer sets up KDE (its netinstall group KDE-Desktop):
+# cachyos-kde-settings (CachyOS's look and feel, Breeze dark, and with it
+# cachyos-settings, CachyOS's system settings: zram, ananicy-cpp), its
+# themes and wallpapers, and the KDE programs, without what a vm has no
+# use for (bluetooth, firmware updates, partitions, firewall, network
+# manager, thunderbolt, a login manager, KDE Connect). noto-fonts:
+# Breeze's font. xorg-xwayland for X11 programs. mesa and vulkan-radeon
+# are the GPU drivers; mesa-utils (eglinfo, glxinfo), vulkan-tools
+# (vulkaninfo, vkcube), glmark2 and vkmark measure it. polkit for the
+# unit's rule, kbd for chvt. wl-clipboard: the host's paste.
+[packages]
+arch = ["plasma-desktop", "cachyos-kde-settings", "cachyos-wallpapers", "cachyos-emerald-kde-theme-git", "cachyos-nord-kde-theme-git", "char-white", "konsole", "dolphin", "kate", "ark", "gwenview", "spectacle", "kcalc", "filelight", "haruna", "kinfocenter", "kscreen", "kde-gtk-config", "breeze-gtk", "xsettingsd", "kdeplasma-addons", "plasma-systemmonitor", "plasma-pa", "ffmpegthumbs", "kdegraphics-thumbnailers", "kdialog", "kio-admin", "xdg-desktop-portal-kde", "xorg-xwayland", "noto-fonts", "mesa", "vulkan-radeon", "mesa-utils", "vulkan-tools", "glmark2", "vkmark", "polkit", "kbd", "wl-clipboard"]
+
+[notHere]
+debian = "it is CachyOS's KDE desktop (with a Mesa that has amdgpu-virtio); take cachyos"
+fedora = "it is CachyOS's KDE desktop (with a Mesa that has amdgpu-virtio); take cachyos"
+rhel = "it is CachyOS's KDE desktop (with a Mesa that has amdgpu-virtio); take cachyos"
+
+# No display manager: vmchamp-plasma start (the guest binary's internal
+# guest plasma, as the machine user) starts the unit
+# vmchamp-plasma@USER, a logind session of USER on seat0 (tty1), so
+# KWin gets the DRM device and the input devices from logind. The rule
+# lets each user start and stop only their own instance, also with
+# sudo no. A vm does not sleep: suspend and hibernate are refused to
+# everyone but root (Plasma's power management would try). The screen
+# never locks by itself: the machine user may have no password to
+# unlock it with. vmchamp's wallpaper is the default one (a wallpaper
+# package of CachyOS's default's name in /usr/local/share, which comes
+# first, written by the unit at each start: PlasmaWallpaper). All files are vmchamp's own; nothing in the
+# home.
+[script]
+default = """
+mkdir -p /usr/local/bin /etc/systemd/system /etc/polkit-1/rules.d /etc/xdg
+printf '%s\\n' '#!/bin/sh' 'exec /.vmchamp/vmchamp internal guest plasma "$@"' > /usr/local/bin/vmchamp-plasma
+chmod 755 /usr/local/bin/vmchamp-plasma
+cat > /etc/systemd/system/vmchamp-plasma@.service <<'END'
+# KDE Plasma (Wayland) as the user %i on the GPU screen: seat0, tty1.
+# Installed by the vmchamp feature desktop-gpu; vmchamp-plasma start starts it.
+[Unit]
+Description=KDE Plasma of %i on the GPU screen (vmchamp)
+Wants=dbus.socket systemd-logind.service
+After=dbus.socket systemd-logind.service systemd-user-sessions.service getty@tty1.service
+Conflicts=getty@tty1.service
+ConditionPathExists=/dev/tty0
+
+[Service]
+Type=simple
+User=%i
+PAMName=login
+Environment=XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=KDE XDG_CURRENT_DESKTOP=KDE
+WorkingDirectory=-~
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+ExecStartPre=+-/usr/bin/chvt 1
+ExecStartPre=+-/.vmchamp/vmchamp internal guest plasma wallpaper /usr/local/share/wallpapers/CachyOS-North
+ExecStart=/.vmchamp/vmchamp internal guest plasma session
+Restart=no
+END
+cat > /etc/polkit-1/rules.d/50-vmchamp-plasma.rules <<'END'
+// Installed by the vmchamp feature desktop-gpu.
+// Each user may start, stop and restart their own vmchamp-plasma@USER.
+polkit.addRule(function(action, subject) {
+  if (action.id == "org.freedesktop.systemd1.manage-units" &&
+      action.lookup("unit") == "vmchamp-plasma@" + subject.user + ".service") {
+    var verb = action.lookup("verb");
+    if (verb == "start" || verb == "stop" || verb == "restart") {
+      return polkit.Result.YES;
+    }
+  }
+});
+// A vm does not sleep.
+polkit.addRule(function(action, subject) {
+  if (/^org\\.freedesktop\\.login1\\.(suspend|hibernate|hybrid-sleep)/.test(action.id)) {
+    return polkit.Result.NO;
+  }
+});
+END
+chmod 644 /etc/polkit-1/rules.d/50-vmchamp-plasma.rules
+cat > /etc/xdg/kscreenlockerrc <<'END'
+# Installed by the vmchamp feature desktop-gpu: no lock by itself (the
+# machine user may have no password). The user's own kscreenlockerrc wins.
+[Daemon]
+Autolock=false
+LockOnResume=false
+END
+# The power button (vmchamp stop) shuts down: Plasma's PowerDevil takes
+# the button from logind and would only show the logout screen, so the
+# stop waited for its timeout and killed the machine. In vmchamp's own
+# config dir, first in the session's XDG_CONFIG_DIRS (after the user's
+# own config dir, which wins).
+mkdir -p /etc/vmchamp/xdg /etc/xdg/plasma-workspace/env
+cat > /etc/vmchamp/xdg/powerdevilrc <<'END'
+# Installed by the vmchamp feature desktop-gpu: the power button (vmchamp
+# stop) shuts down. The user's own powerdevilrc wins.
+[AC][SuspendAndShutdown]
+PowerButtonAction=8
+
+[Battery][SuspendAndShutdown]
+PowerButtonAction=8
+
+[LowBattery][SuspendAndShutdown]
+PowerButtonAction=8
+END
+cat > /etc/xdg/plasma-workspace/env/vmchamp.sh <<'END'
+# Installed by the vmchamp feature desktop-gpu: vmchamp's defaults
+# (/etc/vmchamp/xdg) before the system's.
+case ":${XDG_CONFIG_DIRS:-/etc/xdg}:" in
+*:/etc/vmchamp/xdg:*) ;;
+*) export XDG_CONFIG_DIRS="/etc/vmchamp/xdg:${XDG_CONFIG_DIRS:-/etc/xdg}" ;;
+esac
+END
+chmod 644 /etc/vmchamp/xdg/powerdevilrc /etc/xdg/plasma-workspace/env/vmchamp.sh
+mkdir -p /usr/share/bash-completion/completions
+cat > /usr/share/bash-completion/completions/vmchamp-plasma <<'END'
+# bash completion of vmchamp-plasma. Installed by the feature desktop-gpu.
+_vmchamp_plasma() {
+	local cur=${COMP_WORDS[COMP_CWORD]}
+	COMPREPLY=()
+	[[ $COMP_CWORD -ne 1 ]] || COMPREPLY=($(compgen -W 'start stop status --help' -- "$cur"))
+	return 0
+}
+complete -F _vmchamp_plasma vmchamp-plasma
+END
+"""

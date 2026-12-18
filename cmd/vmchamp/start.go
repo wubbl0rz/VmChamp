@@ -208,6 +208,13 @@ func startMachine(ctx context.Context, p *project.Project, home string, replace 
 	if err := checkDesktop(p, s, opt); err != nil {
 		return err
 	}
+	gpuWarn, err := engine.CheckGPU(s.GPU)
+	if err != nil {
+		return err
+	}
+	if gpuWarn != "" {
+		ui.Warn(os.Stderr, "%s", gpuWarn)
+	}
 	started := time.Now()
 	st := &starter{ctx: ctx, p: p, home: home, replace: replace, s: s, closeEngine: func() {}}
 	warn, err := st.prepare()
@@ -668,6 +675,12 @@ func (st *starter) upOptions() (engine.UpOptions, error) {
 	if s.Devices != "" {
 		labels[engine.SettingLabel("usb")] = "true" // settings.VM's
 	}
+	if s.GPU != "" {
+		labels[engine.SettingLabel("gpu")] = s.GPU // settings.VM's
+		if s.GPUMemMiB > 0 {
+			labels[engine.SettingLabel("gpu_memory")] = strconv.Itoa(s.GPUMemMiB)
+		}
+	}
 	labels[userLabel] = p.User
 	if h := custom.Hash(st.custom.LayerBody); h != "" {
 		labels[plan.CustomLabel] = h
@@ -715,7 +728,7 @@ func (st *starter) upOptions() (engine.UpOptions, error) {
 	o := engine.UpOptions{
 		Name: p.VM(), Hostname: plan.Hostname(p), Labels: labels, Volumes: volumes, Mounts: mounts.Volumes(st.mounts),
 		CPUs: s.CPUs, MemMiB: s.MemMiB, DiskGiB: s.DiskGiB, Nested: s.Nested, Balloon: s.Balloon, Network: s.Network,
-		USB: s.Devices != "",
+		USB: s.Devices != "", GPU: s.GPU, GPUMemMiB: s.GPUMemMiB,
 	}
 	if o.USB && engine.CapsOf(s.Backend).Kind == engine.KindContainer {
 		// For a rootless engine, which takes them only now.
@@ -810,7 +823,11 @@ func (st *starter) connect() error {
 	}
 	if startDesktop {
 		// With --no-viewer it sets desktopHold, and there is no session.
-		if err := desktopOpen(ctx, conf, p); err != nil || startNoViewer {
+		open := desktopOpen
+		if st.s.GPU != "" {
+			open = gpuDesktopOpen
+		}
+		if err := open(ctx, conf, p); err != nil || startNoViewer {
 			return err
 		}
 	}

@@ -890,6 +890,15 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 	if sz.Has(engine.SizeBalloon) {
 		kv("balloon", onOff(s.Balloon))
 	}
+	if s.GPU != "" {
+		mem := "GPU memory up to " + settings.FormatMem(engine.GPUMemMiB(s.GPUMemMiB))
+		if s.GPUMemMiB == 0 {
+			mem += ", a quarter of the host's"
+		}
+		kv("gpu", s.GPU+ui.Aside(mem))
+	} else if all && engine.CapsOf(s.Backend).Kind == engine.KindVM {
+		kv("gpu", engine.GPUOff)
+	}
 	network := ui.Mode(s.Network, ui.Color())
 	if gnet.Valid() && gnet != netd.Default {
 		// Not the default subnet (the host itself is on netd.Default's).

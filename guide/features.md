@@ -230,6 +230,17 @@ hint = "take podman"
   add github:NixOS/nixpkgs/<commit>#jq`. Do not run `nix` with sudo: the
   store belongs to you. In a container machine builds from source run without
   Nix's sandbox (the container cannot make one). Network mode filtered: `@nix`.
+- `desktop-gpu`: KDE Plasma (Wayland) on the GPU screen of a vm (setting
+  `gpu`), not in a VNC server: `vmchamp start --desktop` shows it. CachyOS
+  only, set up as CachyOS's installer sets up its KDE: CachyOS's look and
+  settings (`cachyos-kde-settings`, which brings `cachyos-settings`: zram,
+  ananicy-cpp), Konsole, Dolphin, Kate and the usual KDE programs, with
+  vmchamp's wallpaper as the default (one you pick in Plasma wins). In the
+  machine, `vmchamp-plasma start|stop|status|paste` runs it as your user, a
+  logind session on seat0 without a display manager (unit
+  `vmchamp-plasma@USER`, its log in `$XDG_RUNTIME_DIR/vmchamp-plasma.log`);
+  `eglinfo`, `vulkaninfo`, `glmark2` and `vkmark` measure the GPU. The
+  screen does not lock by itself and the machine does not sleep.
 - `podman`: rootless, on vm and container. Docker API clients find it at
   `$XDG_RUNTIME_DIR/podman/podman.sock`. Not on alma8 in a container machine,
   and not together with docker on alma8.

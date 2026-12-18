@@ -1,0 +1,413 @@
+QEMU: -display dbus,dmabuf=on: dmabuf scanouts without EGL.
+
+Upstream's D-Bus display hands dmabuf scanouts (virtio-gpu blob
+resources, virglrenderer's DRM native contexts) to the listener only
+with gl=on, which needs EGL and GBM in QEMU (a static QEMU has
+neither); with gl=off such a scanout reaches nobody and a GL console
+refuses the listener. The forwarding itself (fd, size, stride, fourcc,
+modifier over D-Bus with an fd list) needs no EGL. With this patch
+-display dbus,gl=off,dmabuf=on gives each graphic console a GL context
+without EGL (it renders nothing) and registers the listeners with
+dmabuf operations: dmabuf scanouts go to the listener as they are
+(ScanoutDMABUF2, else ScanoutDMABUF), updates as UpdateDMABUF without a
+glFlush (QEMU did not render into the buffer); 2D scanouts still go as
+Scanout or ScanoutMap. The listener imports the dmabufs itself, so it
+must run on the same host (vmchamp's viewer, p2p). dmabuf=on with
+gl=on is refused. Built without --enable-opengl (Linux only).
+
+Not sent upstream (yet). MIT like the files it changes (ui/dbus*),
+GPL-2.0-or-later (qapi, qemu-options.hx).
+
+diff -ruN a/ui/dbus.c b/ui/dbus.c
+--- a/ui/dbus.c
++++ b/ui/dbus.c
+@@ -44,6 +44,47 @@
+ 
+ static DBusDisplay *dbus_display;
+ 
++#ifdef CONFIG_LINUX
++/*
++ * dmabuf=on: a GL context without EGL. The consoles that scan out
++ * dmabufs (virtio-gpu blob resources, virglrenderer's contexts) need one
++ * to take dmabuf listeners; nothing in QEMU renders with it: the
++ * listener gets the dmabufs and imports them itself.
++ */
++static bool
++dbus_dmabuf_is_compatible_dcl(DisplayGLCtx *dgc,
++                              DisplayChangeListener *dcl)
++{
++    return
++        dcl->ops == &dbus_dmabuf_dcl_ops ||
++        dcl->ops == &dbus_console_dcl_ops;
++}
++
++static QEMUGLContext
++dbus_dmabuf_create_context(DisplayGLCtx *dgc, QEMUGLParams *params)
++{
++    return NULL;
++}
++
++static void
++dbus_dmabuf_destroy_context(DisplayGLCtx *dgc, QEMUGLContext ctx)
++{
++}
++
++static int
++dbus_dmabuf_make_current(DisplayGLCtx *dgc, QEMUGLContext ctx)
++{
++    return -1;
++}
++
++static const DisplayGLCtxOps dbus_dmabuf_gl_ops = {
++    .dpy_gl_ctx_is_compatible_dcl = dbus_dmabuf_is_compatible_dcl,
++    .dpy_gl_ctx_create       = dbus_dmabuf_create_context,
++    .dpy_gl_ctx_destroy      = dbus_dmabuf_destroy_context,
++    .dpy_gl_ctx_make_current = dbus_dmabuf_make_current,
++};
++#endif
++
+ #ifdef CONFIG_OPENGL
+ static QEMUGLContext dbus_create_context(DisplayGLCtx *dgc,
+                                          QEMUGLParams *params)
+@@ -198,7 +239,7 @@
+     }
+ 
+     if (qemu_console_is_graphic(con) &&
+-        dd->gl_mode != DISPLAY_GL_MODE_OFF) {
++        (dd->gl_mode != DISPLAY_GL_MODE_OFF || dd->dmabuf)) {
+         qemu_console_set_display_gl_ctx(con, &dd->glctx);
+     }
+ 
+@@ -216,7 +257,7 @@
+     for (guint i = 0; i < dd->consoles->len; i++) {
+         DBusDisplayConsole *ddc = g_ptr_array_index(dd->consoles, i);
+         if (dbus_display_console_get_qemu_console(ddc) == con) {
+-            if (display_opengl) {
++            if (display_opengl || dd->dmabuf) {
+                 qemu_console_set_display_gl_ctx(con, NULL);
+             }
+             g_dbus_object_manager_server_unexport(
+@@ -263,6 +304,19 @@
+         return;
+     }
+ 
++    if (dd->dmabuf) {
++#ifdef CONFIG_LINUX
++        if (dd->gl_mode != DISPLAY_GL_MODE_OFF) {
++            error_setg(errp, "dbus: dmabuf=on needs gl=off");
++            return;
++        }
++        dd->glctx.ops = &dbus_dmabuf_gl_ops;
++#else
++        error_setg(errp, "dbus: dmabuf=on is only supported on Linux");
++        return;
++#endif
++    }
++
+     if (dd->p2p) {
+         /* wait for dbus_display_add_client() */
+         dbus_display = dd;
+@@ -483,6 +537,22 @@
+ }
+ 
+ 
++static bool
++get_dbus_dmabuf(Object *o, Error **errp)
++{
++    DBusDisplay *dd = DBUS_DISPLAY(o);
++
++    return dd->dmabuf;
++}
++
++static void
++set_dbus_dmabuf(Object *o, bool dmabuf, Error **errp)
++{
++    DBusDisplay *dd = DBUS_DISPLAY(o);
++
++    dd->dmabuf = dmabuf;
++}
++
+ static int
+ get_gl_mode(Object *o, Error **errp)
+ {
+@@ -506,6 +576,8 @@
+ 
+     ucc->complete = dbus_display_complete;
+     object_class_property_add_bool(oc, "p2p", get_dbus_p2p, set_dbus_p2p);
++    object_class_property_add_bool(oc, "dmabuf", get_dbus_dmabuf,
++                                   set_dbus_dmabuf);
+     object_class_property_add_str(oc, "addr", get_dbus_addr, set_dbus_addr);
+     object_class_property_add_str(oc, "audiodev", get_audiodev, set_audiodev);
+     object_class_property_add_enum(oc, "gl-mode",
+@@ -628,6 +700,12 @@
+ {
+     DisplayGLMode mode = opts->has_gl ? opts->gl : DISPLAY_GL_MODE_OFF;
+ 
++    if (opts->u.dbus.dmabuf && mode != DISPLAY_GL_MODE_OFF) {
++        error_report("dbus: dmabuf=on needs gl=off (with gl=on QEMU "
++                     "renders with EGL and shares its own dmabufs)");
++        exit(1);
++    }
++
+     if (mode != DISPLAY_GL_MODE_OFF) {
+ #ifdef CONFIG_OPENGL
+         egl_init(opts->u.dbus.rendernode, mode, &error_fatal);
+@@ -658,6 +736,7 @@
+                           "audiodev", opts->u.dbus.audiodev ?: "",
+                           "gl-mode", DisplayGLMode_str(mode),
+                           "p2p", yes_no(opts->u.dbus.p2p),
++                          "dmabuf", yes_no(opts->u.dbus.dmabuf),
+                           NULL);
+ }
+ 
+diff -ruN a/ui/dbus.h b/ui/dbus.h
+--- a/ui/dbus.h
++++ b/ui/dbus.h
+@@ -43,6 +43,8 @@
+     Object parent;
+ 
+     DisplayGLMode gl_mode;
++    /* dmabuf=on: dmabuf scanouts reach the listeners without EGL */
++    bool dmabuf;
+     bool p2p;
+     char *dbus_addr;
+     char *audiodev;
+@@ -102,7 +104,8 @@
+ DBusDisplayListener *
+ dbus_display_listener_new(const char *bus_name,
+                           GDBusConnection *conn,
+-                          DBusDisplayConsole *console);
++                          DBusDisplayConsole *console,
++                          bool dmabuf);
+ 
+ DBusDisplayConsole *
+ dbus_display_listener_get_console(DBusDisplayListener *ddl);
+@@ -111,6 +114,9 @@
+ dbus_display_listener_get_bus_name(DBusDisplayListener *ddl);
+ 
+ extern const DisplayChangeListenerOps dbus_gl_dcl_ops;
++#ifdef CONFIG_LINUX
++extern const DisplayChangeListenerOps dbus_dmabuf_dcl_ops;
++#endif
+ extern const DisplayChangeListenerOps dbus_dcl_ops;
+ 
+ #define TYPE_CHARDEV_DBUS "chardev-dbus"
+diff -ruN a/ui/dbus-listener.c b/ui/dbus-listener.c
+--- a/ui/dbus-listener.c
++++ b/ui/dbus-listener.c
+@@ -114,7 +114,7 @@
+     g_atomic_int_set(&ddl->cursor_serial_to_discard, serial);
+ }
+ 
+-#ifdef CONFIG_OPENGL
++#if defined(CONFIG_OPENGL) || defined(CONFIG_LINUX)
+ static void dbus_scanout_disable(DisplayChangeListener *dcl)
+ {
+     DBusDisplayListener *ddl = container_of(dcl, DBusDisplayListener, dcl);
+@@ -124,7 +124,9 @@
+     qemu_dbus_display1_listener_call_disable(
+         ddl->proxy, G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
+ }
++#endif
+ 
++#ifdef CONFIG_OPENGL
+ #ifdef WIN32
+ static bool d3d_texture2d_share(ID3D11Texture2D *d3d_texture,
+                                 HANDLE *handle, Error **errp)
+@@ -296,7 +298,13 @@
+ #endif
+ }
+ 
+-#ifdef CONFIG_GBM
++#endif /* OPENGL */
++
++/*
++ * Forwarding a dmabuf scanout needs no EGL: with GBM (gl=on) or, on
++ * Linux, for dmabuf=on (the listener imports it itself).
++ */
++#if defined(CONFIG_GBM) || defined(CONFIG_LINUX)
+ static void dbus_scanout_dmabuf_v1(DBusDisplayListener *ddl,
+                                    QemuDmaBuf *dmabuf)
+ {
+@@ -411,8 +419,7 @@
+         dbus_scanout_dmabuf_v1(ddl, dmabuf);
+     }
+ }
+-#endif /* GBM */
+-#endif /* OPENGL */
++#endif /* GBM || LINUX */
+ 
+ #ifdef WIN32
+ static bool dbus_scanout_map(DBusDisplayListener *ddl)
+@@ -943,6 +950,77 @@
+ };
+ #endif
+ 
++#ifdef CONFIG_LINUX
++/*
++ * dmabuf=on (gl=off): the 2D operations of dbus_dcl_ops, and dmabuf
++ * scanouts handed to the listener as they are, with no EGL in QEMU.
++ */
++static void dbus_dmabuf_update_cb(GObject *source_object,
++                                  GAsyncResult *res,
++                                  gpointer user_data)
++{
++    g_autoptr(GError) gerr = NULL;
++    DBusDisplayListener *ddl = user_data;
++
++    if (!qemu_dbus_display1_listener_call_update_dmabuf_finish(
++            ddl->proxy, res, &gerr)) {
++        error_report("Failed to call update: %s", gerr->message);
++    }
++    qemu_console_hw_gl_block(ddl->dcl.con, false);
++    g_object_unref(ddl);
++}
++
++/*
++ * No glFlush as dbus_call_update_gl does: QEMU did not render into the
++ * buffer, its producer (the guest, virglrenderer) fenced it.
++ */
++static void dbus_dmabuf_update(DisplayChangeListener *dcl,
++                               uint32_t x, uint32_t y, uint32_t w, uint32_t h)
++{
++    DBusDisplayListener *ddl = container_of(dcl, DBusDisplayListener, dcl);
++
++    trace_dbus_update_gl(x, y, w, h);
++    qemu_console_hw_gl_block(ddl->dcl.con, true);
++    qemu_dbus_display1_listener_call_update_dmabuf(ddl->proxy,
++        x, y, w, h,
++        G_DBUS_CALL_FLAGS_NONE,
++        DBUS_DEFAULT_TIMEOUT, NULL,
++        dbus_dmabuf_update_cb,
++        g_object_ref(ddl));
++}
++
++static void dbus_dmabuf_release(DisplayChangeListener *dcl,
++                                QemuDmaBuf *dmabuf)
++{
++    dbus_scanout_disable(dcl);
++}
++
++static void dbus_dmabuf_cursor_position(DisplayChangeListener *dcl,
++                                        uint32_t pos_x, uint32_t pos_y)
++{
++    DBusDisplayListener *ddl = container_of(dcl, DBusDisplayListener, dcl);
++
++    qemu_dbus_display1_listener_call_mouse_set(
++        ddl->proxy, pos_x, pos_y, true,
++        G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
++}
++
++const DisplayChangeListenerOps dbus_dmabuf_dcl_ops = {
++    .dpy_name                = "dbus-dmabuf",
++    .dpy_gfx_update          = dbus_gfx_update,
++    .dpy_gfx_switch          = dbus_gfx_switch,
++    .dpy_refresh             = dbus_refresh,
++    .dpy_mouse_set           = dbus_mouse_set,
++    .dpy_cursor_define       = dbus_cursor_define,
++
++    .dpy_gl_scanout_disable  = dbus_scanout_disable,
++    .dpy_gl_scanout_dmabuf   = dbus_scanout_dmabuf,
++    .dpy_gl_release_dmabuf   = dbus_dmabuf_release,
++    .dpy_gl_cursor_position  = dbus_dmabuf_cursor_position,
++    .dpy_gl_update           = dbus_dmabuf_update,
++};
++#endif
++
+ const DisplayChangeListenerOps dbus_dcl_ops = {
+     .dpy_name                = "dbus",
+     .dpy_gfx_update          = dbus_gfx_update,
+@@ -1202,7 +1280,7 @@
+         static const char *const display_messages[] = {
+             "Scanout",
+             "Update",
+-#ifdef CONFIG_GBM
++#if defined(CONFIG_GBM) || defined(CONFIG_LINUX)
+             "ScanoutDMABUF",
+             "UpdateDMABUF",
+ #endif
+@@ -1240,7 +1318,8 @@
+ DBusDisplayListener *
+ dbus_display_listener_new(const char *bus_name,
+                           GDBusConnection *conn,
+-                          DBusDisplayConsole *console)
++                          DBusDisplayConsole *console,
++                          bool dmabuf)
+ {
+     const DisplayChangeListenerOps *ops = &dbus_dcl_ops;
+     DBusDisplayListener *ddl;
+@@ -1280,6 +1359,11 @@
+         ops = &dbus_gl_dcl_ops;
+     }
+ #endif
++#ifdef CONFIG_LINUX
++    if (dmabuf) {
++        ops = &dbus_dmabuf_dcl_ops;
++    }
++#endif
+     qemu_console_register_listener(con, &ddl->dcl, ops);
+ 
+     return ddl;
+diff -ruN a/ui/dbus-console.c b/ui/dbus-console.c
+--- a/ui/dbus-console.c
++++ b/ui/dbus-console.c
+@@ -324,7 +324,8 @@
+         return DBUS_METHOD_INVOCATION_HANDLED;
+     }
+ 
+-    listener = dbus_display_listener_new(sender, listener_conn, ddc);
++    listener = dbus_display_listener_new(sender, listener_conn, ddc,
++                                         ddc->display->dmabuf);
+     if (!listener) {
+         return DBUS_METHOD_INVOCATION_HANDLED;
+     }
+diff -ruN a/qapi/ui.json b/qapi/ui.json
+--- a/qapi/ui.json
++++ b/qapi/ui.json
+@@ -1383,13 +1383,21 @@
+ #
+ # @audiodev: Use the specified DBus audiodev to export audio.
+ #
++# @dmabuf: Hand the guest's dmabuf scanouts (virtio-gpu blob
++#     resources, virglrenderer's DRM native contexts) to the listener
++#     as they are, without OpenGL in QEMU: the listener imports them
++#     itself.  Only with gl=off, and only for listeners on the same
++#     host (UNIX only).  2D scanouts still go as Scanout or
++#     ScanoutMap.  (default: off) (Since 11.1)
++#
+ # Since: 7.0
+ ##
+ { 'struct'  : 'DisplayDBus',
+   'data'    : { '*rendernode' : 'str',
+                 '*addr': 'str',
+                 '*p2p': 'bool',
+-                '*audiodev': 'str' } }
++                '*audiodev': 'str',
++                '*dmabuf': 'bool' } }
+ 
+ ##
+ # @DisplayGLMode:
+diff -ruN a/qemu-options.hx b/qemu-options.hx
+--- a/qemu-options.hx
++++ b/qemu-options.hx
+@@ -2267,7 +2267,7 @@
+ #endif
+ #if defined(CONFIG_DBUS_DISPLAY)
+     "-display dbus[,addr=<dbusaddr>]\n"
+-    "             [,gl=on|core|es|off][,rendernode=<file>]\n"
++    "             [,gl=on|core|es|off][,rendernode=<file>][,dmabuf=on|off]\n"
+ #endif
+     "-display none\n"
+     "                select display backend type\n"
+@@ -2313,6 +2313,11 @@
+         ``gl=on|off|core|es`` : Use OpenGL for rendering (the D-Bus interface
+         will share framebuffers with DMABUF file descriptors).
+ 
++        ``dmabuf=on|off`` : With ``gl=off``: hand the guest's DMABUF
++        scanouts (virtio-gpu blob resources, DRM native contexts) to the
++        listener as they are, without OpenGL in QEMU; the listener imports
++        them itself. 2D scanouts still go as Scanout or ScanoutMap.
++
+     ``sdl``
+         Display video output via SDL (usually in a separate graphics
+         window; see the SDL documentation for other possibilities).

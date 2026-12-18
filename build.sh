@@ -8,7 +8,7 @@
 # release) and checked. When no release has it, the build stops: nothing
 # falls back to building the bundle.
 #
-# The viewer bundle (static vncviewer, tools/viewer-static) comes the same
+# The viewer bundle (vmchamp-gpuview, tools/viewer-static) comes the same
 # way (tools/vmassets.sh --viewer); without it vmchamp is built anyway and
 # start --desktop runs the host's vncviewer.
 #

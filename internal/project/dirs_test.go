@@ -112,7 +112,9 @@ func TestDirsOnlyHere(t *testing.T) {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return err
 			}
-			if filepath.ToSlash(path) == "../../internal/project/dirs.go" {
+			// keyboard_linux.go reads the host desktop's own kxkbrc, no
+			// file of vmchamp's
+			if p := filepath.ToSlash(path); p == "../../internal/project/dirs.go" || p == "../../cmd/vmchamp/keyboard_linux.go" {
 				return nil
 			}
 			b, err := os.ReadFile(path)

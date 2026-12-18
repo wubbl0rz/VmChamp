@@ -58,14 +58,17 @@ the host with: vmchamp start --desktop
 
 // desktopResources are the X resources the session merges (xrdb): a
 // dark xterm in the wallpaper's tones, the cursor in vmchamp's gold
-// (ui.LogoStops), a readable font. Lines of "name: value", without
-// quotes (they go into a double-quoted word of a single-quoted sh -c).
+// (ui.LogoStops), a readable font; a selection stays the machine's
+// (PRIMARY, middle click), Ctrl+Shift+C copies it to the clipboard
+// (which reaches the host), Ctrl+Shift+V pastes the clipboard. Lines of
+// "name: value", without quotes (they go into a double-quoted word of a single-quoted sh -c).
 const desktopResources = `XTerm*faceName: DejaVu Sans Mono
 XTerm*faceSize: 11
 XTerm*background: #161b22
 XTerm*foreground: #c9d1d9
 XTerm*cursorColor: #fcd23c
-XTerm*selectToClipboard: true
+XTerm*selectToClipboard: false
+XTerm*VT100.translations: #override Ctrl Shift <Key>C: copy-selection(CLIPBOARD) \n Ctrl Shift <Key>V: insert-selection(CLIPBOARD)
 XTerm*saveLines: 10000`
 
 // desktopSession is the session, run detached (setsid) by Desktop's
@@ -79,7 +82,8 @@ XTerm*saveLines: 10000`
 // cookie (-auth, DesktopAuthName in DIR, which the session's programs
 // get in XAUTHORITY) and lets in the user's uid without it (xhost
 // si:localuser, for programs started with DISPLAY=:20 only); other
-// users of the machine are refused.
+// users of the machine are refused. -SendPrimary=0: only the clipboard
+// (a copy) goes to the viewer, not every selection (PRIMARY).
 var desktopSession = `set -u
 dir=$1 sock=$2
 pidf=$dir/vmchamp-desktop.pid log=$dir/vmchamp-desktop.log
@@ -99,7 +103,7 @@ case $(tr -d '\0' 2>/dev/null </proc/self/attr/current) in
 *:unconfined_t:*) command -v runcon >/dev/null 2>&1 && rc="runcon -t unconfined_t --" ;;
 esac
 $rc Xvnc :` + strconv.Itoa(DesktopDisplay) + ` -geometry 1600x900 -depth 24 -rfbport -1 -nolisten tcp \
-  -rfbunixpath "$sock" -rfbunixmode 0600 -SecurityTypes None -AlwaysShared \
+  -rfbunixpath "$sock" -rfbunixmode 0600 -SecurityTypes None -AlwaysShared -SendPrimary=0 \
   -auth "$auth" -desktop "$(uname -n)" &
 x=$!
 echo $x > "$pidf"

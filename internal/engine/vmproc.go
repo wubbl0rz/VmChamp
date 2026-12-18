@@ -490,7 +490,7 @@ func vmStart(ctx context.Context, spec VMSpec) (int, error) {
 		return 0, err
 	}
 	killHelpers(dir, "qemu", "virtiofsd", "vsockwatch", "vsockd", "consoled")
-	for _, f := range []string{qmpSockFile, statsQMPFile, usbQMPFile, qemuErrFile} {
+	for _, f := range []string{qmpSockFile, statsQMPFile, usbQMPFile, displayQMPFile, qemuErrFile} {
 		os.Remove(filepath.Join(dir, f))
 	}
 	if spec.NetSocket != "" {
@@ -678,6 +678,11 @@ func startQemu(ctx context.Context, spec VMSpec) (int, error) {
 	}
 	defer errf.Close()
 	cmd := exec.Command(bin, args...)
+	if spec.GPU != "" {
+		if cmd, err = gpuQemuCmd(spec, bin, data, args); err != nil {
+			return 0, fmt.Errorf("qemu: %w", err)
+		}
+	}
 	cmd.Stdout, cmd.Stderr = errf, errf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {

@@ -100,7 +100,13 @@ type Sizes struct {
 	Nested, Balloon       *bool
 	// USB, if not nil, gives the vm an xHCI or takes it away
 	// (UpOptions.USB), from the next boot.
-	USB     *bool
+	USB *bool
+	// GPU, if not nil, is the vm's new setting gpu (UpOptions.GPU), from
+	// the next boot.
+	GPU *string
+	// GPUMem, if not nil, is the vm's new setting gpu_memory in MiB
+	// (0 the default), from the next boot.
+	GPUMem  *int
 	Network string // the network mode, from the next boot
 	// Mounts, if not nil, are the vm's new volumes of the setting
 	// mounts (UpOptions.Mounts), from the next boot.
@@ -116,7 +122,7 @@ type Sizes struct {
 // virtiofs shares are made at each. A container's binds are fixed when
 // it is made.
 func Resizable(backend, key string) bool {
-	if key == "mounts" || key == "usb" {
+	if key == "mounts" || key == "usb" || key == "gpu" || key == "gpu_memory" {
 		return CapsOf(backend).Kind == KindVM
 	}
 	return key == "network" || CapsOf(backend).Sizes.Has(key)

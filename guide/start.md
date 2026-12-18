@@ -121,13 +121,60 @@ never opens one.
   ssh forwards it to a new socket in `$XDG_RUNTIME_DIR/vmchamp/desktop` (0700)
   on the host, and the viewer opens that socket. The desktop asks no password:
   only you can open either socket.
-- The viewer: `VMCHAMP_VNCVIEWER`, else the vmchamp one, else the host's
-  `vncviewer` (TigerVNC). It runs on X11 and, through XWayland, on Wayland.
+- The viewer: `VMCHAMP_VNCVIEWER`, else vmchamp's own (`vmchamp-gpuview`,
+  built in, the same window as for a [GPU machine](#the-desktop-of-a-gpu-machine);
+  Wayland and X11, needs glibc 2.34+ and the host's GL driver), else the
+  host's `vncviewer` (TigerVNC). In vmchamp's, what you copy in the machine
+  lands in the host's clipboard (never its selection, what a middle click
+  pastes), but only while the window has the keyboard focus: a copy made
+  while you work elsewhere is dropped, so the machine cannot replace what
+  you copied on the host. Text from the host goes in when you press Ctrl+V,
+  Ctrl+Shift+V or Shift+Insert in the window. With `clipboard = "no"`
+  neither. Ctrl+Alt+F switches fullscreen on and off; in fullscreen the
+  keyboard is the machine's (Super, Alt+Tab, Alt+F4, Print go there; the
+  VT switch and what the desktop keeps for itself stay the host's; on
+  Wayland it may ask once). On a host without a
+  GPU (Mesa's llvmpipe) on X11 it draws without OpenGL, only what changed:
+  a fraction of the CPU (`VMCHAMP_GPUVIEW_RENDER=gl` or `soft` chooses).
   Without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, as over ssh)
   `--desktop` fails and names `--no-viewer`.
 - `--no-viewer` prints the host's socket for a viewer of your choice
   (`vncviewer SOCKET`) and holds the forward until Ctrl+C. For programs:
   [unattended desktop](unattended.md#vmchamp-unattended-desktop).
+
+### The desktop of a GPU machine
+
+A vm with `gpu = "native"` ([setup](setup.md#gpu)) and the feature
+[desktop-gpu](features.md#built-in-features) shows its own screen instead:
+`start --desktop` starts KDE Plasma on the machine's GPU and opens
+vmchamp's viewer (`vmchamp-gpuview`) on it. No VNC, no ssh forward: QEMU
+hands the viewer the frames the guest's GPU made (dmabufs), and keyboard
+and mouse go back the same way, on a socket pair only vmchamp and QEMU
+hold.
+
+- Closing the window ends only the viewer; the machine and its desktop keep
+  running, and the next `start --desktop` attaches again.
+- `--no-viewer` is refused: the frames are buffers on this host's GPU.
+- Paste from the host: Ctrl+V, Ctrl+Shift+V or Shift+Insert in the viewer
+  first puts the host's clipboard text (up to 1 MiB) into the machine's
+  clipboard (wl-copy on Wayland, xclip on X, whichever desktop runs),
+  then the key goes on. Only on these keys in the focused
+  window, never in the background; the same text is not sent twice, so a
+  copy made in the machine in between stays its paste. Copying out: what
+  you copy in the machine (Ctrl+C, Ctrl+Shift+C in Konsole; not a mere
+  selection) reaches the host's clipboard while the viewer's window has
+  the focus, text up to 1 MiB; copies made while it has none are
+  dropped. Off both ways with [clipboard](setup.md#settings) `no`.
+- The keyboard: the desktop gets your host's layout and variant (KDE's or
+  GNOME's setting, else the system's) when it starts; the viewer sends
+  keys by their position. The screen follows the viewer's window size.
+- Another desktop of your own (as labwc or sway): a drop-in of the unit with
+  `ExecStart=/.vmchamp/vmchamp internal guest plasma session COMMAND`
+  (`vmchamp-plasma --help`); paste, keyboard and window size work the same.
+- The viewer: `VMCHAMP_GPUVIEW`, else the vmchamp one. It needs glibc 2.34 or
+  newer and the host's GL driver with EGL (Mesa), on Wayland or X11; no GTK.
+  On GNOME's Wayland the window has a title bar only with libdecor
+  installed (`libdecor-0-0`, usually there).
 
 ### What start checks
 

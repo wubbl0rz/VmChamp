@@ -13,8 +13,8 @@ vmchamp is mere aggregation (GPLv2 section 2, GPLv3 section 5). Their
 exact versions, patches and every package of the build are in the
 bundle's `VERSIONS` (`tools/qemu-static/vmassets-amd64.versions`).
 
-A second bundle, `viewer-amd64.tar.xz`, carries TigerVNC's `vncviewer`
-(static) for `start --desktop`, the same way: unpacked to disk and run
+A second bundle, `viewer-amd64.tar.xz`, carries vmchamp's own viewer
+`vmchamp-gpuview` for `start --desktop`, the same way: unpacked to disk and run
 as its own process with command-line arguments, not linked with
 vmchamp. Its record is `tools/viewer-static/viewer-amd64.versions`.
 
@@ -24,12 +24,14 @@ Each release on https://github.com/wubbl0rz/VmChamp/releases has, next to
 the binary, `vmchamp-<version>-sources.tar.xz` with the source the
 copyleft licenses below ask for: the QEMU release tarball (GPL; it holds
 SeaBIOS and the option ROM sources), our patches and the build scripts;
-the Alpine sources (aport and distfiles) of the LGPL libraries linked
-statically (GLib, libintl, libseccomp, libusb, libcap-ng); and virtiofsd with its
+GLib's release tarball (LGPL; we build it ourselves); the Alpine
+sources (aport and distfiles) of the other LGPL libraries linked
+statically (libseccomp, libusb, libcap-ng); and virtiofsd with its
 vendored crates, since it links libseccomp and libcap-ng statically and
 the LGPL asks for what lets one relink it. It leaves out the parts under
 permissive licenses (vhost-device-vsock and its crates, the Rust
-standard library, musl, PCRE2, zlib, pixman), whose licenses ask for no
+standard library, musl, PCRE2, zlib, pixman, libffi, virglrenderer,
+libdrm, libepoxy), whose licenses ask for no
 source with a binary, and GCC: libgcc is covered by the GCC Runtime
 Library Exception. All of these are public at the versions in
 `VERSIONS`. `tools/sources.sh` builds the tarball; its `README` lists
@@ -41,11 +43,12 @@ binary, and checks it against the recorded
 `tools/qemu-static/vmassets-amd64.sha256`, or builds it with
 `VMASSETS_BUILD=1 ./build.sh`.
 
-For the viewer the sources tarball holds TigerVNC's source (GPL) and
-FLTK's (LGPL with FLTK's exceptions), both linked into `vncviewer`, and
-its build (`tools/viewer-static/`, the Dockerfile's viewer stages). The
-viewer's other libraries are under permissive licenses (below) and ask
-for no source. The bundle is a release asset too, `viewer-amd64.tar.xz`,
+For the viewer the sources tarball holds LibVNCServer's source (GPL,
+its libvncclient linked in), GLib's (the same tarball as QEMU's), the
+viewer's own source (`tools/gpuview/`) and its build
+(`tools/viewer-static/`, the Dockerfile's gpuview stage). The viewer's
+other libraries are under permissive licenses (below) and ask for no
+source. The bundle is a release asset too, `viewer-amd64.tar.xz`,
 checked against `tools/viewer-static/viewer-amd64.sha256`.
 
 ## The programs in the bundle
@@ -61,26 +64,39 @@ checked against `tools/viewer-static/viewer-amd64.sha256`.
 | The Rust standard library, and the musl and libunwind Rust ships for its musl target, in virtiofsd and vhost-device-vsock | Rust 1.100.1 | MIT OR Apache-2.0; musl MIT; libunwind Apache-2.0 WITH LLVM-exception | https://www.rust-lang.org |
 
 Our patches (`tools/qemu-static/patches/`) are under the license of the
-files they change, not vmchamp's GPLv3: the QEMU patch under
-GPL-2.0-or-later, the vhost-device-vsock patches under Apache-2.0 OR
-BSD-3-Clause.
+files they change, not vmchamp's GPLv3: the QEMU patches under
+GPL-2.0-or-later (the parts in `ui/dbus*.c` under those files' MIT
+license), the virglrenderer patches under MIT, the vhost-device-vsock
+patches under Apache-2.0 OR BSD-3-Clause.
 
 ## Libraries linked statically into QEMU, virtiofsd and vhost-device-vsock
 
-From Alpine Linux (https://alpinelinux.org); the sources are the aports
-at the commit that built that version
+GLib, and on amd64 virglrenderer, libdrm and libepoxy (for the GPU), are
+built from their release sources, pinned by sha256 (virglrenderer by
+the tag's commit) in `tools/release/Dockerfile`: GLib without libmount
+and NLS, libdrm with only its amdgpu part, libepoxy without EGL and GLX,
+virglrenderer with only the amdgpu DRM native context (no Venus, no
+video, no EGL/GLX/GBM).
+
+| Library | Version | Linked into | License |
+|---|---|---|---|
+| GLib (with GIO and GObject) | GLib 2.90.2 | qemu | LGPL-2.1-or-later |
+| virglrenderer (amd64), patched | virglrenderer 1.3.0 (commit ca50e008863837e094747a69974dde3ae148aeaa) | qemu | MIT |
+| libdrm, libdrm_amdgpu (amd64) | libdrm 2.4.134 | qemu | MIT |
+| libepoxy (amd64; virglrenderer needs it, nothing calls into GL) | libepoxy 1.5.10 | qemu | MIT |
+
+The rest are from Alpine Linux (https://alpinelinux.org); the sources
+are the aports at the commit that built that version
 (https://gitlab.alpinelinux.org/alpine/aports) plus the upstream
-distfiles. The build also installs libffi and util-linux, but QEMU links
-neither (it uses no gobject and, built as it is, no gio).
+distfiles.
 
 | Library | Alpine package | Linked into | License |
 |---|---|---|---|
 | musl | musl 1.2.6-r7 (3.25) | qemu | MIT |
-| GLib | glib 2.90.2-r0 (3.25) | qemu | LGPL-2.1-or-later |
 | PCRE2 | pcre2 10.49-r0 (3.25) | qemu | BSD-3-Clause |
 | zlib | zlib 1.4-r0 (3.25) | qemu | Zlib |
+| libffi (for GObject) | libffi 3.8.3-r0 (3.25) | qemu | MIT |
 | pixman | pixman 0.46.4-r0 (3.25) | qemu | MIT |
-| libintl (gettext) | gettext 1.0-r0 (3.25) | qemu | LGPL-2.1-or-later |
 | libseccomp | libseccomp 2.6.2-r0 (3.25 and 3.24) | qemu, virtiofsd | LGPL-2.1-only |
 | libusb | libusb 1.0.30-r0 (3.25) | qemu | LGPL-2.1-or-later |
 | libgcc (GCC) | gcc 15.2.0-r9 (3.25) | qemu | GPL-3.0-or-later WITH GCC-exception-3.1 |
@@ -94,40 +110,25 @@ QEMU and virtiofsd).
 
 ## The viewer bundle
 
-| Program | Version | License | Upstream |
-|---|---|---|---|
-| TigerVNC (`vncviewer` only; no TLS, RSA-AES, H.264 or translations) | TigerVNC 1.16.2 | GPL-2.0-or-later | https://tigervnc.org, https://github.com/TigerVNC/tigervnc |
-
-Libraries linked statically into `vncviewer`. FLTK and x.org's
-libraries are built from their release tarballs (pinned by sha256 in
-`tools/release/Dockerfile`), the rest are Alpine Linux packages
-(https://alpinelinux.org):
+`vmchamp-gpuview` (vmchamp's own viewer of machine desktops, QEMU's
+D-Bus display and VNC, `tools/gpuview`, GPL-3.0-or-later like vmchamp)
+links these statically, built from their
+release tarballs (pinned by sha256 in `tools/release/Dockerfile`), and
+only glibc dynamically; SDL3 loads the host's Wayland, X11, libdecor and
+EGL/GL libraries at run time (none of them is shipped):
 
 | Library | Version | License |
 |---|---|---|
-| FLTK | FLTK 1.3.11 | LGPL-2.0-only with FLTK's exceptions (static linking allowed) |
-| libXau, libXdmcp, libXrender, libXfixes, libXft, libXcursor, libXinerama, libXrandr, libXdamage (x.org) | 1.0.12, 1.1.5, 0.9.13, 6.0.2, 2.3.9, 1.2.3, 1.1.6, 1.5.5, 1.1.7 | MIT and MIT-like (X11) |
-| libX11 | libx11 1.8.14-r0 (3.25) | MIT and MIT-like (X11) |
-| libxcb | libxcb 1.17.0-r2 (3.25) | MIT (X11) |
-| libXext | libxext 1.3.7-r0 (3.25) | MIT and MIT-like (X11) |
-| libXi | libxi 1.8.4-r0 (3.25) | MIT and MIT-like (X11) |
-| fontconfig | fontconfig 2.18.4-r0 (3.25) | MIT-like (HPND) |
-| expat | expat 2.11.0-r0 (3.25) | MIT |
-| FreeType | freetype 2.14.3-r0 (3.25) | FTL (chosen of FTL OR GPL-2.0-or-later) |
-| libpng | libpng 1.6.59-r0 (3.25) | libpng-2.0 |
-| zlib | zlib 1.4-r0 (3.25) | Zlib |
-| bzip2 | bzip2 1.0.8-r6 (3.25) | bzip2-1.0.6 |
-| brotli | brotli 1.2.1-r0 (3.25) | MIT |
-| libjpeg-turbo | libjpeg-turbo 3.1.3-r0 (3.25) | IJG AND BSD-3-Clause |
-| pixman | pixman 0.46.4-r0 (3.25) | MIT |
-| musl | musl 1.2.6-r7 (3.25) | MIT |
-| libstdc++, libgcc (GCC) | gcc 15.2.0-r9 (3.25) | GPL-3.0-or-later WITH GCC-exception-3.1 |
+| SDL3 (video and events only) | SDL 3.4.22 | Zlib |
+| GLib (GLib, GObject, GIO) | GLib 2.90.2 | LGPL-2.1-or-later |
+| libvncclient (VNC; only zlib: no TLS, JPEG, LZO or SASL) | LibVNCServer 0.9.15 | GPL-2.0-or-later |
+| libffi, PCRE2, zlib (GLib's, Ubuntu 22.04 packages) | see VERSIONS | MIT, BSD-3-Clause, Zlib |
 
-Portions of this software are copyright © The FreeType Project
-(www.freetype.org). All rights reserved.
-
-This software is based in part on the work of the Independent JPEG
-Group.
+GLib's and LibVNCServer's source are in the sources tarball (`glib/`,
+`viewer/`), with what is needed to relink. It carries a key code
+table generated with keycodemapdb (from QEMU 11.1.4's
+`subprojects/keycodemapdb`, https://gitlab.com/keycodemap/keycodemapdb):
+GPL-2.0-or-later or BSD-3-Clause, used under BSD-3-Clause.
 
 ## Go modules linked into vmchamp
 

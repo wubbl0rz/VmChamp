@@ -339,7 +339,7 @@ func TestListFeatures(t *testing.T) {
 	if err := listFeatures(&w, true); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.String(); got != "build\nchrome\ndesktop\ndocker\nmise\nnix\npodman\nrg\nvmchamp\n" {
+	if got := w.String(); got != "build\nchrome\ndesktop\ndesktop-gpu\ndocker\nmise\nnix\npodman\nrg\nvmchamp\n" {
 		t.Errorf("names %q", got)
 	}
 	w.Reset()
@@ -351,7 +351,7 @@ func TestListFeatures(t *testing.T) {
 		t.Errorf("list %q names the families", got)
 	}
 	// The requires column fits podman's two entries.
-	for _, want := range []string{"rg       yours     debian,ubuntu,fedora  any                                               ripgrep", "build    built-in  all                   any                                               C/C++", "docker   built-in  all                   vm                                                Docker", "vmchamp  built-in  all                   vm; docker|podman|kvm                             vmchamp", "podman   built-in  all                   not container on alma8; not with docker on alma8  rootless", "bad.toml",
+	for _, want := range []string{"rg           yours     debian,ubuntu,fedora  any                                               ripgrep", "build        built-in  all                   any                                               C/C++", "docker       built-in  all                   vm                                                Docker", "vmchamp      built-in  all                   vm; docker|podman|kvm                             vmchamp", "podman       built-in  all                   not container on alma8; not with docker on alma8  rootless", "bad.toml",
 		"\nyours are in " + dir + " · vmchamp features new NAME\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("list %q, want %q", got, want)

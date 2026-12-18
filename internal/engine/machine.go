@@ -55,7 +55,11 @@ type UpOptions struct {
 	// USBNodes instead, once: what was plugged in and the user's then.
 	USB      bool
 	USBNodes []string // host /dev/bus/usb/BBB/DDD
-	Network  string   // NetInternet, NetAll, NetFiltered or NetClosed
+	// GPU is a vm's setting gpu (ParseGPU: "" none, GPUNative).
+	GPU string
+	// GPUMemMiB is its setting gpu_memory (0: the default, GPUMemMiB).
+	GPUMemMiB int
+	Network   string // NetInternet, NetAll, NetFiltered or NetClosed
 	// vm backend: the base disk to copy and the login user vmchamp-boot gives the key.
 	Disk VMBaseFiles
 	User string

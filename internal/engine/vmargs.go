@@ -57,6 +57,13 @@ type VMSpec struct {
 	// QMP socket usbQMPFile. Only then: its emulation is surface a guest
 	// could poke at.
 	USB bool
+	// GPU: the setting gpu ("" none, GPUNative): gpuArgs, the render
+	// node as fd gpuRenderFd, and qemu confined (QemuConfine) in
+	// MachineDir, the machine's dir.
+	GPU        string
+	MachineDir string
+	GPUMemMiB  int    // the GPU memory budget (GPUMemMiB)
+	GPUNode    string // the host's render node (GPURenderNode)
 }
 
 // VMDisk is a raw disk image. Serial is its virtio serial: the guest's
@@ -185,11 +192,17 @@ func qemuArgs(s VMSpec, vendor string) []string {
 	} else {
 		a = append(a, "-serial", "file:"+s.ConsoleLog)
 	}
-	return append(a,
+	// Without a GPU, -display none (machines without one keep this argv).
+	display := []string{"-display", "none"}
+	if s.GPU != "" {
+		display = gpuArgs(s.RuntimeDir, s.GPUNode, s.GPUMemMiB)
+	}
+	a = append(a,
 		"-device", "pvpanic-pci",
 		"-action", "panic=shutdown",
-		"-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny",
-		"-display", "none",
+		"-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny")
+	a = append(a, display...)
+	return append(a,
 		"-pidfile", s.RuntimeDir+"/"+qemuPidFile,
 		"-qmp", "unix:"+s.RuntimeDir+"/"+qmpSockFile+",server=on,wait=off",
 		"-qmp", "unix:"+s.RuntimeDir+"/"+statsQMPFile+",server=on,wait=off",
@@ -207,6 +220,14 @@ func checkSpec(s VMSpec) error {
 		return fmt.Errorf("vm %s: needs a runtime dir and a console log", s.Name)
 	case strings.Contains(s.RuntimeDir, ","):
 		return fmt.Errorf("vm %s: runtime dir %s has a comma", s.Name, s.RuntimeDir)
+	case s.GPU != "" && s.GPU != GPUNative:
+		return fmt.Errorf("vm %s: gpu %q is no gpu mode", s.Name, s.GPU)
+	case s.GPU != "" && s.GPUMemMiB < 1:
+		return fmt.Errorf("vm %s: a GPU machine needs a GPU memory budget", s.Name)
+	case s.GPU != "" && (s.GPUNode == "" || strings.Contains(s.GPUNode, ",")):
+		return fmt.Errorf("vm %s: a GPU machine needs its render node", s.Name)
+	case s.GPU != "" && s.MachineDir == "":
+		return fmt.Errorf("vm %s: a GPU machine needs its machine dir (confined qemu)", s.Name)
 	}
 	for _, sh := range s.Shares {
 		if sh.Tag == "" || sh.Dir == "" {

@@ -1,0 +1,72 @@
+virglrenderer: no NULL object use in the amdgpu native context.
+
+Why: a guest (buggy or hostile) could crash the VMM, a denial of service
+of the host from the guest. Seen with vmchamp's GPU memory budget: a
+refused GEM_NEW leaves no object, the guest then maps the resource id
+it thought it had (BO_VA_OP), and amdgpu_ccmd_bo_va_op printed
+obj->base.res_id with obj == NULL: SIGSEGV in QEMU's main thread.
+
+What (every ccmd handler of src/drm/amdgpu/amdgpu_renderer.c checked
+for lookups that can fail):
+- BO_VA_OP: an unknown res_id answers -EINVAL (rsp->ret) and never
+  touches the object.
+- CS_SUBMIT: an unknown ctx_id answers -EINVAL instead of passing a
+  NULL context to libdrm's amdgpu_cs_submit_raw2, which dereferences it.
+- QUERY_INFO: a failed allocation of the result answers -ENOMEM instead
+  of copying from NULL.
+- CREATE_CTX (destroy): an unknown ctx_id answers -EINVAL instead of 0.
+The other lookups (SET_METADATA, BO_QUERY_INFO, CS_SUBMIT's BO list and
+user fence, SET_PSTATE, CS_QUERY_FENCE_STATUS, get_blob, resource map,
+export) already check. A refused or failed GEM_NEW creates no object
+and no blob id, so a later blob of that id fails with -ENOENT.
+
+--- a/src/drm/amdgpu/amdgpu_renderer.c
++++ b/src/drm/amdgpu/amdgpu_renderer.c
+@@ -482,6 +482,10 @@
+ 
+    size_t return_size = req->info.return_size;
+    void *value = calloc(return_size, 1);
++   if (!value && return_size) {
++      rsp->hdr.ret = -ENOMEM;
++      return 0;
++   }
+    struct drm_amdgpu_info request;
+    memcpy(&request, &req->info, sizeof(request));
+    request.return_pointer = (uintptr_t)value;
+@@ -593,10 +597,11 @@
+    } else {
+       obj = amdgpu_get_object_from_res_id(ctx, req->res_id, __FUNCTION__);
+       if (!obj) {
+-         print(0, "amdgpu_bo_va_op_raw failed: op: %d res_id: %d offset: 0x%lx size: 0x%lx va: %" PRIx64 " r=%d",
+-            req->op, obj->base.res_id, req->offset, req->vm_map_size, req->va, rsp->ret);
+-
+-         /* This is ok. This means the guest closed the GEM already. */
++         /* No such object (never made, e.g. its GEM_NEW was refused, or
++          * already closed): answer with an error, never touch obj. */
++         print(0, "amdgpu_bo_va_op_raw failed: op: %d res_id: %d offset: 0x%lx size: 0x%lx va: %" PRIx64 ": no such object",
++            req->op, req->res_id, req->offset, req->vm_map_size, req->va);
++         rsp->ret = -EINVAL;
+          return -EINVAL;
+       }
+    }
+@@ -771,6 +776,7 @@
+       amdgpu_context_handle actx = _mesa_hash_table_u64_search(ctx->id_to_ctx, req->id);
+       if (actx == NULL) {
+          print(0, "Failed to find ctx_id: %d", req->id);
++         rsp->hdr.ret = -EINVAL;
+       } else {
+          amdgpu_cs_ctx_free(actx);
+          rsp->hdr.ret = 0;
+@@ -849,6 +855,12 @@
+ 
+    amdgpu_context_handle actx = _mesa_hash_table_u64_search(ctx->id_to_ctx,
+                                                             (uintptr_t)req->ctx_id);
++   /* An unknown ctx_id: libdrm's submit would dereference the NULL context. */
++   if (actx == NULL) {
++      print(0, "Couldn't find amdgpu_context with id %d", req->ctx_id);
++      r = -EINVAL;
++      goto end;
++   }
+ 
+    struct desc {
+       uint16_t chunk_id;

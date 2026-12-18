@@ -4,7 +4,9 @@ summary = "a desktop to look at: Xvnc + IceWM, vmchamp start --desktop"
 # look on every distro. The session (vmchamp-desktop) is the guest
 # binary's (internal guest desktop), so it is always the host's
 # version; nothing goes into the home. AlmaLinux 10 has no X server
-# and no IceWM, not even in EPEL.
+# and no IceWM, not even in EPEL. On Arch also xclip, setxkbmap and
+# xrandr: an X session on a GPU machine's screen (vmchamp-plasma's
+# drop-in) takes the host's paste, keyboard layout and window size.
 [requires]
 unfit = [
   { linux = ["alma10"], why = "AlmaLinux 10 has no X server and no IceWM (not even in EPEL); take alma9 or another distro" },
@@ -14,7 +16,7 @@ unfit = [
 debian = ["tigervnc-standalone-server", "icewm", "xterm", "x11-xserver-utils", "fonts-dejavu-core"]
 fedora = ["tigervnc-x11-server", "icewm", "xterm", "xrdb", "xhost", "dejavu-sans-mono-fonts", "dejavu-sans-fonts"]
 rhel = ["tigervnc-server", "icewm", "xterm", "xorg-x11-server-utils", "dejavu-sans-mono-fonts", "dejavu-sans-fonts"]
-arch = ["tigervnc", "icewm", "xterm", "xorg-xrdb", "xorg-xhost", "ttf-dejavu"]
+arch = ["tigervnc", "icewm", "xterm", "xorg-xrdb", "xorg-xhost", "ttf-dejavu", "xclip", "xorg-setxkbmap", "xorg-xrandr"]
 
 [notHere]
 almalinux-10 = "AlmaLinux 10 has no X server and no IceWM (not even in EPEL); take alma9 or another distro"

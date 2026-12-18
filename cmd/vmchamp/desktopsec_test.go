@@ -74,10 +74,12 @@ func TestDesktopForwardSSHRoundTrip(t *testing.T) {
 
 // Security (DSK-3, DSK-4): the machine never sets the host's PRIMARY,
 // with clipboard=no not its clipboard either, and the viewer takes no
-// security type but None (no password dialog the machine could ask for).
+// security type but None (no password dialog the machine could ask for):
+// a vncviewer by its options; ours by itself (--vnc), clipboard=no is
+// --no-clipboard.
 func TestDesktopViewerArgs(t *testing.T) {
 	for _, off := range []bool{false, true} {
-		args := desktopViewerArgs(off)
+		args := desktopViewerArgs(false, off, "app", "/run/d.sock")
 		for _, want := range []string{"-SendPrimary=0", "-SetPrimary=0", "-SecurityTypes=None"} {
 			if !slices.Contains(args, want) {
 				t.Errorf("clipOff %v: no %s in %q", off, want, args)
@@ -85,6 +87,16 @@ func TestDesktopViewerArgs(t *testing.T) {
 		}
 		if got := slices.Contains(args, "-AcceptClipboard=0"); got != off {
 			t.Errorf("clipOff %v: -AcceptClipboard=0 %v in %q", off, got, args)
+		}
+		if args[len(args)-1] != "/run/d.sock" {
+			t.Errorf("clipOff %v: the socket is not last: %q", off, args)
+		}
+		own := desktopViewerArgs(true, off, "app", "/run/d.sock")
+		if want := []string{"--vnc", "/run/d.sock", "--title", "app"}; !slices.Equal(own[:4], want) {
+			t.Errorf("ours, clipOff %v: %q, want %q first", off, own, want)
+		}
+		if got := slices.Contains(own, "--no-clipboard"); got != off {
+			t.Errorf("ours, clipOff %v: --no-clipboard %v in %q", off, got, own)
 		}
 	}
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

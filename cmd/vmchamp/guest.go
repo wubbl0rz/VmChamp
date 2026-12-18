@@ -38,6 +38,9 @@ var guestCmds = map[string]struct {
 	"netpools": {-1, false, func(a []string) error { return guest.NetPoolsApply(os.Stdout, a) }},
 	// vmchamp-desktop (feature desktop), as the machine's user.
 	"desktop": {-1, false, runGuestDesktop},
+	// vmchamp-plasma (feature desktop-gpu), as the machine user; its session
+	// as the user from the unit vmchamp-plasma@USER.
+	"plasma": {-1, false, runGuestPlasma},
 	// From the bridge, as the machine's user: vmchamp auth claude (authtoken.go).
 	"claudeauth": {1, false, runGuestClaudeAuth},
 	// The same for vmchamp auth codex (codextoken.go).
@@ -66,7 +69,7 @@ func runGuest(_ context.Context, args []string) error {
 	fl := newFlags("internal guest")
 	parseFlags(fl, args)
 	if fl.NArg() < 1 {
-		commandError(fl.Name(), "want a tool: settime, info, install, netpools, desktop, claudeauth, codexauth")
+		commandError(fl.Name(), "want a tool: settime, info, install, netpools, desktop, plasma, claudeauth, codexauth")
 	}
 	c, ok := guestCmds[fl.Arg(0)]
 	if !ok {
@@ -171,6 +174,26 @@ func runGuestDesktop(args []string) error {
 		fmt.Fprint(os.Stderr, guest.DesktopUsage)
 		os.Exit(2)
 	case errors.Is(err, guest.ErrDesktopStopped):
+		os.Exit(3)
+	default:
+		fmt.Fprintln(os.Stderr, "error: "+err.Error())
+	}
+	os.Exit(1)
+	return nil
+}
+
+func runGuestPlasma(args []string) error {
+	err := guest.Plasma(os.Stdout, args)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, guest.ErrHelp):
+		fmt.Print(guest.PlasmaUsage)
+		return nil
+	case errors.Is(err, guest.ErrUsage):
+		fmt.Fprint(os.Stderr, guest.PlasmaUsage)
+		os.Exit(2)
+	case errors.Is(err, guest.ErrPlasmaStopped):
 		os.Exit(3)
 	default:
 		fmt.Fprintln(os.Stderr, "error: "+err.Error())

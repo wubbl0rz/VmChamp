@@ -4,6 +4,7 @@ package settings
 // command line, checked as the form checks what is typed on its row.
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
@@ -32,26 +34,28 @@ func SetupKeys() []string {
 func KeyHelp(key string) string { return keyHelp[key] }
 
 var keyHelp = map[string]string{
-	"name":      "the machine name: its VM or container and ssh alias",
-	"distro":    "the Linux the machine runs",
-	"backend":   "vm (a VM of its own) or container (of the host's engine)",
-	"cpus":      "the VM's CPUs",
-	"memory":    "the VM's memory in MiB (setup takes 8G or 512M too)",
-	"disk":      "the VM's disk in GiB",
-	"nested":    "VMs inside the VM (nested KVM)",
-	"balloon":   "the VM gives the memory it frees back to the host",
-	"network":   "what the machine reaches: all, internet, filtered or closed; internet-until-stop, all-until-stop: the running machine until it stops",
-	"features":  "what is installed into the machine, by commas",
-	"mounts":    "host dirs the machine gets, read-only unless :rw, by commas (vmchamp mounts add)",
-	"devices":   "host USB devices the machine gets, as vendor:product[:serial], by commas",
-	"clone":     "/work is a git repo of the machine itself",
-	"sudo":      "the machine user has sudo",
-	"clipboard": "vmchamp-copy may set the host's clipboard: yes, quiet or no",
-	"notify":    "vmchamp-notify may show notices on the host: yes or no",
-	"auth":      "logins the machine gets from vmchamp auth: claude, codex (both experimental), ssh (chosen keys of the vmchamp ssh agent), by commas",
-	"ssh_keys":  "keys of the vmchamp ssh agent the machine may use (auth = ssh), NAME or NAME:confirm, by commas (vmchamp auth ssh add)",
-	"git_name":  "the git user.name the machine takes over",
-	"git_email": "the git user.email the machine takes over",
+	"name":       "the machine name: its VM or container and ssh alias",
+	"distro":     "the Linux the machine runs",
+	"backend":    "vm (a VM of its own) or container (of the host's engine)",
+	"cpus":       "the VM's CPUs",
+	"memory":     "the VM's memory in MiB (setup takes 8G or 512M too)",
+	"disk":       "the VM's disk in GiB",
+	"nested":     "VMs inside the VM (nested KVM)",
+	"balloon":    "the VM gives the memory it frees back to the host",
+	"network":    "what the machine reaches: all, internet, filtered or closed; internet-until-stop, all-until-stop: the running machine until it stops",
+	"features":   "what is installed into the machine, by commas",
+	"mounts":     "host dirs the machine gets, read-only unless :rw, by commas (vmchamp mounts add)",
+	"devices":    "host USB devices the machine gets, as vendor:product[:serial], by commas",
+	"gpu":        "the VM's GPU: off, or native (the host's AMD GPU; vmchamp start --desktop)",
+	"gpu_memory": "with gpu native: the most GPU memory the VM may take, as 8G; default: a quarter of the host's",
+	"clone":      "/work is a git repo of the machine itself",
+	"sudo":       "the machine user has sudo",
+	"clipboard":  "vmchamp-copy may set the host's clipboard: yes, quiet or no",
+	"notify":     "vmchamp-notify may show notices on the host: yes or no",
+	"auth":       "logins the machine gets from vmchamp auth: claude, codex (both experimental), ssh (chosen keys of the vmchamp ssh agent), by commas",
+	"ssh_keys":   "keys of the vmchamp ssh agent the machine may use (auth = ssh), NAME or NAME:confirm, by commas (vmchamp auth ssh add)",
+	"git_name":   "the git user.name the machine takes over",
+	"git_email":  "the git user.email the machine takes over",
 }
 
 // KeyKind names the type of key's value in the file, for the help: "a
@@ -103,6 +107,9 @@ func (s *Settings) set(h Host, key, v string) error {
 		}
 		s.Backend = b
 		s.fixNetwork(h.Vsock)
+		if engine.CapsOf(b).Kind != engine.KindVM {
+			s.GPU = "" // a vm's only
+		}
 	case "cpus":
 		return setInt(&s.CPUs, cpusParser(h))(v)
 	case "memory":
@@ -136,6 +143,34 @@ func (s *Settings) set(h Host, key, v string) error {
 			return err
 		}
 		s.Devices = usb.FormatList(ds)
+	case "gpu":
+		g, err := engine.ParseGPU(v)
+		if err != nil {
+			return err
+		}
+		if g != "" && engine.CapsOf(s.Backend).Kind != engine.KindVM {
+			return fmt.Errorf("only with backend %s (setup backend=%s gpu=%s)", engine.BackendVM, engine.BackendVM, g)
+		}
+		if why := noGPU(); g == engine.GPUNative && why != "" {
+			return fmt.Errorf("%s is not available on this host (%s)", g, why)
+		}
+		s.GPU = g
+		if g == "" {
+			s.GPUMemMiB = 0 // goes with it
+		}
+	case "gpu_memory":
+		if v = strings.TrimSpace(v); v == "default" || v == "0" {
+			s.GPUMemMiB = 0
+			return nil
+		}
+		if s.GPU == "" {
+			return errors.New("only with gpu=native (setup gpu=native gpu_memory=" + v + ")")
+		}
+		b, err := runcfg.ParseMemory(v)
+		if err != nil || b < 512<<20 {
+			return fmt.Errorf("%q is not an amount of memory: at least 512M, as 8G", v)
+		}
+		s.GPUMemMiB = int(b >> 20)
 	case "clipboard":
 		c, err := ParseClipboard(strings.ToLower(strings.TrimSpace(v)))
 		if err != nil {
@@ -233,6 +268,10 @@ func KeyValues(h Host, key string) []string {
 		return cs
 	case "notify":
 		return []string{"yes", "no"}
+	case "gpu":
+		return engine.GPUModes
+	case "gpu_memory":
+		return []string{"default", "4G", "8G", "16G"}
 	case "auth":
 		return append(slices.Clone(AuthTools), "none")
 	case "cpus":

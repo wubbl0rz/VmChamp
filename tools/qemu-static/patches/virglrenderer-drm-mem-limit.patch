@@ -1,0 +1,355 @@
+virglrenderer: a GPU memory budget for the DRM native contexts.
+
+Why: what an amdgpu native-context guest allocates (GEM_NEW: VRAM and
+GTT buffer objects) is allocated by the host kernel for the VMM process,
+and is bounded neither by the guest's RAM nor by the VMM's memory cgroup
+(GTT is not charged to it). A test guest with 8 GB of RAM took 1.8 GB of
+VRAM and 14.8 GB of GTT and drove the host into the OOM killer. vmchamp
+gives each machine a budget instead.
+
+What: a new exported function, virgl_renderer_set_drm_mem_limit(bytes)
+(0 = no limit, the default; VIRGL_RENDERER_HAS_DRM_MEM_LIMIT tells it is
+there), sets a budget for all DRM native contexts of the renderer
+together (one QEMU = one machine). The amdgpu native context charges
+each GEM_NEW (its size rounded up to pages) before it allocates and
+refuses one above the budget with -ENOMEM, the way a host out of memory
+fails it: the guest's allocation fails, nothing crashes. Freeing the
+object (unref, context destroy) gives it back. Each context also keeps
+its own count, for the log line of a refusal. Imported buffers are not
+charged (someone else allocated them).
+
+The counting is a small pure header (src/drm/drm_mem_budget.h), tested
+on its own by src/drm/drm_mem_budget_test.c (no GPU needed); vmchamp's
+build compiles and runs that test.
+
+diff -ruN a/src/drm/amdgpu/amdgpu_renderer.c b/src/drm/amdgpu/amdgpu_renderer.c
+--- a/src/drm/amdgpu/amdgpu_renderer.c
++++ b/src/drm/amdgpu/amdgpu_renderer.c
+@@ -48,6 +48,7 @@
+ #include "drm_context.h"
+ #include "drm_util.h"
+ #include "drm_fence.h"
++#include "drm_renderer.h"
+ 
+ #if defined(__clang__)
+ #pragma GCC diagnostic ignored "-Wgnu-zero-variadic-macro-arguments"
+@@ -86,6 +87,9 @@
+    amdgpu_device_handle dev;
+    int debug;
+ 
++   /* Bytes of buffer objects this context holds (drm_renderer_mem_budget). */
++   uint64_t mem_used;
++
+    struct hash_table_u64 *id_to_ctx;
+ 
+    uint32_t timeline_count;
+@@ -136,6 +140,9 @@
+    bool has_metadata    :1;
+    bool exported        :1;
+    bool enable_cache_wc :1;
++
++   /* What GEM_NEW charged to the GPU memory budget (0 for imports). */
++   uint64_t mem_cost;
+ };
+ DEFINE_CAST(drm_object, amdgpu_object)
+ 
+@@ -278,6 +285,10 @@
+    print(2, "free obj res_id: %d", dobj->res_id);
+ 
+    amdgpu_bo_free(obj->bo);
++   if (obj->mem_cost) {
++      drm_mem_budget_uncharge(&drm_renderer_mem_budget, obj->mem_cost);
++      ctx->mem_used -= obj->mem_cost;
++   }
+    free(obj);
+ }
+ 
+@@ -527,10 +538,28 @@
+       .flags = req->r.flags,
+    };
+    amdgpu_bo_handle bo_handle;
++
++   /*
++    * The GPU memory budget (virgl_renderer_set_drm_mem_limit): neither
++    * the guest's RAM nor the VMM's cgroup bounds what the host kernel
++    * allocates here, so refuse above it, as the kernel would when out
++    * of memory.
++    */
++   uint64_t mem_cost = drm_mem_budget_cost(req->r.alloc_size);
++   if (!drm_mem_budget_charge(&drm_renderer_mem_budget, mem_cost)) {
++      print(0, "GEM_NEW of %" PRIu64 " bytes refused: GPU memory budget of %" PRIu64
++            " bytes used up (%" PRIu64 " in use, %" PRIu64 " by this context)",
++            (uint64_t)req->r.alloc_size, drm_renderer_mem_budget.limit,
++            drm_mem_budget_used(&drm_renderer_mem_budget), ctx->mem_used);
++      ret = -ENOMEM;
++      goto alloc_failed;
++   }
++
+    ret = amdgpu_bo_alloc(ctx->dev, &r, &bo_handle);
+ 
+    if (ret) {
+       print(0, "amdgpu_bo_alloc failed: %d (%s)", ret, strerror(errno));
++      drm_mem_budget_uncharge(&drm_renderer_mem_budget, mem_cost);
+       goto alloc_failed;
+    }
+ 
+@@ -546,6 +575,8 @@
+       goto va_map_failed;
+ 
+    obj->base.handle = gem_handle;
++   obj->mem_cost = mem_cost;
++   ctx->mem_used += mem_cost;
+    /* Enable Write-Combine except for GTT buffers with WC disabled. */
+    obj->enable_cache_wc =
+       (req->r.preferred_heap != AMDGPU_GEM_DOMAIN_GTT) ||
+@@ -560,6 +591,9 @@
+ 
+ va_map_failed:
+    amdgpu_bo_free(bo_handle);
++   drm_mem_budget_uncharge(&drm_renderer_mem_budget, mem_cost);
++   if (!ret)
++      ret = -ENOMEM;
+ 
+ alloc_failed:
+    print(2, "ERROR blob_id: %ld heap: %08x flags: %lx",
+diff -ruN a/src/drm/drm_mem_budget.h b/src/drm/drm_mem_budget.h
+--- a/src/drm/drm_mem_budget.h
++++ b/src/drm/drm_mem_budget.h
+@@ -0,0 +1,83 @@
++/*
++ * SPDX-License-Identifier: MIT
++ */
++
++/*
++ * A GPU memory budget for the DRM native contexts: how many bytes of
++ * buffer objects they may hold together. Charged before an allocation,
++ * uncharged when the object is freed. Lock-free, so the contexts may
++ * charge from any thread. Pure (no virglrenderer state), so that
++ * drm_mem_budget_test.c tests it on its own.
++ */
++
++#ifndef DRM_MEM_BUDGET_H_
++#define DRM_MEM_BUDGET_H_
++
++#include <stdbool.h>
++#include <stdint.h>
++
++/* What a buffer object costs: its size rounded up to whole pages. */
++#define DRM_MEM_BUDGET_PAGE 4096u
++
++struct drm_mem_budget {
++   uint64_t limit; /* 0: no limit */
++   uint64_t used;
++};
++
++static inline uint64_t
++drm_mem_budget_cost(uint64_t size)
++{
++   if (size > UINT64_MAX - (DRM_MEM_BUDGET_PAGE - 1))
++      return UINT64_MAX;
++   return (size + DRM_MEM_BUDGET_PAGE - 1) & ~(uint64_t)(DRM_MEM_BUDGET_PAGE - 1);
++}
++
++static inline void
++drm_mem_budget_set_limit(struct drm_mem_budget *b, uint64_t limit)
++{
++   __atomic_store_n(&b->limit, limit, __ATOMIC_RELAXED);
++}
++
++static inline uint64_t
++drm_mem_budget_used(struct drm_mem_budget *b)
++{
++   return __atomic_load_n(&b->used, __ATOMIC_RELAXED);
++}
++
++/*
++ * Charges cost bytes; false (nothing charged) if that would go above the
++ * limit. Without a limit it still counts (and only refuses an overflow),
++ * so a limit set later sees what is in use.
++ */
++static inline bool
++drm_mem_budget_charge(struct drm_mem_budget *b, uint64_t cost)
++{
++   uint64_t limit = __atomic_load_n(&b->limit, __ATOMIC_RELAXED);
++   uint64_t used = __atomic_load_n(&b->used, __ATOMIC_RELAXED);
++
++   for (;;) {
++      if (cost > UINT64_MAX - used)
++         return false;
++      if (limit && used + cost > limit)
++         return false;
++      if (__atomic_compare_exchange_n(&b->used, &used, used + cost, true,
++                                      __ATOMIC_RELAXED, __ATOMIC_RELAXED))
++         return true;
++   }
++}
++
++/* Gives back what drm_mem_budget_charge took (never below zero). */
++static inline void
++drm_mem_budget_uncharge(struct drm_mem_budget *b, uint64_t cost)
++{
++   uint64_t used = __atomic_load_n(&b->used, __ATOMIC_RELAXED);
++
++   for (;;) {
++      uint64_t left = cost > used ? 0 : used - cost;
++      if (__atomic_compare_exchange_n(&b->used, &used, left, true,
++                                      __ATOMIC_RELAXED, __ATOMIC_RELAXED))
++         return;
++   }
++}
++
++#endif /* DRM_MEM_BUDGET_H_ */
+diff -ruN a/src/drm/drm_mem_budget_test.c b/src/drm/drm_mem_budget_test.c
+--- a/src/drm/drm_mem_budget_test.c
++++ b/src/drm/drm_mem_budget_test.c
+@@ -0,0 +1,68 @@
++/*
++ * SPDX-License-Identifier: MIT
++ *
++ * Tests drm_mem_budget.h; needs no GPU. vmchamp's build runs it:
++ *   cc -Wall -Werror -o t src/drm/drm_mem_budget_test.c && ./t
++ */
++
++#include <stdio.h>
++#include <stdlib.h>
++
++#include "drm_mem_budget.h"
++
++static int failed;
++
++#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #c); failed = 1; } } while (0)
++
++int
++main(void)
++{
++   struct drm_mem_budget b = { 0 };
++
++   /* cost: whole pages */
++   CHECK(drm_mem_budget_cost(0) == 0);
++   CHECK(drm_mem_budget_cost(1) == 4096);
++   CHECK(drm_mem_budget_cost(4096) == 4096);
++   CHECK(drm_mem_budget_cost(4097) == 8192);
++   CHECK(drm_mem_budget_cost(UINT64_MAX) == UINT64_MAX);
++
++   /* no limit: counts, refuses only an overflow */
++   CHECK(drm_mem_budget_charge(&b, 1ull << 40));
++   CHECK(drm_mem_budget_used(&b) == 1ull << 40);
++   CHECK(!drm_mem_budget_charge(&b, UINT64_MAX));
++   CHECK(drm_mem_budget_used(&b) == 1ull << 40);
++   drm_mem_budget_uncharge(&b, 1ull << 40);
++   CHECK(drm_mem_budget_used(&b) == 0);
++
++   /* a limit: up to it, not above */
++   drm_mem_budget_set_limit(&b, 3 * 4096);
++   CHECK(drm_mem_budget_charge(&b, 2 * 4096));
++   CHECK(!drm_mem_budget_charge(&b, 2 * 4096));
++   CHECK(drm_mem_budget_used(&b) == 2 * 4096);
++   CHECK(drm_mem_budget_charge(&b, 4096));
++   CHECK(drm_mem_budget_used(&b) == 3 * 4096);
++   CHECK(!drm_mem_budget_charge(&b, 1));
++   CHECK(!drm_mem_budget_charge(&b, UINT64_MAX));
++
++   /* freeing makes room again */
++   drm_mem_budget_uncharge(&b, 2 * 4096);
++   CHECK(drm_mem_budget_used(&b) == 4096);
++   CHECK(drm_mem_budget_charge(&b, 2 * 4096));
++   CHECK(!drm_mem_budget_charge(&b, 4096));
++
++   /* a lower limit set later: what is in use stays, new ones are refused */
++   drm_mem_budget_set_limit(&b, 4096);
++   CHECK(!drm_mem_budget_charge(&b, 4096));
++   drm_mem_budget_uncharge(&b, 3 * 4096);
++   CHECK(drm_mem_budget_used(&b) == 0);
++   CHECK(drm_mem_budget_charge(&b, 4096));
++
++   /* never below zero */
++   drm_mem_budget_uncharge(&b, 8 * 4096);
++   CHECK(drm_mem_budget_used(&b) == 0);
++
++   if (failed)
++      return 1;
++   printf("drm_mem_budget: ok\n");
++   return 0;
++}
+diff -ruN a/src/drm/drm_renderer.c b/src/drm/drm_renderer.c
+--- a/src/drm/drm_renderer.c
++++ b/src/drm/drm_renderer.c
+@@ -88,6 +88,14 @@
+ #endif
+ };
+ 
++struct drm_mem_budget drm_renderer_mem_budget;
++
++void
++drm_renderer_set_mem_limit(uint64_t bytes)
++{
++   drm_mem_budget_set_limit(&drm_renderer_mem_budget, bytes);
++}
++
+ int
+ drm_renderer_init(int drm_fd)
+ {
+diff -ruN a/src/drm/drm_renderer.h b/src/drm/drm_renderer.h
+--- a/src/drm/drm_renderer.h
++++ b/src/drm/drm_renderer.h
+@@ -16,6 +16,13 @@
+ 
+ #if defined(ENABLE_DRM)
+ 
++#include "drm_mem_budget.h"
++
++/* The GPU memory budget of all DRM native contexts (virgl_renderer_set_drm_mem_limit). */
++extern struct drm_mem_budget drm_renderer_mem_budget;
++
++void drm_renderer_set_mem_limit(uint64_t bytes);
++
+ int drm_renderer_init(int drm_fd);
+ 
+ void drm_renderer_fini(void);
+@@ -28,6 +35,11 @@
+ 
+ #else /* ENABLE_DRM */
+ 
++static inline void
++drm_renderer_set_mem_limit(UNUSED uint64_t bytes)
++{
++}
++
+ static inline int
+ drm_renderer_init(UNUSED int drm_fd)
+ {
+diff -ruN a/src/virglrenderer.c b/src/virglrenderer.c
+--- a/src/virglrenderer.c
++++ b/src/virglrenderer.c
+@@ -1603,6 +1603,11 @@
+    return ctx->submit_cmd(ctx, buffer, (uint32_t)ndw * sizeof(uint32_t));
+ }
+ 
++void virgl_renderer_set_drm_mem_limit(uint64_t bytes)
++{
++   drm_renderer_set_mem_limit(bytes);
++}
++
+ int virgl_renderer_get_dev_fd(int ctx_id)
+ {
+    struct virgl_context *ctx = virgl_context_lookup(ctx_id);
+diff -ruN a/src/virglrenderer.h b/src/virglrenderer.h
+--- a/src/virglrenderer.h
++++ b/src/virglrenderer.h
+@@ -476,6 +476,16 @@
+  * These are unstable APIs for development only. Use these for development/testing purposes
+  * only, not in production
+  */
++/*
++ * A budget for the GPU memory the DRM native contexts allocate (their
++ * buffer objects), for all contexts of the renderer together: an
++ * allocation that would go above it fails with ENOMEM, as if the host
++ * GPU were out of memory. 0, the default, is no limit. Counted by the
++ * amdgpu native context. Can be called before virgl_renderer_init.
++ */
++#define VIRGL_RENDERER_HAS_DRM_MEM_LIMIT 1
++VIRGL_EXPORT void virgl_renderer_set_drm_mem_limit(uint64_t bytes);
++
+ #ifdef VIRGL_RENDERER_UNSTABLE_APIS
+ 
+ VIRGL_EXPORT int

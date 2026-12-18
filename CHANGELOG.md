@@ -6,6 +6,21 @@ section after the version it tags).
 
 ## Unreleased
 
+### New
+
+- `vmchamp setup gpu=native` (experimental, Linux, AMD): a vm gets the
+  host's GPU; `status` shows it. More: guide/setup.md.
+- Feature `desktop-gpu` (CachyOS, gpu=native): CachyOS's KDE Plasma on the
+  GPU screen, `start --desktop` shows it in vmchamp's own viewer.
+- The GPU desktop takes the host's keyboard layout, follows the window's
+  size, and copies and pastes both ways (only while the window has the focus).
+- `vmchamp start --desktop` shows VNC desktops in vmchamp's own viewer too;
+  TigerVNC is no longer bundled.
+- The viewer: Ctrl+Alt+F is fullscreen, where the host's shortcuts go to
+  the machine; on a host without GPU (X11) it draws without OpenGL.
+- The VNC desktop's xterm copies to the host with Ctrl+Shift+C only, not
+  on every selection.
+
 ### Changed
 
 - `vmchamp setup` and `vmchamp self status` list an installed but

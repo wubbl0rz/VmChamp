@@ -12,5 +12,6 @@ import (
 // wrote into the user's vmchamp dirs.
 func TestMain(m *testing.M) {
 	canVM = func() bool { return true }
+	noGPU = func() string { return "" }
 	os.Exit(testguard.New(testguard.UserDirs()).Run(m, os.Stderr))
 }
