@@ -68,10 +68,7 @@ func openScreenDesktop(ctx context.Context, conf, alias, sock string, p *project
 		return err
 	}
 	defer log.Close()
-	args := []string{"--krun", sock, "--title", p.Name}
-	if desktopClipOff(p) {
-		args = append(args, "--no-clipboard")
-	}
+	args := screenViewerArgs(sock, p.Name, desktopClipCommand(p, conf, alias))
 	v := exec.Command(viewer, args...)
 	v.Stdout, v.Stderr = log, log
 	v.SysProcAttr = detachedProc()
@@ -82,6 +79,21 @@ func openScreenDesktop(ctx context.Context, conf, alias, sock string, p *project
 	// It runs on after vmchamp; a window closed at once ends quietly.
 	go func() { <-done }()
 	return v.Process.Release()
+}
+
+// screenViewerArgs are the viewer's arguments: the display socket, the
+// window title (the machine's name) and clip, the command that carries
+// the clipboard (desktopClipCommand; one --clip per word). Without one
+// (clipboard=no) the viewer gets --no-clipboard: nothing goes in or out.
+func screenViewerArgs(sock, title string, clip []string) []string {
+	args := []string{"--krun", sock, "--title", title}
+	if len(clip) == 0 {
+		return append(args, "--no-clipboard")
+	}
+	for _, a := range clip {
+		args = append(args, "--clip", a)
+	}
+	return args
 }
 
 // xkbLayoutRE is what may go to setxkbmap.

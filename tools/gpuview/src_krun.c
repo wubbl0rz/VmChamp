@@ -11,7 +11,8 @@
  * (C_UPDATE_MAP). Keys go as evdev codes (the guest's layout decides),
  * the pointer as absolute positions over the scanout. The window size
  * goes as KD_SIZE when it changed; the core sends it only once the size
- * settles. No clipboard of its own: the core runs its --paste command.
+ * settles. No clipboard of its own: the core's --clip channel carries it
+ * (vmchamp internal desktop-clip, over ssh into the machine's X screen).
  */
 #include <errno.h>
 #include <fcntl.h>

@@ -70,8 +70,7 @@ func desktopClipOff(p *project.Project) bool {
 	if err != nil {
 		return true
 	}
-	s, err := settings.Load(path)
-	return err != nil || (s != nil && s.Clipboard == settings.ClipboardNo)
+	return clipOffAt(path)
 }
 
 // desktopViewer finds the viewer (engine.ViewerTool); tests replace it.

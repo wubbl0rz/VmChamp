@@ -26,6 +26,8 @@ func Desktop(w io.Writer, args []string) error {
 		return ErrHelp
 	case "screen-session": // the unit's, not in the usage
 		return screenSessionExec()
+	case "clipboard": // the host's viewer's (clipwire.go), not in the usage
+		return desktopClipboard()
 	case "start", "stop", "status", "socket":
 	default:
 		return ErrUsage

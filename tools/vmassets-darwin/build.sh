@@ -223,7 +223,7 @@ sdl_libs="$(sed -n 's/^Libs: *//p' "$tmp/sdl/lib/pkgconfig/sdl3.pc" | sed 's/-L[
 (cd "$root/tools/gpuview" && xcrun clang -O2 -g0 -Wall -mmacosx-version-min=$MACOS_MIN \
 	-ffile-prefix-map="$root"=/vmchamp -ffunction-sections -fdata-sections \
 	-I"$tmp/sdl/include" -I"$tmp/vnc/include" -o "$d/vmchamp-gpuview" \
-	gpuview.c src_krun.c src_vnc.c keymap.c "$tmp/vnc-build/libvncclient.a" "$tmp/sdl/lib/libSDL3.a" \
+	gpuview.c gpuview_mac.m src_krun.c src_vnc.c keymap.c "$tmp/vnc-build/libvncclient.a" "$tmp/sdl/lib/libSDL3.a" \
 	$sdl_libs -lz -Wl,-dead_strip -Wl,-S -Wl,-x)
 links=$(otool -L "$d/vmchamp-gpuview" | sed 1d | awk '{print $1}' | grep -v -e '^/usr/lib/' -e '^/System/Library/' || true)
 [ -z "$links" ] || die "vmchamp-gpuview links $links"

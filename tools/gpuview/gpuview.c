@@ -7,11 +7,14 @@
  * machine's Xvnc through vmchamp's forward), vmchamp runs it as
  *
  *   vmchamp-gpuview --fd N --title TEXT [--paste ARG]...
- *   vmchamp-gpuview --krun SOCKET --title TEXT [--paste ARG]...
+ *   vmchamp-gpuview --krun SOCKET --title TEXT [--clip ARG]...
  *   vmchamp-gpuview --vnc SOCKET --title TEXT
  *
  * --no-clipboard (setting clipboard no): nothing from the host's
- * clipboard goes in, nothing of the machine's comes out.
+ * clipboard goes in, nothing of the machine's comes out. Without it the
+ * machine's copies reach the host's clipboard only while the window has
+ * the keyboard focus; what comes without it is dropped, not kept for
+ * later.
  *
  * This file is the core: one SDL3 window drawn with OpenGL ES 2 (EGL), the
  * keyboard (by key position: the guest's layout decides), the mouse, the
@@ -36,7 +39,9 @@
  * On macOS: desktop OpenGL 2.1 instead of GLES (the same shaders), no
  * EGL and no dmabufs (src_krun.c sends shared memory), SDL3 linked in
  * whole (tools/vmassets-darwin/build.sh). Key codes come from SDL's
- * scancodes (scancode.h), Cmd+V is a paste key too. The window size goes
+ * scancodes (scancode.h), Cmd+V is a paste key too, and the Cmd keys act
+ * as in a Mac program (cmdkeys.h: Cmd+C/V/X/A/Z; Cmd+Q/H/W do nothing,
+ * also not in the viewer's menu, gpuview_mac.m). The window size goes
  * to the guest in points, not pixels: on a Retina screen the guest's
  * desktop would be tiny at 2 pixels a point, so the guest gets a mode of
  * the window's logical size, drawn scaled up.
@@ -47,6 +52,8 @@
  *
  * --paste ARG (repeated) is the command that sets the guest's clipboard
  * from stdin, run on a paste key (see "paste" below); none: no paste.
+ * --clip ARG (repeated) instead is a command that runs as long as the
+ * window and carries the clipboard both ways (see "clipboard channel").
  *
  * Debug: --dump-frame FILE writes the frame shown as PNG (after changes,
  * at most every 200 ms), for tests without a screen grabber.
@@ -56,24 +63,29 @@
 #include <errno.h>
 #include <limits.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <SDL3/SDL.h>
 
+#include "cmdkeys.h"
 #include "view.h"
 #ifdef __APPLE__
+void mac_menu_keys(void); /* gpuview_mac.m */
 #include "scancode.h"
 #endif
 
 #define PROG "vmchamp-gpuview"
 #define USAGE \
 	"  " PROG " --fd N --title TEXT [--paste ARG]... [--no-clipboard]\n" \
-	"  " PROG " --krun SOCKET --title TEXT [--paste ARG]... [--no-clipboard]\n" \
+	"  " PROG " --krun SOCKET --title TEXT [--clip ARG]... [--no-clipboard]\n" \
 	"  " PROG " --vnc SOCKET --title TEXT [--no-clipboard]\n"
 
 #define DRM_MOD_INVALID 0x00ffffffffffffffULL
@@ -99,7 +111,7 @@ static const SourceOps *src = NULL;
 static SDL_Mutex *q_lock;
 static Cmd *q_head, **q_tail = &q_head;
 static bool q_woken;
-static Uint32 ev_wake, ev_paste_done, ev_quit;
+static Uint32 ev_wake, ev_paste_done, ev_quit, ev_clip_ack, ev_clip_end;
 
 Cmd *view_cmd(CmdKind kind, size_t len)
 {
@@ -227,6 +239,7 @@ static struct {
 	SDL_Window *win;
 	SDL_GLContext gl;
 	bool shown, wayland, no_clip;
+	bool focused; /* the window has the keyboard: only then the guest's copies reach the host */
 	const char *title, *dump;
 
 	/* the frame */
@@ -1641,8 +1654,9 @@ static void set_abs(bool abs)
  * Only on a paste key (Ctrl+V, Ctrl+Shift+V, Shift+Insert; Cmd+V on
  * macOS) in this
  * window, which has the keyboard then: the host's clipboard text goes to
- * the guest's clipboard first (the --paste command, vmchamp's: over ssh
- * into Plasma's Klipper; no --paste with clipboard=no; or the source's
+ * the guest's clipboard first (the --clip channel, or the --paste
+ * command, vmchamp's: over ssh into Plasma's Klipper; neither with
+ * clipboard=no; or the source's
  * own way), then the key. Nothing goes in the background. Keys typed
  * meanwhile wait, in order. The same text again is not sent again: what
  * the guest copied itself in between then stays its paste. */
@@ -1666,6 +1680,202 @@ typedef struct {
 	bool ok;
 	char *err;
 } PasteJob;
+
+/* ---- the clipboard channel: --clip ARG... ----
+ *
+ * A command (vmchamp internal desktop-clip) that runs as long as the
+ * window, ClipFrames on its stdin and stdout (internal/guest/clipwire.go:
+ * a kind byte, a 32-bit id and length, big endian, then the text). A
+ * paste goes in as 'P' with the paste's number and the guest answers 'K'
+ * (in its clipboard) or 'E' (why not); what a program in the guest
+ * copies comes out as 'C'. One thread reads, a writer thread per paste. */
+
+extern char **environ;
+
+#define CLIP_HDR 9
+
+static const char **clip_argv; /* NULL: no channel */
+static int clip_in = -1, clip_out = -1; /* the command's stdin and stdout */
+static pid_t clip_pid;
+static bool clip_on;           /* it runs (core's) */
+static SDL_Mutex *clip_wlock;  /* one writer at a time */
+static char *clip_text;        /* the paste in flight there and its number */
+static unsigned clip_gen;
+
+typedef struct {
+	unsigned gen;
+	char *text;
+} ClipJob;
+
+static bool io_all(int fd, void *p, size_t n, bool wr)
+{
+	uint8_t *b = p;
+	while (n) {
+		ssize_t r = wr ? write(fd, b, n) : read(fd, b, n);
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r <= 0)
+			return false;
+		b += r;
+		n -= (size_t)r;
+	}
+	return true;
+}
+
+static uint32_t get_be32(const uint8_t *b)
+{
+	return (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3];
+}
+
+/* The answer to paste gen for the core; err NULL: in the guest's
+ * clipboard. */
+static void clip_post_ack(unsigned gen, const char *err)
+{
+	SDL_Event e = { .type = ev_clip_ack };
+	e.user.code = (Sint32)gen;
+	e.user.data1 = err ? SDL_strdup(err) : NULL;
+	SDL_PushEvent(&e);
+}
+
+static int clip_writer(void *d)
+{
+	ClipJob *j = d;
+	size_t n = strlen(j->text);
+	uint8_t h[CLIP_HDR] = { 'P' };
+	be32(h + 1, j->gen);
+	be32(h + 5, (uint32_t)n);
+	SDL_LockMutex(clip_wlock);
+	bool ok = io_all(clip_in, h, CLIP_HDR, true) && io_all(clip_in, j->text, n, true);
+	SDL_UnlockMutex(clip_wlock);
+	if (!ok)
+		clip_post_ack(j->gen, "the clipboard channel ended");
+	SDL_free(j->text);
+	SDL_free(j);
+	return 0;
+}
+
+static int clip_reader(void *d)
+{
+	for (;;) {
+		uint8_t h[CLIP_HDR];
+		if (!io_all(clip_out, h, CLIP_HDR, false))
+			break;
+		uint32_t id = get_be32(h + 1), n = get_be32(h + 5);
+		if (n > PASTE_MAX) {
+			fprintf(stderr, "warning: clipboard: a frame of %u bytes, at most %d\n", n, PASTE_MAX);
+			break;
+		}
+		char *b = SDL_malloc((size_t)n + 1);
+		if (!b || !io_all(clip_out, b, n, false)) {
+			SDL_free(b);
+			break;
+		}
+		b[n] = 0;
+		bool bad = false;
+		switch (h[0]) {
+		case 'K': clip_post_ack(id, NULL); break;
+		case 'E': clip_post_ack(id, *b ? b : "refused"); break;
+		case 'C':
+			/* text only: no NUL inside */
+			if (n && strlen(b) == n) {
+				Cmd *c = view_cmd(C_CLIPBOARD, n);
+				memcpy(c->data, b, n);
+				view_post(c);
+			}
+			break;
+		default: bad = true;
+		}
+		SDL_free(b);
+		if (bad)
+			break;
+	}
+	SDL_Event e = { .type = ev_clip_end };
+	SDL_PushEvent(&e);
+	return 0;
+}
+
+/* Starts the --clip command, its stdin and stdout ours. */
+static void clip_start(void)
+{
+	int in[2] = { -1, -1 }, out[2] = { -1, -1 };
+	if (pipe(in) < 0 || pipe(out) < 0) {
+		fprintf(stderr, "warning: clipboard: %s\n", strerror(errno));
+		return;
+	}
+	/* our ends stay out of other children */
+	fcntl(in[1], F_SETFD, FD_CLOEXEC);
+	fcntl(out[0], F_SETFD, FD_CLOEXEC);
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_adddup2(&fa, in[0], 0);
+	posix_spawn_file_actions_adddup2(&fa, out[1], 1);
+	posix_spawn_file_actions_addclose(&fa, in[0]);
+	posix_spawn_file_actions_addclose(&fa, out[1]);
+	/* not the viewer's blocked signals (sigwait) nor its ignored SIGPIPE */
+	posix_spawnattr_t at;
+	posix_spawnattr_init(&at);
+	sigset_t none, def;
+	sigemptyset(&none);
+	sigemptyset(&def);
+	sigaddset(&def, SIGPIPE);
+	posix_spawnattr_setsigmask(&at, &none);
+	posix_spawnattr_setsigdefault(&at, &def);
+	posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+	int r = posix_spawn(&clip_pid, clip_argv[0], &fa, &at, (char *const *)clip_argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	posix_spawnattr_destroy(&at);
+	close(in[0]);
+	close(out[1]);
+	if (r) {
+		fprintf(stderr, "warning: clipboard: %s: %s\n", clip_argv[0], strerror(r));
+		close(in[1]);
+		close(out[0]);
+		return;
+	}
+	clip_in = in[1];
+	clip_out = out[0];
+	clip_wlock = SDL_CreateMutex();
+	SDL_Thread *t = SDL_CreateThread(clip_reader, "clip", NULL);
+	if (!clip_wlock || !t) {
+		fprintf(stderr, "warning: clipboard: %s\n", SDL_GetError());
+		return;
+	}
+	SDL_DetachThread(t);
+	clip_on = true;
+}
+
+static void paste_flush(void);
+
+/* The guest answered paste gen (err: why it is not in its clipboard). */
+static void clip_ack(unsigned gen, char *err)
+{
+	if (err)
+		fprintf(stderr, "warning: paste: the guest's clipboard was not set: %s\n", err);
+	else if (gen == clip_gen && clip_text) {
+		SDL_free(paste_last);
+		paste_last = clip_text;
+		clip_text = NULL;
+	}
+	if (gen == paste_gen)
+		paste_flush();
+	SDL_free(err);
+}
+
+/* The channel ended: nothing goes in or out any more. */
+static void clip_end(void)
+{
+	if (!clip_on)
+		return;
+	clip_on = false;
+	fprintf(stderr, "warning: clipboard: the channel to the machine ended, no paste and copy any more\n");
+	close(clip_in);
+	close(clip_out);
+	clip_in = clip_out = -1;
+	kill(clip_pid, SIGTERM);
+	waitpid(clip_pid, NULL, 0);
+	if (paste_gen)
+		paste_flush();
+}
 
 static void paste_flush(void)
 {
@@ -1775,6 +1985,29 @@ static void paste_start(void)
 		paste_flush();
 		return;
 	}
+	if (clip_on) {
+		ClipJob *c = SDL_calloc(1, sizeof(ClipJob));
+		char *copy = SDL_strdup(text);
+		SDL_Thread *t = NULL;
+		if (c && copy) {
+			c->gen = paste_gen;
+			c->text = copy;
+			t = SDL_CreateThread(clip_writer, "clip-paste", c);
+		}
+		if (!t) {
+			fprintf(stderr, "warning: paste: %s\n", SDL_GetError());
+			SDL_free(copy);
+			SDL_free(c);
+			SDL_free(text);
+			paste_flush();
+			return;
+		}
+		SDL_DetachThread(t);
+		SDL_free(clip_text);
+		clip_text = text;
+		clip_gen = paste_gen;
+		return;
+	}
 	if (src->clipboard) {
 		src->clipboard(text);
 		SDL_free(paste_last);
@@ -1796,22 +2029,35 @@ static void paste_start(void)
 	SDL_DetachThread(t);
 }
 
+#ifdef __APPLE__
+static CmdKeys CK;
+#endif
+
 static void on_key(const SDL_KeyboardEvent *k)
 {
 	if (k->repeat)
 		return; /* the guest repeats itself */
 	unsigned ev = evdev_of(k);
 	uint32_t sym = keysym_of(k->key);
-	if (paste_gen) {
-		paste_queue(ev, sym, k->down);
-		return;
+	/* A paste key: the host's text first, the keys wait for it. */
+	bool start = k->down && !paste_gen && !V.no_clip && (paste_argv || clip_on || src->clipboard) &&
+		is_paste_key(k);
+#ifdef __APPLE__
+	CkOut o[CK_OUT_MAX];
+	char letter = k->key >= 'a' && k->key <= 'z' ? (char)k->key : 0;
+	int n = cmdkeys_map(&CK, ev, sym, letter, k->down, o);
+#else
+	CkOut o[1] = { { ev, sym, k->down } };
+	int n = 1;
+#endif
+	for (int i = 0; i < n; i++) {
+		if (paste_gen || start)
+			paste_queue(o[i].evdev, o[i].keysym, o[i].down);
+		else
+			key(o[i].evdev, o[i].keysym, o[i].down);
 	}
-	if (k->down && !V.no_clip && (paste_argv || src->clipboard) && is_paste_key(k)) {
-		paste_queue(ev, sym, true);
+	if (start)
 		paste_start();
-		return;
-	}
-	key(ev, sym, k->down);
 }
 
 /* ---- the loop ---- */
@@ -1850,6 +2096,10 @@ static void handle_cmd(Cmd *c)
 	case C_CLIPBOARD: {
 		if (V.no_clip)
 			break;
+		if (!V.focused) { /* dropped, not queued: see the top */
+			fprintf(stderr, "clipboard: %zu bytes from the guest dropped (no focus)\n", c->len);
+			break;
+		}
 		char *t = SDL_strndup((const char *)c->data, c->len);
 		if (t) {
 			SDL_free(paste_last); /* the guest's own copy: pasted there as is */
@@ -1945,9 +2195,14 @@ static void handle_event(const SDL_Event *e)
 			wheel(BTN_WHEEL_DOWN);
 		break;
 	}
+	case SDL_EVENT_WINDOW_FOCUS_GAINED: V.focused = true; break;
 	case SDL_EVENT_WINDOW_FOCUS_LOST:
+		V.focused = false;
 		paste_flush();
 		release_all();
+#ifdef __APPLE__
+		cmdkeys_reset(&CK);
+#endif
 		break;
 	case SDL_EVENT_WINDOW_MOUSE_LEAVE: V.have_last = false; break;
 	case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
@@ -1962,6 +2217,10 @@ static void handle_event(const SDL_Event *e)
 	default:
 		if (e->type == ev_paste_done)
 			paste_done(e->user.data1);
+		else if (e->type == ev_clip_ack)
+			clip_ack((unsigned)e->user.code, e->user.data1);
+		else if (e->type == ev_clip_end)
+			clip_end();
 		else if (e->type == ev_quit)
 			V.quit = true;
 		break;
@@ -1991,15 +2250,15 @@ int main(int argc, char **argv)
 {
 	const char *fdarg = NULL, *vnc = NULL, *krun = NULL;
 	V.title = "vmchamp";
-	static const char *paste[64];
-	int npaste = 0;
+	static const char *paste[64], *clip[64];
+	int npaste = 0, nclip = 0;
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i], *v = NULL;
 		if (!strcmp(a, "--no-clipboard")) {
 			V.no_clip = true;
 			continue;
 		}
-		const char *opts[] = { "--fd", "--title", "--dump-frame", "--paste", "--vnc", "--krun" };
+		const char *opts[] = { "--fd", "--title", "--dump-frame", "--paste", "--vnc", "--krun", "--clip" };
 		int which = -1;
 		for (int o = 0; o < (int)SDL_arraysize(opts); o++) {
 			size_t l = strlen(opts[o]);
@@ -2033,15 +2292,23 @@ int main(int argc, char **argv)
 			vnc = v;
 		else if (which == 5)
 			krun = v;
-		else if (npaste < (int)SDL_arraysize(paste) - 1)
+		else if (which == 6) {
+			if (nclip >= (int)SDL_arraysize(clip) - 1)
+				return usage_error("too many %s", "--clip");
+			clip[nclip++] = v;
+		} else if (npaste < (int)SDL_arraysize(paste) - 1)
 			paste[npaste++] = v;
 		else
 			return usage_error("too many %s", "--paste");
 	}
 	if (npaste)
 		paste_argv = paste;
-	if (vnc && (fdarg || npaste || krun))
-		return usage_error("%s goes without --fd, --krun and --paste", "--vnc");
+	if (nclip && !V.no_clip)
+		clip_argv = clip;
+	if (vnc && (fdarg || npaste || krun || nclip))
+		return usage_error("%s goes without --fd, --krun, --paste and --clip", "--vnc");
+	if (npaste && nclip)
+		return usage_error("%s goes without --paste", "--clip");
 	if (krun && fdarg)
 		return usage_error("%s goes without --fd", "--krun");
 	if (krun) {
@@ -2099,9 +2366,11 @@ int main(int argc, char **argv)
 	}
 	const char *drv = SDL_GetCurrentVideoDriver();
 	V.wayland = drv && !strcmp(drv, "wayland");
-	ev_wake = SDL_RegisterEvents(3);
+	ev_wake = SDL_RegisterEvents(5);
 	ev_paste_done = ev_wake + 1;
 	ev_quit = ev_wake + 2;
+	ev_clip_ack = ev_wake + 3;
+	ev_clip_end = ev_wake + 4;
 	q_lock = SDL_CreateMutex();
 
 #ifdef __APPLE__
@@ -2123,6 +2392,9 @@ int main(int argc, char **argv)
 		fprintf(stderr, "error: cannot open a window · %s\n", SDL_GetError());
 		return 1;
 	}
+#ifdef __APPLE__
+	mac_menu_keys();
+#endif
 	V.gl = SDL_GL_CreateContext(V.win);
 	if (!V.gl) {
 		fprintf(stderr, "error: no " GL_NAME " · %s\n", SDL_GetError());
@@ -2146,6 +2418,8 @@ int main(int argc, char **argv)
 		SDL_DetachThread(st);
 	if (!src->start())
 		return 1;
+	if (clip_argv)
+		clip_start();
 	timer_set(T_SHOW, 1000);
 
 	while (!V.quit) {
@@ -2172,6 +2446,9 @@ int main(int argc, char **argv)
 
 	/* Nothing stays pressed in the guest. */
 	release_all();
+	/* The channel's end: the command ends with its stdin. */
+	if (clip_on)
+		close(clip_in);
 	answer_pending();
 	src->stop();
 	cache_flush();

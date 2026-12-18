@@ -16,6 +16,9 @@ section after the version it tags).
 - `start --desktop` on a Mac: a vm machine shows its desktop in vmchamp's own
   window (the machine's screen, host keyboard layout); containers use TigerVNC.
 
+- Mac desktop window: the clipboard both ways (copies out only while it has
+  the focus) and Cmd+C/V/X/A/Z as on a Mac. More: guide/macos.md#the-desktop.
+
 - macOS: vm machines get the USB devices of `devices` over USB/IP,
   through vmchamp's USB helper (a launchd daemon setup installs with
   sudo). More: guide/macos.md#usb-devices.

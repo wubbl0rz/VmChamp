@@ -6,10 +6,11 @@
 #   usbd    vmchamp-usbd: cmd/vmchamp-usbd, internal/usbd (with iokit and
 #           libusb), internal/usbip and internal/usb without tests
 #   gpuview vmchamp-gpuview: tools/gpuview without src_dbus.c (Linux only)
+#           and the unit test cmdkeys_test.c
 set -eu
 cd "$(dirname "$0")/../.."
 if [ "${1:-}" = gpuview ]; then
-	files=$(ls tools/gpuview/*.[ch] | grep -v '/src_dbus\.c$' | LC_ALL=C sort)
+	files=$(ls tools/gpuview/*.[chm] | grep -v -e '/src_dbus\.c$' -e '_test\.c$' | LC_ALL=C sort)
 elif [ "${1:-}" = usbd ]; then
 	files=$(ls cmd/vmchamp-usbd/*.go internal/usbd/*.go internal/usbd/iokit/*.go internal/usbd/iokit/*.[hm] \
 		internal/usbd/libusb/*.go internal/usbd/libusb/*.[hc] internal/usbip/*.go internal/usb/*.go |

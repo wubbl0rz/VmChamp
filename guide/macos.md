@@ -175,6 +175,23 @@ the desktop running; `start --desktop` opens it again. Debian and Ubuntu
 get this screen; other distros and container machines use VNC
 (TigerVNC: `brew install tiger-vnc`).
 
+The clipboard (setting `clipboard`; `no` turns both ways off):
+
+- **Mac → machine:** Cmd+V, Ctrl+V or Shift+Insert in the window puts the
+  Mac's text (at most 1 MiB) into the machine's clipboard, then the key
+  pastes it there.
+- **Machine → Mac:** what a program in the machine copies (the clipboard,
+  not the selection a middle click pastes) reaches the Mac only while the
+  window has the keyboard focus; a copy without it is dropped. Text with
+  control or invisible characters is refused, as with `vmchamp-copy`.
+
+The Cmd keys act as on the Mac: Cmd+C, Cmd+V and Cmd+X send the copy,
+paste and cut keys every Linux program knows (Ctrl+Insert, Shift+Insert,
+Shift+Delete; Ctrl+C would stop a program in a terminal), Cmd+A and Cmd+Z
+send Ctrl+A and Ctrl+Z, another Cmd+key sends Super+key. Cmd+Q, Cmd+H and
+Cmd+W do nothing, so they never quit, hide or close the window by
+accident; it closes with its button.
+
 ## Not on a Mac
 
 Not possible:
@@ -194,7 +211,6 @@ Possible, but missing so far:
 |---|---|
 | a full Mac disk pauses the machine until there is space, as QEMU does | the guest gets I/O errors: keep space free (`vmchamp self status` warns) |
 | a built-in viewer for container machines and for distros without apt | `brew install tiger-vnc`, or `--no-viewer` |
-| the clipboard between the Mac and the machine's screen | `vmchamp-copy` in the machine copies to the Mac |
 | `vmchamp fork` to another host | not tested yet |
 | bash completion with macOS's bash 3.2 | zsh, or a newer bash ([install](install.md#macos)) |
 | the e2e suite (`e2e/`) | it reads QEMU's pidfiles and `/proc` |
