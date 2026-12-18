@@ -130,7 +130,10 @@ never opens one.
   while you work elsewhere is dropped, so the machine cannot replace what
   you copied on the host. Text from the host goes in when you press Ctrl+V,
   Ctrl+Shift+V or Shift+Insert in the window. With `clipboard = "no"`
-  neither. Ctrl+Alt+F switches fullscreen on and off. On a host without a
+  neither. Ctrl+Alt+F switches fullscreen on and off; in fullscreen the
+  keyboard is the machine's (Super, Alt+Tab, Alt+F4, Print go there; the
+  VT switch and what the desktop keeps for itself stay the host's; on
+  Wayland it may ask once). On a host without a
   GPU (Mesa's llvmpipe) on X11 it draws without OpenGL, only what changed:
   a fraction of the CPU (`VMCHAMP_GPUVIEW_RENDER=gl` or `soft` chooses).
   Without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, as over ssh)

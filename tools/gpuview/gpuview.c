@@ -54,7 +54,8 @@
  * changed (see "drawing without OpenGL"); X11 only.
  * VMCHAMP_GPUVIEW_RENDER=gl or soft chooses.
  *
- * Ctrl+Alt+F: fullscreen on and off.
+ * Ctrl+Alt+F: fullscreen on and off. In fullscreen the host's keyboard
+ * shortcuts go to the guest (see keyboard_grab).
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -2076,6 +2077,24 @@ static void copy_stop(void)
 	copy_pid = 0;
 }
 
+/* In fullscreen with the focus the keyboard is the guest's: the host's
+ * shortcuts (Super, Alt+Tab, Alt+F4, Print, ...) go to the guest
+ * (X11: a keyboard grab; Wayland: keyboard-shortcuts-inhibit, which the
+ * compositor may ask about once). Ctrl+Alt+F is ours before that. A
+ * window keeps the host's shortcuts. What the host never gives up stays
+ * its own: the VT switch (Ctrl+Alt+F1..), Ctrl+Alt+Del where the system
+ * takes it, and on Wayland whatever the compositor keeps (its own way
+ * out of the inhibit). */
+static void keyboard_grab(void)
+{
+	bool want = V.focused && (SDL_GetWindowFlags(V.win) & SDL_WINDOW_FULLSCREEN);
+	if (SDL_GetWindowKeyboardGrab(V.win) == want)
+		return;
+	SDL_SetWindowKeyboardGrab(V.win, want);
+	if (S.debug)
+		fprintf(stderr, "keyboard: %s\n", SDL_GetWindowKeyboardGrab(V.win) ? "the guest's (fullscreen)" : "the host's shortcuts");
+}
+
 /* Ctrl+Alt+F: fullscreen on and off (as QEMU's GTK UI); the F does not
  * reach the guest, Ctrl and Alt do (pressed and released, no harm). */
 static bool fullscreen_key(const SDL_KeyboardEvent *k)
@@ -2257,12 +2276,18 @@ static void handle_event(const SDL_Event *e)
 			wheel(BTN_WHEEL_DOWN);
 		break;
 	}
-	case SDL_EVENT_WINDOW_FOCUS_GAINED: V.focused = true; break;
+	case SDL_EVENT_WINDOW_FOCUS_GAINED:
+		V.focused = true;
+		keyboard_grab();
+		break;
 	case SDL_EVENT_WINDOW_FOCUS_LOST:
 		V.focused = false;
+		keyboard_grab();
 		paste_flush();
 		release_all();
 		break;
+	case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+	case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN: keyboard_grab(); break;
 	case SDL_EVENT_WINDOW_MOUSE_LEAVE: V.have_last = false; break;
 	case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
 	case SDL_EVENT_WINDOW_RESIZED:
@@ -2506,6 +2531,8 @@ int main(int argc, char **argv)
 	SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
 	SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL, "1");
 	SDL_SetHint(SDL_HINT_APP_ID, "vmchamp");
+	/* Alt+Tab goes to the guest while the keyboard is grabbed (X11). */
+	SDL_SetHint(SDL_HINT_ALLOW_ALT_TAB_WHILE_GRABBED, "0");
 	SDL_SetAppMetadata("vmchamp", NULL, "vmchamp");
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
 		fprintf(stderr, "error: cannot open a display · %s\n", SDL_GetError());

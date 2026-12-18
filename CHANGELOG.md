@@ -21,7 +21,8 @@ section after the version it tags).
   too (TigerVNC is no longer bundled); the machine's copies reach the
   host's clipboard only while its window has the focus (copies only, not
   every selection: xterm copies with Ctrl+Shift+C, pastes with
-  Ctrl+Shift+V); Ctrl+Alt+F is fullscreen (the title says so), the
+  Ctrl+Shift+V); Ctrl+Alt+F is fullscreen (the title says so; there the host's
+  shortcuts such as Super, Alt+Tab and Alt+F4 go to the machine), the
   window has vmchamp's icon; on a host without GPU (X11) it draws without OpenGL, at a
   fraction of the CPU. More: guide/start.md.
 
