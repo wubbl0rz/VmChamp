@@ -484,6 +484,11 @@ RUN --network=none set -e; cd /tmp && tar xzf /dl/libvncserver-${LIBVNC_VERSION}
     cp include/rfb/*.h b/include/rfb/rfbconfig.h /opt/vnc/include/rfb/; cd /tmp && rm -rf libvncserver-LibVNCServer-${LIBVNC_VERSION}
 COPY tools/gpuview/ /src/
 WORKDIR /src
+# src_vnc_test.c: the VNC source's frame handling (a fake rfbClient).
+RUN --network=none set -e; export PKG_CONFIG_PATH=/opt/glib/lib/pkgconfig:/opt/sdl/lib/pkgconfig; \
+    gcc -O1 -Wall -Werror -o /tmp/src_vnc_test src_vnc_test.c keymap.c $(pkg-config --cflags sdl3) -I/opt/vnc/include \
+      /opt/vnc/lib/libvncclient.a -L/opt/sdl/lib $(pkg-config --static --libs sdl3) -lz -lm -pthread -ldl; \
+    /tmp/src_vnc_test; rm /tmp/src_vnc_test
 # -ffile-prefix-map, no build id, stripped: the same bytes for the same
 # packages. Only libc and libm dynamic, else it fails.
 RUN --network=none set -e; export PKG_CONFIG_PATH=/opt/glib/lib/pkgconfig:/opt/sdl/lib/pkgconfig; \
