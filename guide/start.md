@@ -126,8 +126,11 @@ never opens one.
   Wayland and X11, needs glibc 2.34+ and the host's GL driver), else the
   host's `vncviewer` (TigerVNC). In vmchamp's, what you copy in the machine
   lands in the host's clipboard (never its selection, what a middle click
-  pastes); text from the host goes in when you press Ctrl+V, Ctrl+Shift+V or
-  Shift+Insert in the window. With `clipboard = "no"` neither.
+  pastes), but only while the window has the keyboard focus: a copy made
+  while you work elsewhere is dropped, so the machine cannot replace what
+  you copied on the host. Text from the host goes in when you press Ctrl+V,
+  Ctrl+Shift+V or Shift+Insert in the window. With `clipboard = "no"`
+  neither.
   Without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, as over ssh)
   `--desktop` fails and names `--no-viewer`.
 - `--no-viewer` prints the host's socket for a viewer of your choice

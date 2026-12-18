@@ -9,7 +9,11 @@
  *   vmchamp-gpuview --vnc SOCKET --title TEXT
  *
  * --no-clipboard (setting clipboard no): nothing from the host's
- * clipboard goes in, nothing of the machine's comes out.
+ * clipboard goes in, nothing of the machine's comes out. Without it the
+ * machine's copies reach the host's clipboard only while the window has
+ * the keyboard focus; what comes without it is dropped, not kept for
+ * later, so a program in the machine cannot replace what you copy on the
+ * host while you work elsewhere.
  *
  * This file is the core: one SDL3 window drawn with OpenGL ES 2 (EGL), the
  * keyboard (by key position: the guest's layout decides), the mouse, the
@@ -206,6 +210,7 @@ static struct {
 	SDL_Window *win;
 	SDL_GLContext gl;
 	bool shown, wayland, no_clip;
+	bool focused; /* the window has the keyboard: only then the guest's copies reach the host */
 	const char *title, *dump;
 
 	/* the frame */
@@ -1796,6 +1801,11 @@ static void handle_cmd(Cmd *c)
 	case C_CLIPBOARD: {
 		if (V.no_clip)
 			break;
+		if (!V.focused) { /* dropped, not queued: see the top */
+			if (S.debug)
+				fprintf(stderr, "clipboard: %zu bytes from the guest dropped (no focus)\n", c->len);
+			break;
+		}
 		char *t = SDL_strndup((const char *)c->data, c->len);
 		if (t) {
 			SDL_free(paste_last); /* the guest's own copy: pasted there as is */
@@ -1891,7 +1901,9 @@ static void handle_event(const SDL_Event *e)
 			wheel(BTN_WHEEL_DOWN);
 		break;
 	}
+	case SDL_EVENT_WINDOW_FOCUS_GAINED: V.focused = true; break;
 	case SDL_EVENT_WINDOW_FOCUS_LOST:
+		V.focused = false;
 		paste_flush();
 		release_all();
 		break;

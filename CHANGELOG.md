@@ -12,6 +12,10 @@ section after the version it tags).
   host's GPU, and `start --desktop` shows its KDE Plasma (feature
   `plasma`, CachyOS/Arch) in vmchamp's own viewer. More: guide/setup.md.
 
+- `vmchamp start --desktop` shows VNC desktops in vmchamp's own viewer
+  too (TigerVNC is no longer bundled); the machine's copies reach the
+  host's clipboard only while its window has the focus. More: guide/start.md.
+
 ### Fixed
 
 - `vmchamp start` shows each step while the login machine renews the
