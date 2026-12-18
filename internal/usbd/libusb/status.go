@@ -32,6 +32,7 @@ const (
 // Errno values a URB may end with that package usbip has no name for.
 const (
 	errnoEXDEV      = -18
+	errnoEINVAL     = -22
 	errnoEPROTO     = -71
 	errnoEOVERFLOW  = -75
 	errnoECONNRESET = -104
@@ -44,6 +45,15 @@ const urbShortNotOK = 0x1
 
 // errIsochronous: isochronous endpoints are not served.
 const errIsochronous = usbip.Status(errnoEXDEV)
+
+// controlLen refuses a control transfer of n bytes that its setup's
+// 16-bit wLength cannot say.
+func controlLen(n int) error {
+	if n < 0 || n > 0xffff {
+		return usbip.Status(errnoEINVAL)
+	}
+	return nil
+}
 
 // transferStatus is a finished transfer's URB status. closed: the capture
 // was closed (what it cancelled is gone for the guest). An IN that read got
