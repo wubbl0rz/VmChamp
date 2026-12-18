@@ -105,7 +105,7 @@ func labwcMenu(term, dir string) string {
 // labwcTheme is openbox-style theme settings over labwc's own theme, in
 // the colours of the IceWM desktop (icewm.go).
 var labwcTheme = fmt.Sprintf(`border.width: 2
-padding.height: 4
+window.titlebar.padding.height: 4
 window.active.border.color: %s
 window.inactive.border.color: %s
 window.active.title.bg.color: %s
@@ -115,7 +115,7 @@ window.inactive.label.text.color: %s
 window.label.text.justify: center
 window.active.button.unpressed.image.color: %s
 window.inactive.button.unpressed.image.color: %s
-window.active.button.hover.image.color: %s
+window.button.hover.bg.color: %s
 menu.border.color: %s
 menu.items.bg.color: %s
 menu.items.text.color: %s
