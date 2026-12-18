@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/plan"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 	"github.com/wubbl0rz/VmChamp/internal/usb"
 	"github.com/wubbl0rz/VmChamp/internal/usbd"
 	"github.com/wubbl0rz/VmChamp/internal/usbip"
@@ -163,7 +164,7 @@ func usbipAttach(ctx context.Context, h usbipHost, c *usbd.Client, d usb.Device,
 	select {
 	case <-ready:
 	case err := <-done:
-		return 0, fmt.Errorf("in the machine: %w%s", usbipGuestErr(err), out.tail())
+		return 0, guestErr(usbipGuestErr(err), out.tail())
 	case <-ctx.Done():
 		return 0, fmt.Errorf("in the machine: %w", ctx.Err())
 	}
@@ -188,10 +189,26 @@ func usbipAttach(ctx context.Context, h usbipHost, c *usbd.Client, d usb.Device,
 	}
 	if gerr != nil {
 		c.Detach(id)
-		return 0, fmt.Errorf("in the machine: %w%s", gerr, out.tail())
+		return 0, guestErr(gerr, out.tail())
 	}
 	return id, nil
 }
+
+// guestErr is err of guest usbip with the tail of its output, as one line
+// safe for the terminal: root in the guest writes both (OSC 52 would set
+// the host's clipboard at the next vmchamp status).
+func guestErr(err error, tail string) error {
+	return cleanErr{msg: ui.Clean("in the machine: " + err.Error() + tail), err: err}
+}
+
+// cleanErr is err with msg, a cleaned message, as its text.
+type cleanErr struct {
+	msg string
+	err error
+}
+
+func (e cleanErr) Error() string { return e.msg }
+func (e cleanErr) Unwrap() error { return e.err }
 
 // usbipGuestErr is why guest usbip ended before it listened.
 func usbipGuestErr(err error) error {

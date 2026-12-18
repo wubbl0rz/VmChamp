@@ -84,7 +84,7 @@ func watchDevices(ctx context.Context, b engine.Backend, p *project.Project, say
 					}
 				}
 				if e := fmt.Sprint(err); err != nil && len(states) == 0 && e != lastErr {
-					say("devices: %v", err)
+					say("devices: %s", ui.Clean(e))
 					lastErr = e
 				}
 				last = key
@@ -138,7 +138,7 @@ func deviceStates(all, picks []usb.Match, r engine.USBSync, err error) []deviceS
 	for i, m := range picks {
 		st := deviceState{Spec: m.Spec.String(), State: m.Why()}
 		if all[i].Device != nil {
-			st.Title = all[i].Device.Title()
+			st.Title = ui.Clean(all[i].Device.Title())
 		}
 		if m.Device != nil {
 			d := *m.Device
@@ -146,11 +146,11 @@ func deviceStates(all, picks []usb.Match, r engine.USBSync, err error) []deviceS
 			case errors.Is(err, engine.ErrNoUSBController):
 				st.State = "comes with the next start, the machine has no USB controller yet"
 			case err != nil:
-				st.State = "not attached: " + err.Error()
+				st.State = "not attached: " + ui.Clean(err.Error())
 			default:
 				st.State = "attached"
 				if e := r.Failed[d.Node()]; e != nil {
-					st.State = "not attached: " + e.Error()
+					st.State = "not attached: " + ui.Clean(e.Error())
 				}
 			}
 		}
@@ -199,7 +199,8 @@ func devicesLine(p *project.Project, s *settings.Settings, running bool) string 
 	for _, sp := range specs {
 		w := sp.String()
 		if i := slices.IndexFunc(sts, func(st deviceState) bool { return st.Spec == sp.String() }); i >= 0 {
-			w = cmpTitle(sts[i]) + ui.Aside(sts[i].State)
+			// The file may hold a machine's text from before it was cleaned.
+			w = ui.Clean(cmpTitle(sts[i])) + ui.Aside(ui.Clean(sts[i].State))
 		}
 		ws = append(ws, w)
 	}

@@ -158,3 +158,19 @@ func TestUSBIPSyncNoController(t *testing.T) {
 		t.Fatalf("no vsock socket: %v", err)
 	}
 }
+
+// What guest usbip prints reaches vmchamp status: no escape sequence of
+// it gets there (OSC 52 would set the host's clipboard).
+func TestUSBIPAttachErrClean(t *testing.T) {
+	const osc = "\x1b]52;c;QQ==\x07"
+	cause := errors.New("exit status 1: " + osc + "boom")
+	h := usbipHost{guest: func(ctx context.Context, out io.Writer) error {
+		io.WriteString(out, "x"+osc+"\nmore\x1b[2J")
+		return cause
+	}}
+	d := usb.Device{Port: usbd.LocationString(usbd.VirtualLocation)}
+	_, err := usbipAttach(context.Background(), h, nil, d, usb.Spec{})
+	if err == nil || strings.ContainsAny(err.Error(), "\x1b\x07\n") || !strings.Contains(err.Error(), "boom") || !errors.Is(err, cause) {
+		t.Fatalf("error %q (%v)", err, errors.Is(err, cause))
+	}
+}
