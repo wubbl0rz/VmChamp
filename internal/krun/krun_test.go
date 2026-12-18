@@ -150,7 +150,10 @@ func TestKrunRecorded(t *testing.T) {
 	files = slices.DeleteFunc(files, func(f string) bool { return strings.HasSuffix(f, "_test.go") })
 	slices.Sort(files)
 	files = append(files, filepath.Join(root, "tools/vmassets-darwin/entitlements.plist"))
-	patches, _ := filepath.Glob(filepath.Join(root, "tools/vmassets-darwin/patches/*.patch")) // sorted
+	patches, _ := filepath.Glob(filepath.Join(root, "tools/vmassets-darwin/patches/*.patch"))
+	imago, _ := filepath.Glob(filepath.Join(root, "tools/vmassets-darwin/patches/imago/*.patch"))
+	patches = append(patches, imago...)
+	slices.Sort(patches) // as source-sum.sh's LC_ALL=C sort
 	files = append(files, patches...)
 	h := sha256.New()
 	for _, f := range files {

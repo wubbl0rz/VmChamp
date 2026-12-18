@@ -2,7 +2,7 @@
 # Prints the sha256 of a helper's own source. VERSIONS records both, so a
 # test sees a bundle older than its source.
 #   (none)  vmchamp-krun: cmd/vmchamp-krun and internal/krun without tests,
-#           the entitlements and the patches of libkrun
+#           the entitlements and the patches of libkrun and imago
 #   usbd    vmchamp-usbd: cmd/vmchamp-usbd, internal/usbd (with iokit and
 #           libusb), internal/usbip and internal/usb without tests
 #   gpuview vmchamp-gpuview: tools/gpuview without src_dbus.c (Linux only)
@@ -15,7 +15,7 @@ elif [ "${1:-}" = usbd ]; then
 		internal/usbd/libusb/*.go internal/usbd/libusb/*.[hc] internal/usbip/*.go internal/usb/*.go |
 		grep -v '_test\.go$' | LC_ALL=C sort)
 else
-	files="$(ls cmd/vmchamp-krun/*.go internal/krun/*.go | grep -v '_test\.go$' | LC_ALL=C sort) tools/vmassets-darwin/entitlements.plist $(ls tools/vmassets-darwin/patches/*.patch | LC_ALL=C sort)"
+	files="$(ls cmd/vmchamp-krun/*.go internal/krun/*.go | grep -v '_test\.go$' | LC_ALL=C sort) tools/vmassets-darwin/entitlements.plist $(ls tools/vmassets-darwin/patches/*.patch tools/vmassets-darwin/patches/imago/*.patch | LC_ALL=C sort)"
 fi
 for f in $files; do
 	printf '%s\n' "$f"

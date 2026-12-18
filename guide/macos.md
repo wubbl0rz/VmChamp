@@ -38,9 +38,9 @@ carries QEMU on Linux, and unpacks it into its cache.
   sockets on the host's network) is off: the guest has no way out but netd.
 - **Disks** are the same qcow2 chain as on Linux: base, layer, machine. Writes
   are never unsafe (`KRUN_SYNC_NONE` loses a qcow2's tables at a power-off),
-  a flush costs about 0.15 ms. Space that the guest freed goes back to the
-  Mac when the machine stops, before it starts and when a feature layer is
-  done, not while it runs.
+  a flush costs about 0.15 ms. Space that the guest frees (its root is
+  mounted with `discard`) goes back to the Mac while the machine runs; the
+  file is compacted further when it stops.
 - **Kernels:** each distro's own arm64 kernel, unpacked once per base to the
   plain Image that libkrun boots (Ubuntu's gzip and EFI zboot, Fedora's zstd
   zboot, EL's gzip zboot).
@@ -192,7 +192,6 @@ Possible, but missing so far:
 
 | what | instead |
 |---|---|
-| a machine's disk file shrinks while it runs | it shrinks at `stop` and before a start |
 | a full Mac disk pauses the machine until there is space, as QEMU does | the guest gets I/O errors: keep space free (`vmchamp self status` warns) |
 | a built-in viewer for container machines and for distros without apt | `brew install tiger-vnc`, or `--no-viewer` |
 | the clipboard between the Mac and the machine's screen | `vmchamp-copy` in the machine copies to the Mac |

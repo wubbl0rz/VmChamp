@@ -29,6 +29,9 @@ section after the version it tags).
 - macOS: `vmchamp mounts open` mounts a dir of a machine with the Mac's
   own NFS client: no sudo, no macFUSE. More: guide/mounts.md#on-a-mac.
 
+- macOS: a vm machine's disk file shrinks while it runs, when the guest
+  frees space (not only at `stop`).
+
 - `VMCHAMP_KRUN` names another `vmchamp-krun`, the helper that runs VMs
   on macOS (for development).
 
