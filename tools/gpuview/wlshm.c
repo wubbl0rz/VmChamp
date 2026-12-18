@@ -30,6 +30,7 @@
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -97,7 +98,15 @@ static struct {
 		SDL_Rect r[MAXR];
 	} hist[HIST];
 	Uint32 wake;
+	bool debug, warned;
 } W;
+
+/* VMCHAMP_GPUVIEW_DEBUG=1: each step on stderr. */
+#define DBG(...) \
+	do { \
+		if (W.debug) \
+			fprintf(stderr, "wl_shm: " __VA_ARGS__); \
+	} while (0)
 
 #define P(x) ((struct wl_proxy *)(x))
 #define VER(p) L.version(p)
@@ -132,6 +141,7 @@ static void reg_global(void *d, struct wl_proxy *r, uint32_t name, const char *i
 	if (!to || *to)
 		return;
 	*to = L.marshal(r, 0, i, want, 0, name, i->name, want, NULL);
+	DBG("bound %s %u (offered %u)%s\n", iface, want, v, *to ? "" : ": failed");
 }
 
 static void reg_remove(void *d, struct wl_proxy *r, uint32_t name)
@@ -239,16 +249,19 @@ static bool sym(void *h, const char *name, void *to)
 	return *(void **)to != NULL;
 }
 
-bool wls_init(SDL_Window *win, Uint32 wakeev, const char **why)
+bool wls_init(SDL_Window *win, Uint32 wakeev, bool debug, const char **why)
 {
 	SDL_PropertiesID p = SDL_GetWindowProperties(win);
+	W.debug = debug;
 	W.dpy = SDL_GetPointerProperty(p, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, NULL);
 	W.parent = SDL_GetPointerProperty(p, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, NULL);
 	W.wake = wakeev;
+	DBG("display %p, SDL's surface %p\n", (void *)W.dpy, (void *)W.parent);
 	*why = "not a Wayland window";
 	if (!W.dpy || !W.parent)
 		return false;
 	void *h = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_NOLOAD);
+	DBG("libwayland-client %s\n", h ? "found" : "not loaded");
 	*why = "libwayland-client 1.20 or newer needed";
 	if (!h || !sym(h, "wl_proxy_marshal_flags", &L.marshal) || !sym(h, "wl_proxy_add_listener", &L.add_listener) ||
 		!sym(h, "wl_proxy_destroy", &L.destroy) || !sym(h, "wl_proxy_get_version", &L.version) ||
@@ -260,6 +273,7 @@ bool wls_init(SDL_Window *win, Uint32 wakeev, const char **why)
 		!sym(h, "wl_shm_pool_interface", &L.shm_pool) || !sym(h, "wl_buffer_interface", &L.buffer) ||
 		!sym(h, "wl_callback_interface", &L.callback))
 		return false;
+	DBG("libwayland-client symbols found\n");
 	vp_types[0] = &vp_viewport_if;
 	vp_types[1] = L.surface;
 	/* wl_display.get_registry */
@@ -269,7 +283,7 @@ bool wls_init(SDL_Window *win, Uint32 wakeev, const char **why)
 	L.add_listener(W.registry, reg_listener, NULL);
 	*why = "the compositor lost the connection";
 	if (L.roundtrip(W.dpy) < 0)
-		return false;
+		goto fail;
 	*why = "the compositor has no wl_shm, wl_subcompositor or wp_viewporter, or wl_compositor older than 4";
 	if (!W.compositor || W.compositor_v < 4 || !W.subcompositor || !W.shm || !W.viewporter)
 		goto fail;
@@ -280,10 +294,15 @@ bool wls_init(SDL_Window *win, Uint32 wakeev, const char **why)
 	W.sub = NEW(W.subcompositor, 1, L.subsurface, W.surface, P(W.parent));
 	W.viewport = NEW(W.viewporter, 1, &vp_viewport_if, W.surface);
 	struct wl_proxy *none = NEW(W.compositor, 1, L.region);
-	if (!W.sub || !W.viewport || !none)
+	if (!W.sub || !W.viewport || !none) {
+		if (none)
+			DEL(none, 0);
 		goto fail;
+	}
 	REQ(W.surface, 5, none); /* set_input_region: empty */
 	DEL(none, 0);
+	DBG("sub-surface %p, viewport %p\n", (void *)W.surface, (void *)W.viewport);
+	*why = "no shared memory buffer";
 	uint8_t *px;
 	size_t len;
 	W.pbuf = shm_buffer(1, 1, &px, &len);
@@ -291,6 +310,10 @@ bool wls_init(SDL_Window *win, Uint32 wakeev, const char **why)
 		goto fail;
 	memset(px, 0, len);
 	munmap(px, len);
+	*why = "the compositor lost the connection";
+	if (L.roundtrip(W.dpy) < 0)
+		goto fail;
+	DBG("ready\n");
 	return true;
 fail:
 	wls_quit();
@@ -336,8 +359,12 @@ SDL_Surface *wls_begin(int pw, int ph, bool *fresh)
 	}
 	if (!b && n < NBUF)
 		b = buf_new(pw, ph);
-	if (!b)
+	if (!b) {
+		if (n < NBUF && !W.warned)
+			fprintf(stderr, "warning: no shared memory buffer of %dx%d · %s\n", pw, ph, strerror(errno));
+		W.warned = W.warned || n < NBUF;
 		return NULL;
+	}
 	if (b->seq != W.seq) {
 		if (!W.last || W.last == b) {
 			*fresh = true;
@@ -393,6 +420,7 @@ void wls_end(const SDL_Rect *r, int n, int lw, int lh)
 	REQ0(W.surface, 6); /* commit: cached until the parent's */
 	if (!W.mapped) {
 		W.mapped = true;
+		DBG("first frame %dx%d on %dx%d\n", b->w, b->h, lw, lh);
 		REQ(P(W.parent), 1, W.pbuf, 0, 0);
 		REQ(P(W.parent), 9, 0, 0, 1, 1);
 	}

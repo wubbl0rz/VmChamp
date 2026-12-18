@@ -48,7 +48,8 @@
  * Debug: --dump-frame FILE writes the frame shown as PNG (after changes,
  * at most every 200 ms), for tests without a screen grabber.
  * VMCHAMP_GPUVIEW_STATS=1: one line of counts a second on stderr.
- * VMCHAMP_GPUVIEW_DEBUG=1: more on stderr (updates, focus, clipboard).
+ * VMCHAMP_GPUVIEW_DEBUG=1: more on stderr (updates, focus, clipboard, the
+ * steps of drawing with wl_shm). The first line says how it draws.
  * VMCHAMP_GPUVIEW_VSYNC=1: GL waits for the vblank; VMCHAMP_GPUVIEW_ANSWER=paint:
  * QEMU's frames are answered after the paint (see src_dbus.c).
  *
@@ -2411,7 +2412,7 @@ static bool window_soft(void)
 	}
 	if (V.wayland) {
 		const char *why = NULL;
-		if (wls_init(V.win, ev_wake, &why)) {
+		if (wls_init(V.win, ev_wake, S.debug, &why)) {
 			V.soft = V.wls = true;
 			return true;
 		}
@@ -2460,7 +2461,12 @@ static bool open_window(void)
 	const char *r = GL.GetString ? (const char *)GL.GetString(GL_RENDERER) : NULL;
 	if (gl || !cpu_gl(r))
 		goto done;
-	why = r;
+	/* A copy: the string is the GL library's, and SDL unloads that
+	 * with the last GL window (the "drawing:" line below read freed
+	 * memory: segfault with VMCHAMP_GPUVIEW_STATS=1, 2026-12-18). */
+	static char rbuf[128];
+	SDL_strlcpy(rbuf, r, sizeof(rbuf));
+	why = rbuf;
 	SDL_GL_DestroyContext(V.gl);
 	V.gl = NULL;
 	SDL_DestroyWindow(V.win);
@@ -2469,8 +2475,9 @@ static bool open_window(void)
 		return false;
 done:
 	/* "drawing: GL (AMD Radeon ...)", "drawing: GL (llvmpipe ...)" or
-	 * "drawing: soft (why)": whether the host draws on a GPU. */
-	if (S.on || S.debug) {
+	 * "drawing: soft (why)": whether the host draws on a GPU; always,
+	 * one line in the viewer's log. */
+	{
 		const char *how = why;
 		if (!V.soft) {
 			how = GL.GetString ? (const char *)GL.GetString(GL_RENDERER) : NULL;

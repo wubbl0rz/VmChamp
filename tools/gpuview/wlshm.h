@@ -13,9 +13,9 @@
 #include <SDL3/SDL.h>
 
 /* Ready for win (SDL's Wayland window, not shown yet); false: not here,
- * why says it (the core draws with GL then). wake is pushed when the
+ * why says it (the core draws with GL then). debug: each step on stderr. wake is pushed when the
  * compositor wants a frame or gives a buffer back. */
-bool wls_init(SDL_Window *win, Uint32 wake, const char **why);
+bool wls_init(SDL_Window *win, Uint32 wake, bool debug, const char **why);
 /* The buffer to draw the next frame into, pw x ph pixels (XRGB8888), with
  * what the last frame showed; *fresh: nothing of it is (draw it whole).
  * NULL: not now (the compositor still has every buffer). */
