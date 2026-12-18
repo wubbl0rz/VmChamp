@@ -706,7 +706,7 @@ func writesNothing(t testing.TB, m *machine, args ...string) string {
 		for _, o := range others {
 			// Another test's machine, which may be busy meanwhile.
 			if strings.Contains(p, o.key) || strings.Contains(p, o.vmName()) || strings.HasPrefix(p, o.runtimeDir()) ||
-				strings.Contains(p, "/"+o.name+".conf") || strings.Contains(p, "/"+o.name+".known_hosts") || strings.HasPrefix(p, o.homeDir()) {
+				sshFileOf(p, o.name) || strings.HasPrefix(p, o.homeDir()) {
 				return true
 			}
 		}

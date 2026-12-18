@@ -92,6 +92,25 @@ func TestOthersBusy(t *testing.T) {
 	}
 }
 
+// Another machine's ssh files, its config's atomic write included, are
+// its own (nightly 2026-12-18: status-writes-nothing saw the temp file).
+func TestSSHFileOf(t *testing.T) {
+	const d = "/h/.ssh/vmchamp/setup-52bd/"
+	for p, want := range map[string]bool{
+		d + "m1.conf":                 true,
+		d + ".m1.conf.tmp-1825929536": true,
+		d + "m1.known_hosts":          true,
+		d + "m2.conf":                 false,
+		d + ".m2.conf.tmp-1":          false,
+		d + "setup":                   false,
+		"/h/.ssh/config":              false,
+	} {
+		if got := sshFileOf(p, "m1"); got != want {
+			t.Errorf("sshFileOf(%s, m1) = %t, want %t", p, got, want)
+		}
+	}
+}
+
 func TestSharedLockFile(t *testing.T) {
 	const ours = "/c/vmchamp"
 	for p, want := range map[string]bool{

@@ -119,7 +119,8 @@ section after the version it tags).
 
 - e2e: main machines leave two slots for the stories beside them and the
   isolated story takes its two machines at once; VMCHAMP_LIVE_MACHINES
-  below 3 is refused (5 machines deadlocked the nightly).
+  below 3 is refused (5 machines deadlocked the nightly); "writes
+  nothing" checks ignore another machine's ssh config being written.
 
 - macOS hosts: process checks, runtime dir and the machines' vmchamp per
   arch behind per-OS code; engines found on a Mac (Colima, OrbStack,

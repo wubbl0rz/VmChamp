@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
@@ -95,6 +96,15 @@ func (p *slotPool) state() slotState {
 // shared files.
 func othersBusy(before, after slotState, own int) bool {
 	return before.held > own || after.held > own || after.released != before.released
+}
+
+// sshFileOf tells whether p is one of the ssh files vmchamp keeps for
+// the machine name: its config (also the temp file of its atomic write,
+// .NAME.conf.tmp-N, which a start of that machine leaves for a moment)
+// and its known hosts.
+func sshFileOf(p, name string) bool {
+	return strings.Contains(p, "/"+name+".conf") || strings.Contains(p, "/."+name+".conf.tmp-") ||
+		strings.Contains(p, "/"+name+".known_hosts")
 }
 
 // sharedLockRe matches the lock files (and records) in the cache's root
