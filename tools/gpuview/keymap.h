@@ -5,7 +5,8 @@
  * Generated with keycodemapdb as shipped in qemu-11.1.4.tar.xz
  * (subprojects/keycodemapdb, https://gitlab.com/keycodemap/keycodemapdb),
  * dual licensed GPL-2.0-or-later or BSD-3-Clause; its generated files may
- * be used under either. Regenerate from that directory with:
+ * be used under either. vmchamp uses this table under GPL-2.0-or-later (in
+ * the GPL-3.0-or-later vmchamp-gpuview). Regenerate from that directory with:
  *   tools/keymap-gen code-map --lang=stdc --varname=qnum_from_linux \
  *     data/keymaps.csv linux qnum
  * The generator's output follows unchanged.
