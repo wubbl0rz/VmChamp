@@ -58,11 +58,7 @@ func main() {
 	var l *net.UnixListener
 	var err error
 	if *listen != "" {
-		os.Remove(*listen)
-		l, err = net.ListenUnix("unix", &net.UnixAddr{Name: *listen, Net: "unix"})
-		if err == nil {
-			err = os.Chmod(*listen, 0o666) // the peer's uid is checked
-		}
+		l, err = usbd.Listen(*listen)
 	} else {
 		l, err = launchdSocket()
 	}
