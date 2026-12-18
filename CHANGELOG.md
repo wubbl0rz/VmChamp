@@ -134,6 +134,10 @@ section after the version it tags).
 - The macOS bundle's THIRD-PARTY.txt carries krun-rutabaga-gfx's own
   BSD-3-Clause licence; THIRD-PARTY.md names SDL3 and libvncclient.
 
+- Go modules golang.org/x/crypto, image, net, sys, text updated (no
+  security fixes); tools/upkeep.sh scans the binaries when govulncheck
+  ./... fails on a newer Go.
+
 ## v0.1.0-beta.3 — 2026-12-16
 
 ### New

@@ -1522,7 +1522,30 @@ check_go() {
 			report FAIL go "govulncheck ./...: $(grep -c '^Vulnerability #' <<<"$vo") vulnerability(ies) reach vmchamp" "govulncheck ./..."
 			while read -r line; do force=1 detail "$line"; done < <(grep -E '^Vulnerability #|Found in:|Fixed in:' <<<"$vo" | head -n 30)
 			;;
-		*) report FAIL go "govulncheck ./... failed ($rc): $(tail -n 1 <<<"$vo")" "govulncheck ./..." ;;
+		*)
+			# Source mode can fail on a Go newer than govulncheck knows
+			# ("internal error: package ... without types"): scan the
+			# built binaries (linux and darwin) instead.
+			local b bo brc=0 bins=()
+			for b in linux/amd64 darwin/arm64; do
+				bo=$W/govulncheck/vmchamp-${b/\//-}
+				mkdir -p "$W/govulncheck"
+				(cd "$repo" && GOOS=${b%/*} GOARCH=${b#*/} go build -o "$bo" ./cmd/vmchamp) || { brc=1; break; }
+				bins+=("$bo")
+			done
+			if [ "$brc" -eq 0 ]; then
+				vo=$(for b in "${bins[@]}"; do govulncheck -mode binary "$b" 2>&1 || exit $?; done)
+				brc=$?
+			fi
+			case $brc in
+			0) report OK go "govulncheck: no vulnerabilities in the linux and darwin binaries (source mode failed: $rc)" ;;
+			3)
+				report FAIL go "govulncheck -mode binary: $(grep -c '^Vulnerability #' <<<"$vo") vulnerability(ies) in vmchamp" "govulncheck -mode binary"
+				while read -r line; do force=1 detail "$line"; done < <(grep -E '^Vulnerability #|Found in:|Fixed in:' <<<"$vo" | head -n 30)
+				;;
+			*) report FAIL go "govulncheck ./... failed ($rc), binary mode too ($brc): $(tail -n 1 <<<"$vo")" "govulncheck ./..." ;;
+			esac
+			;;
 		esac
 	else
 		report CHECK go "govulncheck is not installed" "go install golang.org/x/vuln/cmd/govulncheck@latest"
