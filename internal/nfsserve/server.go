@@ -65,7 +65,7 @@ func Start(fs FS, uid uint32) (*Server, error) {
 	h := &handler{fs: fs, export: "/vmchamp-" + hex.EncodeToString(secret)}
 	s := &Server{Export: h.export, Port: l.Addr().(*net.TCPAddr).Port, l: l, h: h}
 	s.srv = &nfs3.Server{
-		Handler:            nfs3.NewCachingHandler(h, 1<<16),
+		Handler:            cachingHandler(h),
 		ConcurrentHandlers: 64,
 		MaxConns:           8,
 		EnabledNFSVersions: []uint32{3},
@@ -74,6 +74,13 @@ func Start(fs FS, uid uint32) (*Server, error) {
 	}
 	go s.srv.Serve(l)
 	return s, nil
+}
+
+// cachingHandler keeps up to 1<<16 file handles but only 256 READDIR
+// listings: one per verifier, so a big guest directory that keeps changing
+// would else hold 1<<16 full listings.
+func cachingHandler(h nfs3.Handler) nfs3.Handler {
+	return nfs3.NewCachingHandlerWithVerifierLimit(h, 1<<16, 256)
 }
 
 // Mounted tells whether the one MOUNT the export answers was made.
