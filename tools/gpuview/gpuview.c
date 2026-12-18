@@ -53,8 +53,9 @@
  * QEMU's frames are answered after the paint (see src_dbus.c).
  *
  * Without a real GPU (GL is Mesa's llvmpipe, or there is no GL) the frame
- * is drawn without GL, into the window surface, only the rows that
- * changed (see "drawing without OpenGL"); X11 only.
+ * is drawn without GL, only the rows that changed (see "drawing without
+ * OpenGL"): X11 into SDL's window surface, Wayland into shared memory
+ * buffers of our own (wlshm.c).
  * VMCHAMP_GPUVIEW_RENDER=gl or soft chooses.
  *
  * Ctrl+Alt+F: fullscreen on and off. In fullscreen the host's keyboard
@@ -78,6 +79,7 @@
 
 #include "icon.h"
 #include "view.h"
+#include "wlshm.h"
 
 #define PROG "vmchamp-gpuview"
 #define USAGE \
@@ -229,6 +231,7 @@ static struct {
 	SDL_GLContext gl;
 	bool shown, wayland, no_clip;
 	bool soft;      /* drawn without GL: the window surface */
+	bool wls;       /* soft on Wayland: our shm buffers (wlshm.c) */
 	bool soft_full; /* the window surface needs the whole frame */
 	SDL_Surface *ws;
 	int soft_w, soft_h;
@@ -1291,7 +1294,8 @@ static bool draw_frame(int fw, int fh, bool fit)
  * (X11: XShm) and only the rows that changed are copied and shown; at
  * scale 1 (the guest follows the window's size) that is the guest's
  * damage, not the window. Scaled, the whole frame. Wayland has no such
- * surface in SDL: the GL path stays there. */
+ * surface in SDL: there wlshm.c gives a buffer of the window's size and
+ * shows the rects, one frame per frame callback of the compositor. */
 
 static SDL_PixelFormat sdl_fmt(uint32_t fmt)
 {
@@ -1358,19 +1362,56 @@ static void soft_cursor(SDL_Surface *ws, double sc, SDL_Rect *r)
 	SDL_GetRectIntersection(r, &(SDL_Rect){ 0, 0, ws->w, ws->h }, r);
 }
 
-static void soft_render(void)
+/* The window's pixels to draw into: SDL's window surface (X11) or our
+ * next buffer (Wayland; *full: it holds nothing yet). NULL: not now. */
+static SDL_Surface *soft_target(bool *full)
 {
+	*full = false;
+	if (V.wls) {
+		int pw = 0, ph = 0;
+		SDL_GetWindowSizeInPixels(V.win, &pw, &ph);
+		if (pw <= 0 || ph <= 0)
+			return NULL;
+		SDL_Surface *ws = wls_begin(pw, ph, full);
+		if (!ws)
+			V.redraw = true; /* again when a buffer comes back */
+		return ws;
+	}
 	SDL_Surface *ws = SDL_GetWindowSurface(V.win);
 	if (!ws) {
 		if (!V.warned)
 			fprintf(stderr, "warning: no window surface · %s\n", SDL_GetError());
 		V.warned = true;
-		return;
+		return NULL;
 	}
 	if (ws != V.ws) {
 		V.ws = ws;
-		V.soft_full = true;
+		*full = true;
 	}
+	return ws;
+}
+
+/* Shows rects r of the target (n 0: nothing changed). */
+static void soft_show(SDL_Surface *ws, const SDL_Rect *r, int n)
+{
+	if (V.wls) {
+		int lw = 0, lh = 0;
+		SDL_GetWindowSize(V.win, &lw, &lh);
+		wls_end(r, n, lw, lh);
+	} else if (n) {
+		SDL_UpdateWindowSurfaceRects(V.win, r, n);
+	}
+	(void)ws;
+}
+
+static void soft_render(void)
+{
+	bool full;
+	SDL_Surface *ws = soft_target(&full);
+	if (!ws)
+		return;
+	if (full)
+		V.soft_full = true;
 	Surf *s = frame_surf();
 	SDL_PixelFormat sf = s && s->base ? sdl_fmt(s->fmt) : SDL_PIXELFORMAT_UNKNOWN;
 	if (sf == SDL_PIXELFORMAT_UNKNOWN || V.w <= 0 || V.h <= 0 || V.sx + V.w > s->w || V.sy + V.h > s->h) {
@@ -1382,7 +1423,7 @@ static void soft_render(void)
 		if (V.kind != SRC_NONE)
 			S.black++;
 		SDL_FillSurfaceRect(ws, NULL, 0);
-		SDL_UpdateWindowSurface(V.win);
+		soft_show(ws, &(SDL_Rect){ 0, 0, ws->w, ws->h }, 1);
 		V.soft_full = true;
 		V.cur_drawn = false;
 		return;
@@ -1448,8 +1489,7 @@ static void soft_render(void)
 		soft_cursor(ws, sc, &V.cur_rect);
 		V.cur_drawn = true;
 	}
-	if (n)
-		SDL_UpdateWindowSurfaceRects(V.win, rects, n);
+	soft_show(ws, rects, n);
 }
 
 static void render(void)
@@ -2239,9 +2279,15 @@ static void timers(void)
 	}
 }
 
+/* Wayland without GL: one frame per frame callback of the compositor. */
+static bool can_draw(void)
+{
+	return !V.wls || wls_ready();
+}
+
 static Sint32 wait_ms(void)
 {
-	if (V.redraw && V.shown)
+	if (V.redraw && V.shown && can_draw())
 		return 0;
 	Uint64 now = now_ns(), next = 0;
 	for (int t = 0; t < T_N; t++)
@@ -2363,6 +2409,17 @@ static bool window_soft(void)
 		fprintf(stderr, "error: cannot open a window · %s\n", SDL_GetError());
 		return false;
 	}
+	if (V.wayland) {
+		const char *why = NULL;
+		if (wls_init(V.win, ev_wake, &why)) {
+			V.soft = V.wls = true;
+			return true;
+		}
+		fprintf(stderr, "warning: cannot draw without OpenGL here · %s\n", why);
+		SDL_DestroyWindow(V.win);
+		V.win = NULL;
+		return false;
+	}
 	if (SDL_GetWindowSurface(V.win)) {
 		V.soft = true;
 		return true;
@@ -2381,7 +2438,7 @@ static bool cpu_gl(const char *r)
 }
 
 /* VMCHAMP_GPUVIEW_RENDER: gl, soft or unset (soft when GL draws on the
- * CPU or there is none, where the window surface works: X11). */
+ * CPU or there is none; GL again when soft cannot here). */
 static bool open_window(void)
 {
 	const char *m = getenv("VMCHAMP_GPUVIEW_RENDER");
@@ -2420,7 +2477,7 @@ done:
 			if (!how)
 				how = "?";
 		}
-		fprintf(stderr, "drawing: %s (%s)\n", V.soft ? "soft" : "GL", how);
+		fprintf(stderr, "drawing: %s (%s)\n", V.wls ? "soft, wl_shm" : V.soft ? "soft" : "GL", how);
 	}
 	return true;
 }
@@ -2601,7 +2658,7 @@ int main(int argc, char **argv)
 			handle_cmd(c);
 		}
 		timers();
-		if (V.redraw && !V.quit)
+		if (V.redraw && !V.quit && can_draw())
 			render();
 	}
 
@@ -2613,5 +2670,7 @@ int main(int argc, char **argv)
 	cache_flush();
 	maps_flush();
 	surf_clear(&heap);
+	if (V.wls)
+		wls_quit();
 	return V.status;
 }

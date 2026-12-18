@@ -134,8 +134,9 @@ never opens one.
   keyboard is the machine's (Super, Alt+Tab, Alt+F4, Print go there; the
   VT switch and what the desktop keeps for itself stay the host's; on
   Wayland it may ask once). On a host without a
-  GPU (Mesa's llvmpipe) on X11 it draws without OpenGL, only what changed:
-  a fraction of the CPU (`VMCHAMP_GPUVIEW_RENDER=gl` or `soft` chooses).
+  GPU (Mesa's llvmpipe), X11 or Wayland, it draws without OpenGL, only what
+  changed: a fraction of the CPU (`VMCHAMP_GPUVIEW_RENDER=gl` or `soft`
+  chooses).
   Without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, as over ssh)
   `--desktop` fails and names `--no-viewer`.
 - `--no-viewer` prints the host's socket for a viewer of your choice
