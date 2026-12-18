@@ -18,10 +18,11 @@ import (
 
 // Every vmchamp-* helper the machine skill names is one a machine
 // has: vmchamp-info, -open, -copy, -forward, -notify, -desktop (feature
-// desktop), -confirm and the editors' commands.
+// desktop), -confirm, -plasma (feature desktop-gpu) and the editors'
+// commands.
 func TestMachineHelpers(t *testing.T) {
 	have := []string{skill.MachineName}
-	for _, c := range []string{plan.InfoCommand, plan.OpenCommand, plan.CopyCommand, plan.ForwardCommand, plan.NotifyCommand, guest.DesktopCommand, plan.ConfirmCommand} {
+	for _, c := range []string{plan.InfoCommand, plan.OpenCommand, plan.CopyCommand, plan.ForwardCommand, plan.NotifyCommand, guest.DesktopCommand, plan.ConfirmCommand, guest.PlasmaCommand} {
 		have = append(have, path.Base(c))
 	}
 	for _, e := range bridge.Editors {

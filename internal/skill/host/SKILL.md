@@ -1,6 +1,6 @@
 ---
 name: vmchamp
-description: On the host - drive vmchamp, the CLI that runs a per-project dev machine (a QEMU VM or a Docker/Podman container) for the project in the current directory. Use it to start or stop the project machine, run commands in it over ssh (ssh NAME.vmchamp, ssh root.NAME.vmchamp), read its state, logs and blocked connections as JSON (vmchamp unattended status), and to suggest network rules (vmchamp filter add) or features (vmchamp features add) to the user, and to open or forward the desktop of a machine (vmchamp start --desktop, vmchamp unattended desktop). Not for an agent inside a vmchamp machine about that machine - that is the skill vmchamp-machine. Trigger words - vmchamp, vmchamp start, machine, dev VM, scratch machine, network mode filtered, network rules, blocked download in the machine, vmchamp features.
+description: On the host - drive vmchamp, the CLI that runs a per-project dev machine (a VM, on QEMU or on macOS libkrun, or a Docker/Podman container) for the project in the current directory. Use it to start or stop the project machine, run commands in it over ssh (ssh NAME.vmchamp, ssh root.NAME.vmchamp), read its state, logs and blocked connections as JSON (vmchamp unattended status), and to suggest network rules (vmchamp filter add) or features (vmchamp features add) to the user, and to open or forward the desktop of a machine (vmchamp start --desktop, vmchamp unattended desktop). Not for an agent inside a vmchamp machine about that machine - that is the skill vmchamp-machine. Trigger words - vmchamp, vmchamp start, machine, dev VM, scratch machine, network mode filtered, network rules, blocked download in the machine, vmchamp features.
 ---
 
 # vmchamp on the host
@@ -79,13 +79,16 @@ user, never with sudo or as root: it refuses.
   can read the host's keystrokes and take screenshots. Never use `-Y`
   on your own; only the user chooses it, deliberately.
 - The desktop (feature desktop; not on alma10): `vmchamp start
-  --desktop` opens the machine desktop (Xvnc + IceWM, display `:20`
-  in the machine) in a VNC viewer window on the host, beside the ssh
-  session; `vmchamp start -d --desktop` only the window (no terminal
+  --desktop` opens the machine desktop (IceWM on display `:20` in the
+  machine: Xvnc, or in a Debian or Ubuntu vm on a Mac its own screen)
+  in a viewer window on the host, beside the ssh session; `vmchamp start -d --desktop` only the window (no terminal
   needed); `--desktop --no-viewer` only forwards it to a socket on the
   host until Ctrl+C. Without the feature `--desktop` fails: suggest
   `vmchamp features add desktop` to the user (the next start replaces
-  the machine). For programs (you):
+  the machine). A CachyOS vm with `gpu=native` and the feature
+  desktop-gpu shows KDE Plasma on its GPU screen instead, only in the
+  viewer of vmchamp (no `--no-viewer`, no unattended desktop). For
+  programs (you), with the feature desktop:
 
       vmchamp unattended desktop [-m NAME|DIR]  # starts it, holds the forward
       vmchamp unattended desktop --stop         # stops it in the machine
@@ -208,7 +211,7 @@ exact command, and let the user run them.
   nor `--yes` for one; that is the user's call. The next start applies
   a change (a container is replaced).
 - The other way: `vmchamp mounts open /home/champ/build ~/mnt/build` mounts a dir of
-  the running machine on the host (the host's sshfs; HOST_DIR empty or
+  the running machine on the host (the host's sshfs, on a Mac its NFS client; HOST_DIR empty or
   new, outside the project); `vmchamp mounts close ~/mnt/build` unmounts
   it, stop and rm close them too. The machine serves those files: do
   not run scripts or git hooks from there.

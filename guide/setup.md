@@ -216,7 +216,7 @@ built into vmchamp. Base disks are made in a builder VM. Where AppArmor
 restricts user namespaces, see [AppArmor and virtiofsd](self.md#apparmor-and-virtiofsd).
 
 On a Mac it is libkrun instead of QEMU, also built in, and needs Apple Silicon
-and macOS 14 ([macOS](install.md#macos)).
+and macOS 15 ([macOS](install.md#macos)).
 
 ### Backend container
 
@@ -250,7 +250,8 @@ one. If you have no access to a picked device on the host, setup asks
 when it saves. The setting keeps
 `vendor:product:serial` (`vmchamp setup devices=0fcf:1009:A1B2`,
 `devices=none`): a device without a serial is picked only while just one
-of its kind is plugged in. Not on a Mac: macOS keeps USB devices to itself.
+of its kind is plugged in. On a Mac vm machines get them over USB/IP
+([USB devices](macos.md#usb-devices)).
 
 - **Live.** While the machine runs, vmchamp plugs a picked device in when
   it appears and out when it goes, also after a replug. `vmchamp status`

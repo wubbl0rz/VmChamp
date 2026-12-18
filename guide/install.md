@@ -90,10 +90,11 @@ minisign -Vm SHA256SUMS -x SHA256SUMS.minisig2 -P "$KEY" && shasum -a 256 -c --i
 - **Completion:** `vmchamp completion --install`. zsh works as it is; bash
   needs bash 4 or newer, and macOS's own is 3.2 (`brew install bash
   bash-completion@2`).
-- **A desktop in the machine** (optional): `vmchamp start --desktop` opens it
-  in TigerVNC's viewer, which vmchamp does not bring on a Mac:
-  `brew install tiger-vnc` (a command, `vncviewer`, not an app). More:
-  [the desktop](start.md#the-desktop).
+- **A desktop in the machine** (optional): `vmchamp start --desktop` shows
+  the desktop of a Debian or Ubuntu vm machine in vmchamp's own window.
+  Container machines and other distros need TigerVNC's viewer, which
+  vmchamp does not bring on a Mac: `brew install tiger-vnc` (a command,
+  `vncviewer`, not an app). More: [the desktop](macos.md#the-desktop).
 
 ### Gatekeeper
 

@@ -27,8 +27,9 @@ section after the version it tags).
   for PR 29); container machines on Colima, OrbStack or Docker Desktop.
   More: guide/macos.md.
 
-- `start --desktop` on a Mac: a vm machine shows its desktop in vmchamp's own
-  window (the machine's screen, host keyboard layout); containers use TigerVNC.
+- `start --desktop` on a Mac: a Debian or Ubuntu vm machine shows its desktop
+  in vmchamp's own window (the machine's screen, host keyboard layout);
+  container machines and other distros use TigerVNC.
 
 - Mac desktop window: the clipboard both ways (copies out only while it has
   the focus) and Cmd+C/V/X/A/Z as on a Mac. More: guide/macos.md#the-desktop.

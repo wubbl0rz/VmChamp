@@ -29,8 +29,9 @@ vmchamp start
 - Apple Silicon, macOS 15 or newer. vm machines run on libkrun, built
   in, no Docker needed; container machines on Colima, OrbStack or Docker
   Desktop. Thanks to thurti, whose PR 29 started the port.
-- `start --desktop` opens the machine's desktop in vmchamp's window, with
-  the clipboard both ways and Cmd+C/V as on a Mac.
+- `start --desktop` opens the desktop of a Debian or Ubuntu vm machine
+  in vmchamp's window, with the clipboard both ways and Cmd+C/V as on a
+  Mac; container machines and other distros use TigerVNC.
 - `vmchamp mounts open` shows a machine's files in Finder (no macFUSE,
   no sudo). USB devices reach vm machines over USB/IP.
 - What a Mac cannot do (x86-64 machines, `arch`/`cachyos`/`alma8` as a

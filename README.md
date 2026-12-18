@@ -42,7 +42,7 @@ can't run VMs at all. I wanted one tool that gives me a machine within seconds (
 - Linux on x86-64 (with kernel 5.15 or newer)
 - For VMs: virtualization turned on in the BIOS/UEFI. Your user needs access to /dev/kvm.
 - Or containers: Docker or rootless Podman
-- macOS: a Mac with Apple Silicon and macOS 14 or newer. VMs need nothing else; `start --desktop` needs a viewer (`brew install tiger-vnc`). There is no download yet, you [build it yourself](guide/install.md#macos).
+- macOS: a Mac with Apple Silicon and macOS 15 or newer. VMs need nothing else; containers run on Colima, OrbStack or Docker Desktop. Install: [macOS](guide/install.md#macos).
 
 ## 📦 Install
 
