@@ -161,8 +161,9 @@ of Go's standard library.
 ## Go modules linked into vmchamp
 
 vmchamp's binary is built with Go and links the Go standard library and
-the Go modules below (those of the release build, linux/amd64). Unlike
-the bundle, they are part of the vmchamp program; all their licences are
+the Go modules below (those of the release builds, linux/amd64 and
+darwin/arm64, in one list). Unlike the bundle, they are part of the
+vmchamp program; all their licences are
 compatible with the GPLv3. Their licence texts, and the NOTICE files of
 the Apache-2.0 modules that have one, are in `THIRD-PARTY-GO.txt`, which
 each release ships next to the binary and in the sources tarball. The
@@ -204,13 +205,17 @@ when they are out of date.
 | github.com/docker/docker-credential-helpers | v0.9.13 | MIT |
 | github.com/docker/go-units | v0.5.0 | Apache-2.0 |
 | github.com/fsouza/go-dockerclient | v1.13.3 | BSD-2-Clause |
+| github.com/go-git/go-billy/v5 | v5.9.2 | Apache-2.0 |
 | github.com/godbus/dbus/v5 | v5.2.4 | BSD-2-Clause |
 | github.com/google/btree | v1.1.3 | Apache-2.0 |
 | github.com/google/go-containerregistry | v0.22.1 | Apache-2.0 |
+| github.com/google/uuid | v1.6.0 | BSD-3-Clause |
+| github.com/hashicorp/golang-lru/v2 | v2.0.7 | MPL-2.0 |
 | github.com/insomniacslk/dhcp | v0.0.0-20261014062924-c6bb46ad3f3a | BSD-3-Clause |
 | github.com/jezek/xgb | v1.3.1 | BSD-3-Clause |
 | github.com/klauspost/compress | v1.20.5 | Apache-2.0 |
 | github.com/klauspost/pgzip | v1.3.0 | MIT |
+| github.com/kr/fs | v0.1.0 | BSD-3-Clause |
 | github.com/lucasb-eyer/go-colorful | v1.3.0 | MIT |
 | github.com/mattn/go-isatty | v0.0.20 | MIT |
 | github.com/mattn/go-runewidth | v0.0.19 | MIT |
@@ -236,12 +241,15 @@ when they are out of date.
 | github.com/pelletier/go-toml/v2 | v2.4.3 | MIT |
 | github.com/pierrec/lz4/v4 | v4.1.35 | BSD-2-Clause AND BSD-3-Clause |
 | github.com/pkg/errors | v0.9.1 | BSD-2-Clause |
+| github.com/pkg/sftp | v1.13.13 | BSD-2-Clause |
 | github.com/planetscale/vtprotobuf | v0.6.1-0.20240319094008-0393e58bdf10 | BSD-3-Clause |
+| github.com/rasky/go-xdr | v0.0.0-20170124162913-1a41d1a06c93 | ISC |
 | github.com/rivo/uniseg | v0.4.7 | MIT |
 | github.com/sirupsen/logrus | v1.10.2 | MIT |
 | github.com/tonistiigi/dchapes-mode | v0.0.0-20250318174251-73d941a28323 | BSD-2-Clause |
 | github.com/u-root/uio | v0.0.0-20240224005618-d2acac8f3701 | BSD-3-Clause |
 | github.com/ulikunitz/xz | v0.5.18 | BSD-3-Clause |
+| github.com/willscott/go-nfs-client | v0.0.0-20261119163802-435f28074572 | BSD-2-Clause |
 | github.com/xo/terminfo | v0.0.0-20220910002029-abceb7e1c41e | MIT |
 | go.podman.io/storage | v1.65.1 | Apache-2.0 |
 | golang.org/x/crypto | v0.60.0 | BSD-3-Clause |
@@ -261,6 +269,11 @@ The MPL-2.0 files of this module are in vmchamp's binary. Their
 Source Code Form is the module github.com/cyphar/filepath-securejoin v0.7.0:
 https://proxy.golang.org/github.com/cyphar/filepath-securejoin/@v/v0.7.0.zip
 https://github.com/cyphar/filepath-securejoin/tree/v0.7.0
+
+github.com/hashicorp/golang-lru/v2 v2.0.7 is MPL-2.0 (its licence files in `THIRD-PARTY-GO.txt` say which file is under which).
+The MPL-2.0 files of this module are in vmchamp's binary. Their
+Source Code Form is the module github.com/hashicorp/golang-lru/v2 v2.0.7:
+https://proxy.golang.org/github.com/hashicorp/golang-lru/v2/@v/v2.0.7.zip
 
 <!-- end go-modules -->
 

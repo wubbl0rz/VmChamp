@@ -109,6 +109,9 @@ section after the version it tags).
 
 - Unit tests keep out of the user's cache and runtime dirs (macOS too).
 
+- THIRD-PARTY-GO.txt lists the Go modules of the macOS binary too (one
+  list for linux/amd64 and darwin/arm64).
+
 ## v0.1.0-beta.3 — 2026-12-16
 
 ### New

@@ -70,6 +70,7 @@ func TestClassify(t *testing.T) {
 		"Redistribution and use in source and binary forms ... THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS":                   "BSD-2-Clause",
 		"Mozilla Public License Version 2.0\n==================================":                                                     "MPL-2.0",
 		"## COPYING ##\n\n`SPDX-License-Identifier: BSD-3-Clause AND MPL-2.0`\n":                                                     "BSD-3-Clause AND MPL-2.0",
+		"Permission to use, copy, modify, and distribute this software for any\npurpose with or without fee is hereby granted":       "ISC",
 		"All rights reserved. Do what you want.":                                                                                     "",
 	} {
 		if got := Classify(text); got != want {
