@@ -238,6 +238,14 @@ hint = "take podman"
   its log in `$XDG_RUNTIME_DIR/vmchamp-plasma.log`). Lean: Konsole, no file
   manager; `eglinfo`, `vulkaninfo`, `glmark2` and `vkmark` to measure the
   GPU. The screen does not lock by itself and the machine does not sleep.
+- `labwc`: instead of `plasma`, a small Wayland desktop on the GPU screen of
+  a vm (labwc, in the look of `desktop`: the vmchamp wallpaper and colours,
+  a bar with the windows and a clock, foot as the terminal, fuzzel as the
+  launcher: right click on the desktop or Super+D). Arch and CachyOS only;
+  take one of `plasma` and `labwc`. Same `vmchamp-plasma`, same paste,
+  keyboard layout and window size; its configuration is written at each
+  start into `$XDG_RUNTIME_DIR/vmchamp-labwc` (a `~/.config/labwc` of your
+  own wins whole).
 - `podman`: rootless, on vm and container. Docker API clients find it at
   `$XDG_RUNTIME_DIR/podman/podman.sock`. Not on alma8 in a container machine,
   and not together with docker on alma8.

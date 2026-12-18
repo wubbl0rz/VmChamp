@@ -244,6 +244,12 @@ func plasmaSessionExec(argv []string) error {
 			os.Unsetenv("XKB_DEFAULT_VARIANT")
 		}
 	}
+	if len(argv) == 1 && argv[0] == labwcSessionArg {
+		var err error
+		if argv, err = labwcSession(d); err != nil {
+			return err
+		}
+	}
 	if len(argv) > 0 {
 		startFollow() // KWin (the default) switches modes by itself
 	}
@@ -512,4 +518,27 @@ func setMode(o, m string) {
 	if out, err := c.CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "vmchamp follow: %s: %v %s\n", c.Args[0], err, strings.TrimSpace(string(out)))
 	}
+}
+
+// labwcSession is the feature labwc's session (session --labwc): its
+// configuration (Labwc, the wallpaper beside it) in the runtime dir rt,
+// then labwc on it; the user's own ~/.config/labwc instead, if any.
+func labwcSession(rt string) ([]string, error) {
+	if home, err := os.UserHomeDir(); err == nil {
+		if fi, err := os.Stat(filepath.Join(home, ".config", "labwc")); err == nil && fi.IsDir() {
+			return []string{"labwc"}, nil
+		}
+	}
+	dir := filepath.Join(rt, labwcDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	wall := filepath.Join(dir, "wallpaper.jpg")
+	if err := os.WriteFile(wall, desktopWallpaper, 0o600); err != nil {
+		return nil, err
+	}
+	if err := Labwc(dir, wall); err != nil {
+		return nil, err
+	}
+	return []string{"labwc", "-C", dir}, nil
 }
