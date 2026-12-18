@@ -122,6 +122,9 @@ section after the version it tags).
   below 3 is refused (5 machines deadlocked the nightly); "writes
   nothing" checks ignore another machine's ssh config being written.
 
+- tools/gpuview-test/clipfocus.sh finds the viewer by the start of its
+  title again (it goes on with the fullscreen key).
+
 - macOS hosts: process checks, runtime dir and the machines' vmchamp per
   arch behind per-OS code; engines found on a Mac (Colima, OrbStack,
   Docker Desktop), notices through osascript; Linux unchanged.
