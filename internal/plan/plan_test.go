@@ -1046,6 +1046,7 @@ func TestSetupPodmanConf(t *testing.T) {
 // A vm gets GuestUSBRule, a container none; the old path goes only
 // while it holds exactly the old guest rule (then it was ours).
 func TestSetupUSBRule(t *testing.T) {
+	linuxTools(t) // a vm's Setup
 	m := newSetupMachine(t)
 	guest := filepath.Join("rules.d", filepath.Base(GuestUSBRule))
 	old := filepath.Join(m.dir, "rules.d", filepath.Base(oldUSBRule))
