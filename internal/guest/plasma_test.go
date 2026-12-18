@@ -41,7 +41,14 @@ func TestPlasmaRequires(t *testing.T) {
 			t.Errorf("%s %s: no hint in %q", tc.kind, tc.distro, got)
 		}
 	}
-	if got := r.Text(); got != "vm; cachyos" {
+	// The GPU: without gpu native it is refused, with the way out.
+	if got := r.Missing(Machine{Kind: KindVM, Distro: "cachyos"}, nil); got != "needs gpu=native (without a GPU: feature desktop)" {
+		t.Errorf("without gpu: %q", got)
+	}
+	if got := r.Missing(Machine{Kind: KindVM, Distro: "cachyos", GPU: true}, nil); got != "" {
+		t.Errorf("with gpu: %q", got)
+	}
+	if got := r.Text(); got != "vm; cachyos; gpu" {
 		t.Errorf("Text %q", got)
 	}
 }

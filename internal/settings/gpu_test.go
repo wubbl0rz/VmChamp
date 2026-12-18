@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/guest"
 )
 
 func TestGPUKey(t *testing.T) {
@@ -100,5 +101,35 @@ func TestGPUNotHere(t *testing.T) {
 	}
 	if err := s.Set(Host{}, "gpu", "off"); err != nil {
 		t.Fatalf("Set off: %v", err)
+	}
+}
+
+// desktop-gpu needs gpu native: setup refuses it without (the form, a
+// KEY=VALUE, features add: SaveMisfit), also when gpu goes off later,
+// and start (FeatureMisfit) says the same.
+func TestDesktopGPUNeedsGPU(t *testing.T) {
+	h := Host{CPUs: 4, MemMiB: 8192, VMs: true, Features: []FeatureChoice{
+		{Name: "desktop-gpu", Summary: "d", Requires: &guest.Requires{Kind: []string{"vm"}, Linux: []string{"cachyos"}, GPU: "without a GPU: feature desktop"}},
+	}}
+	const want = "feature desktop-gpu needs gpu=native (without a GPU: feature desktop)"
+	s := Settings{Backend: engine.BackendVM, Distro: "cachyos", CPUs: 2, MemMiB: 2048, Features: "desktop-gpu"}
+	if err := s.SaveMisfit(h); err == nil || err.Error() != want {
+		t.Errorf("gpu off: %v, want %q", err, want)
+	}
+	if err := s.FeatureMisfit(h.RequiresOf); err == nil || err.Error() != want {
+		t.Errorf("start, gpu off: %v", err)
+	}
+	if err := s.Set(h, "gpu", "native"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveMisfit(h); err != nil {
+		t.Errorf("gpu native: %v", err)
+	}
+	// Turned off later, desktop-gpu still on: refused the same.
+	if err := s.Set(h, "gpu", "off"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveMisfit(h); err == nil || err.Error() != want {
+		t.Errorf("gpu turned off: %v", err)
 	}
 }

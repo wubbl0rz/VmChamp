@@ -8,6 +8,7 @@ summary = "KDE Plasma (Wayland) on the machine GPU screen, as CachyOS's KDE: vmc
 kind = ["vm"]
 linux = ["cachyos"]
 hint = "it runs on the GPU screen of a vm (setting gpu), as CachyOS's KDE desktop"
+gpu = "without a GPU: feature desktop"
 
 # As CachyOS's installer sets up KDE (its netinstall group KDE-Desktop):
 # cachyos-kde-settings (CachyOS's look and feel, Breeze dark, and with it

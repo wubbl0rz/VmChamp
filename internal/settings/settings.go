@@ -900,6 +900,7 @@ func nestedContainersWhy(backend string, r *guest.Requires, ec engine.EngineCaps
 func (s *Settings) Machine() guest.Machine {
 	m := MachineOf(s.Backend, s.Linux().Name)
 	m.Nested, m.Features = s.Nested && m.CanKVM, s.FeatureNames()
+	m.GPU = s.GPU == engine.GPUNative
 	return m
 }
 

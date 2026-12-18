@@ -22,6 +22,10 @@ type Requires struct {
 	Features []string `json:"features,omitempty" toml:"features,omitempty"`
 	// KVM: the machine must have /dev/kvm (nested on a vm).
 	KVM bool `json:"kvm,omitempty" toml:"kvm,omitempty"`
+	// GPU, if set: the machine must have gpu native (the setting); the
+	// text is the hint that follows the refusal ("without a GPU: feature
+	// desktop").
+	GPU string `json:"gpu,omitempty" toml:"gpu,omitempty"`
 	// Any are alternatives: one of them met is enough.
 	Any []Alternative `json:"any,omitempty" toml:"any,omitempty"`
 	// Hint follows the reason a machine's kind or Linux does not fit.
@@ -92,7 +96,9 @@ func (u Unfit) on(kind, distro string) string {
 type Machine struct {
 	Kind, Distro   string
 	CanKVM, Nested bool
-	Features       []string
+	// GPU: the machine has gpu native.
+	GPU      bool
+	Features []string
 }
 
 // kvm tells whether m has /dev/kvm: nested on one that can have it.
@@ -321,6 +327,9 @@ func (r *Requires) Missing(m Machine, of Lookup) string {
 	if r.KVM && !m.kvm() {
 		lack = append(lack, kvmText(m.CanKVM))
 	}
+	if r.GPU != "" && !m.GPU {
+		lack = append(lack, "gpu=native ("+r.GPU+")")
+	}
 	if len(lack) > 0 {
 		return "needs " + strings.Join(lack, " and ")
 	}
@@ -451,6 +460,9 @@ func (r *Requires) Text() string {
 	}
 	if t := alt(r.Features, r.KVM); t != "" {
 		parts = append(parts, t)
+	}
+	if r.GPU != "" {
+		parts = append(parts, "gpu")
 	}
 	if len(r.Any) > 0 {
 		var ts []string
