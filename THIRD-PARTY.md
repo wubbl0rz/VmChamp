@@ -132,11 +132,12 @@ Group.
 ## The bundle for macOS
 
 vmchamp for macOS (`vmchamp-darwin-arm64`) carries
-`vmassets-darwin-arm64.tar.xz` instead of the bundles above, with two
-programs: `vmchamp-krun` and the USB helper `vmchamp-usbd`. Their own
-source is vmchamp's (`cmd/vmchamp-krun`, `cmd/vmchamp-usbd`, GPLv3);
-libkrun, libusb and the Go standard library (BSD-3-Clause) are linked into
-them. Releases ship the bundle as an asset too.
+`vmassets-darwin-arm64.tar.xz` instead of the bundles above, with three
+programs: `vmchamp-krun`, the USB helper `vmchamp-usbd` and the desktop
+window `vmchamp-gpuview`. Their own source is vmchamp's
+(`cmd/vmchamp-krun`, `cmd/vmchamp-usbd`, `cmd/vmchamp-gpuview`, GPLv3);
+libkrun, libusb, SDL3, libvncclient and the Go standard library
+(BSD-3-Clause) are linked into them. Releases ship the bundle as an asset too.
 `tools/vmassets-darwin/build.sh` builds it; every crate with its licence
 is in the bundle's `VERSIONS`
 (`tools/vmassets-darwin/vmassets-darwin-arm64.versions`).
@@ -146,17 +147,22 @@ is in the bundle's `VERSIONS`
 | libkrun, patched, without its guest init and without libkrunfw | v1.19.8 (commit c4d283c233bc0ae1993c289ec2a1b4da2242f1f8) | Apache-2.0 | https://github.com/libkrun/libkrun |
 | The Rust crates it is built with (`Cargo.lock`) | as locked | each crate's own (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0) | https://crates.io |
 | The Rust standard library | Rust 1.100.1 | MIT OR Apache-2.0 | https://www.rust-lang.org |
+| krun-rutabaga-gfx (libkrun's copy of crosvm's rutabaga_gfx), in libkrun | v1.19.8 | BSD-3-Clause | https://github.com/libkrun/libkrun |
 | libusb, in `vmchamp-usbd` | 1.0.30 (sha256 fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf) | LGPL-2.1-or-later | https://github.com/libusb/libusb |
+| SDL3, in `vmchamp-gpuview` | 3.4.22 (sha256 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427) | Zlib | https://github.com/libsdl-org/SDL |
+| libvncclient of LibVNCServer, in `vmchamp-gpuview` | 0.9.15 (sha256 62352c7795e231dfce044beb96156065a05a05c974e5de9e023d688d8ff675d7) | GPL-2.0-or-later | https://github.com/LibVNC/libvncserver |
 
 Our patches (`tools/vmassets-darwin/patches/`) are under the license of
 the files they change, Apache-2.0.
 
 All of these are compatible with the GPLv3. libusb (LGPL-2.1) is linked
 statically into a GPLv3 program whose whole source, with the build script
-that relinks it against any libusb, is vmchamp's; the others ask for no
-source with a binary, but for their notices: the bundle's `THIRD-PARTY.txt` has the
-licence texts and NOTICE files of every crate, of libkrun, of Rust's and
-of Go's standard library.
+that relinks it against any libusb, is vmchamp's; the others but
+libvncclient ask for no source with a binary, but for their notices: the bundle's `THIRD-PARTY.txt` has the
+licence texts and NOTICE files of every crate (krun-rutabaga-gfx's own
+too), of libkrun, SDL3, LibVNCServer, Rust's and Go's standard library.
+libvncclient (GPL-2.0-or-later) is used under the GPLv3; its source is at
+the link above, and build.sh rebuilds `vmchamp-gpuview` with it.
 
 ## Go modules linked into vmchamp
 

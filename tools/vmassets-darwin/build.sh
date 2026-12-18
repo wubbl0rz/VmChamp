@@ -232,6 +232,10 @@ codesign --force --sign - --identifier vmchamp-gpuview --options runtime --times
 codesign --verify --strict "$d/vmchamp-gpuview"
 "$d/vmchamp-gpuview" --help >/dev/null
 
+# own_crate name: the folder of libkrun's own crate name, relative to $src.
+own_crate() {
+	(cd "$src" && grep -rlx --include=Cargo.toml "name = \"$1\"" src | head -1 | sed 's|/Cargo.toml$||')
+}
 # status reads the "libkrun <version>" line of VERSIONS without extracting
 # the bundle; TestKrunRecorded compares the one of vmchamp-krun.
 {
@@ -252,7 +256,12 @@ codesign --verify --strict "$d/vmchamp-gpuview"
 	echo "# crates linked into vmchamp-krun"
 	(cd "$src" && cargo tree --locked --offline -p libkrun --no-default-features --features blk,net,gpu,input \
 		--target aarch64-apple-darwin -e normal --prefix none --no-dedupe -f '{p} {l}') |
-		sed 's| (/[^)]*)||' | LC_ALL=C sort -u
+		sed 's| (/[^)]*)||' | LC_ALL=C sort -u | while read -r crate ver lic; do
+		# libkrun's own crates with a licence file only (krun-rutabaga-gfx,
+		# BSD-3-Clause from crosvm): its path.
+		[ -n "$lic" ] || lic="license-file $(own_crate "$crate")/LICENSE"
+		echo "$crate $ver $lic"
+	done
 } >"$d/VERSIONS"
 # The licence texts and NOTICE files of what is linked in, which
 # Apache-2.0 and MIT ask to ship with the binary: each crate's own (from
@@ -281,7 +290,15 @@ codesign --verify --strict "$d/vmchamp-gpuview"
 		sed 's| (/[^)]*)||' | LC_ALL=C sort -u | while read -r crate ver _; do
 		dir=$(ls -d "$CARGO_HOME"/registry/src/*/"$crate-${ver#v}" "$src/vendor/$crate-${ver#v}" 2>/dev/null | head -1)
 		if [ -z "$dir" ]; then
-			# One of libkrun's own crates: its licence once.
+			# One of libkrun's own crates: its own licence where it has
+			# another than libkrun's (krun-rutabaga-gfx: BSD-3-Clause),
+			# and libkrun's once.
+			own=$src/$(own_crate "$crate")
+			for f in $(cd "$own" && ls | grep -iE '^(licen[cs]e|copying|notice)' | LC_ALL=C sort); do
+				[ -f "$own/$f" ] && ! cmp -s "$own/$f" "$src/LICENSE" || continue
+				printf '\n==== %s %s: %s\n\n' "$crate" "$ver" "$f"
+				cat "$own/$f"
+			done
 			[ -z "${libkrun_done:-}" ] || continue
 			libkrun_done=1 dir=$src crate=libkrun ver=v$LIBKRUN_VERSION
 		fi
