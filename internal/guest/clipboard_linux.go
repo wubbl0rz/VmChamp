@@ -82,7 +82,7 @@ type clipServer struct {
 	deadline                         <-chan time.Time
 }
 
-var clipAtomNames = []string{"CLIPBOARD", "TARGETS", "UTF8_STRING", "TEXT", "text/plain;charset=utf-8", "INCR", "ATOM", "VMCHAMP_CLIP"}
+var clipAtomNames = []string{"CLIPBOARD", "TARGETS", "UTF8_STRING", "TEXT", "text/plain;charset=utf-8", "INCR", "ATOM", "vmchamp-clip"}
 
 func clipServe(display string, in io.Reader, out io.Writer) error {
 	c, err := xgb.NewConnDisplay(display)
@@ -211,7 +211,7 @@ func (s *clipServer) event(ev xgb.Event) error {
 			s.fetchDone(nil) // no UTF-8 text there
 			return nil
 		}
-		r, err := xproto.GetProperty(s.c, true, s.win, s.a["VMCHAMP_CLIP"], xproto.GetPropertyTypeAny, 0, ClipMax/4+1).Reply()
+		r, err := xproto.GetProperty(s.c, true, s.win, s.a["vmchamp-clip"], xproto.GetPropertyTypeAny, 0, ClipMax/4+1).Reply()
 		if err != nil {
 			s.fetchDone(nil)
 			return nil
@@ -220,13 +220,13 @@ func (s *clipServer) event(ev xgb.Event) error {
 		case r.Type == s.a["INCR"]:
 			s.incr, s.got = true, nil
 		case r.BytesAfter > 0 || r.Type != s.a["UTF8_STRING"]:
-			xproto.DeleteProperty(s.c, s.win, s.a["VMCHAMP_CLIP"])
+			xproto.DeleteProperty(s.c, s.win, s.a["vmchamp-clip"])
 			s.fetchDone(nil)
 		default:
 			s.fetchDone(r.Value)
 		}
 	case xproto.PropertyNotifyEvent:
-		if e.Window == s.win && e.Atom == s.a["VMCHAMP_CLIP"] && e.State == xproto.PropertyNewValue && s.incr {
+		if e.Window == s.win && e.Atom == s.a["vmchamp-clip"] && e.State == xproto.PropertyNewValue && s.incr {
 			s.incrPiece()
 			return nil
 		}
@@ -247,12 +247,12 @@ func (s *clipServer) event(ev xgb.Event) error {
 func (s *clipServer) fetch() {
 	s.fetching, s.refetch, s.incr, s.discard, s.got = true, false, false, false, nil
 	s.deadline = time.After(clipFetchWait)
-	xproto.ConvertSelection(s.c, s.win, s.a["CLIPBOARD"], s.a["UTF8_STRING"], s.a["VMCHAMP_CLIP"], xproto.TimeCurrentTime)
+	xproto.ConvertSelection(s.c, s.win, s.a["CLIPBOARD"], s.a["UTF8_STRING"], s.a["vmchamp-clip"], xproto.TimeCurrentTime)
 }
 
 // incrPiece reads the next piece of an INCR transfer; an empty one ends it.
 func (s *clipServer) incrPiece() {
-	r, err := xproto.GetProperty(s.c, true, s.win, s.a["VMCHAMP_CLIP"], xproto.GetPropertyTypeAny, 0, ClipMax/4+1).Reply()
+	r, err := xproto.GetProperty(s.c, true, s.win, s.a["vmchamp-clip"], xproto.GetPropertyTypeAny, 0, ClipMax/4+1).Reply()
 	if err != nil {
 		s.fetchDone(nil)
 		return
