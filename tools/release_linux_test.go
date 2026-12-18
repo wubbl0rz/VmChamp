@@ -8,6 +8,8 @@ package tools
 // can be built, pushed or tagged outside the temp repo.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -147,6 +149,15 @@ outer:
 	write(t, filepath.Join(r, "tools/viewer-static/viewer-amd64.sha256"), vsum+"  viewer-amd64.tar.xz\n", 0o644)
 	dsum := strings.Repeat("ef", 32)
 	write(t, filepath.Join(r, "tools/vmassets-darwin/vmassets-darwin-arm64.sha256"), dsum+"  vmassets-darwin-arm64.tar.xz\n", 0o644)
+	for f, b := range map[string]string{"view.c": "int main(void) { return 0; }\n", "view.h": "#define VIEW 1\n"} {
+		write(t, filepath.Join(r, "tools/gpuview", f), b, 0o644)
+	}
+	ss, err := os.ReadFile("vmassets-darwin/source-sum.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(r, "tools/vmassets-darwin/source-sum.sh"), string(ss), 0o755)
+	gpuviewRecords(t, r)
 	cache := filepath.Join(d, "cache")
 	write(t, filepath.Join(r, "tools/vmassets.sh"), `#!/bin/sh
 c=`+cache+` s=`+sum+` plan=${FAKE_PLAN:-cache abababab… · cached}
@@ -173,6 +184,35 @@ echo "fake repo.sh $* (SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-})"
 	s.git(t, "add", "-A")
 	s.git(t, "commit", "-q", "-m", "init")
 	return s
+}
+
+// gpuviewRecords writes the records of repo's tools/gpuview as the
+// builds do: the viewer bundle's gpuview-src lines (stage gpuview), the
+// macOS bundle's source sum (tools/vmassets-darwin/source-sum.sh gpuview:
+// no tests; the sandbox has no Linux-only files).
+func gpuviewRecords(t *testing.T, repo string) {
+	t.Helper()
+	names, err := filepath.Glob(filepath.Join(repo, "tools/gpuview/*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines string
+	all := sha256.New()
+	for _, n := range names { // sorted, as LC_ALL=C sort
+		b, err := os.ReadFile(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := sha256.Sum256(b)
+		lines += "gpuview-src " + filepath.Base(n) + " sha256:" + hex.EncodeToString(h[:]) + "\n"
+		if base := filepath.Base(n); !strings.HasSuffix(base, "_test.c") {
+			all.Write([]byte("tools/gpuview/" + base + "\n"))
+			all.Write(b)
+		}
+	}
+	write(t, filepath.Join(repo, "tools/viewer-static/viewer-amd64.versions"), "sdl3 3.4.22\n"+lines+"gpuview links libm.so.6 libc.so.6\n", 0o644)
+	write(t, filepath.Join(repo, "tools/vmassets-darwin/vmassets-darwin-arm64.versions"),
+		"sdl3 3.4.22\nvmchamp-gpuview source sha256:"+hex.EncodeToString(all.Sum(nil))+"\nrustc 1.100.1\n", 0o644)
 }
 
 // tagged makes the tag as release.sh would: Unreleased of CHANGELOG.md
@@ -300,6 +340,45 @@ func TestReleaseNoDarwinBundle(t *testing.T) {
 	mustFail(t, out, err, "the macOS bundle efefefef… is not here and no release has it",
 		"build it on a Mac (tools/vmassets-darwin/build.sh), then here: VMASSETS_URL=file://<its out folder> tools/vmassets.sh get darwin-arm64")
 	s.untouched(t)
+}
+
+// A tools/gpuview other than the one the viewer and macOS bundles record
+// stops the preflight, naming the rebuild of each, before any tag.
+func TestReleaseGpuviewStale(t *testing.T) {
+	s := newSandbox(t)
+	out, err := s.run(t, nil, "--dry-run", "--no-repo", "v9.9.9")
+	if err != nil || !strings.Contains(out, "  gpuview    tools/gpuview as the viewer and macOS bundles record\n") {
+		t.Errorf("current: %v\n%s", err, out)
+	}
+	// A test source is in the viewer record only (source-sum.sh leaves tests out).
+	write(t, filepath.Join(s.repo, "tools/gpuview/view_test.c"), "int main(void) { return 0; }\n", 0o644)
+	s.git(t, "add", "-A")
+	s.git(t, "commit", "-q", "-m", "a test")
+	out, err = s.run(t, nil, "--dry-run", "--no-repo", "v9.9.9")
+	mustFail(t, out, err, "gpuview    tools/gpuview changed: the viewer bundle stale",
+		"error: tools/gpuview differs from what tools/viewer-static/viewer-amd64.versions records: the viewer bundle is stale",
+		"  VIEWER_UPDATE=1 tools/viewer-static/build.sh amd64, then commit tools/viewer-static/viewer-amd64.versions and its .sha256")
+	if strings.Contains(out, "macOS bundle is stale") {
+		t.Errorf("the macOS bundle has no tests in its sum:\n%s", out)
+	}
+	write(t, filepath.Join(s.repo, "tools/gpuview/view.c"), "int main(void) { return 1; }\n", 0o644)
+	s.git(t, "commit", "-q", "-am", "a change")
+	out, err = s.run(t, nil, "--yes", "--no-repo", "v9.9.9")
+	mustFail(t, out, err, "gpuview    tools/gpuview changed: the viewer bundle and the macOS bundle stale",
+		"error: tools/gpuview differs from what tools/vmassets-darwin/vmassets-darwin-arm64.versions records: the macOS bundle is stale",
+		"  VMASSETS_UPDATE=1 tools/vmassets-darwin/build.sh on the Mac, then commit tools/vmassets-darwin/vmassets-darwin-arm64.versions and its .sha256")
+	if tags := s.git(t, "tag", "-l"); tags != "" {
+		t.Errorf("tagged: %s", tags)
+	}
+	if strings.Contains(s.dockerLog(t), "--target out") {
+		t.Error("the release was built")
+	}
+	// Recorded again: current.
+	gpuviewRecords(t, s.repo)
+	s.git(t, "commit", "-q", "-am", "rebuilt")
+	if out, err := s.run(t, nil, "--dry-run", "--no-repo", "v9.9.9"); err != nil || !strings.Contains(out, "tools/gpuview as the viewer and macOS bundles record") {
+		t.Errorf("rebuilt: %v\n%s", err, out)
+	}
 }
 
 // rpm has no "-" in a version; go.mod's Go must be the Dockerfile's.

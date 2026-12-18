@@ -19,7 +19,10 @@ elif [ "${1:-}" = usbd ]; then
 else
 	files="$(ls cmd/vmchamp-krun/*.go internal/krun/*.go | grep -v '_test\.go$' | LC_ALL=C sort) tools/vmassets-darwin/entitlements.plist $(ls tools/vmassets-darwin/patches/*.patch tools/vmassets-darwin/patches/imago/*.patch | LC_ALL=C sort)"
 fi
+# shasum on a Mac; sha256sum where there is none (tools/release.sh checks
+# the record on Linux): the same sum.
+sum() { if command -v shasum >/dev/null; then shasum -a 256; else sha256sum; fi; }
 for f in $files; do
 	printf '%s\n' "$f"
 	cat "$f"
-done | shasum -a 256 | cut -d' ' -f1
+done | sum | cut -d' ' -f1
