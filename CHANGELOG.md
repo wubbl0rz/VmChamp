@@ -158,6 +158,10 @@ section after the version it tags).
 - Fuzz targets for the parsers new since beta 3: NFS, clipboard frames,
   keyboard layouts, USB/IP, ioreg, the krun display and usbd requests.
 
+- Go modules golang.org/x/crypto, image, net, sys, text updated (no
+  security fixes); tools/upkeep.sh scans the binaries when govulncheck
+  ./... fails on a newer Go.
+
 ## v0.1.0-beta.3 — 2026-12-16
 
 ### New
