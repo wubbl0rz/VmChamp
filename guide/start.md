@@ -139,14 +139,9 @@ never opens one.
   chooses).
   Without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, as over ssh)
   `--desktop` fails and names `--no-viewer`.
-- On a Mac a vm machine on Debian or Ubuntu shows its desktop on its own
-  screen in `vmchamp-gpuview`, built in ([macOS](macos.md#the-desktop)).
-  For the other desktops (container machines, other distros) vmchamp has
-  no viewer of its own there: `brew install tiger-vnc`. That
-  one draws the desktop into a quarter of its window on a Retina display, so
-  vmchamp runs a copy of it from a small app in its cache, which turns Retina
-  off for it: the size is right, the text a little soft. An updated viewer
-  gets a new copy. A viewer in `VMCHAMP_VNCVIEWER` runs as it is.
+- On a Mac the viewer is the same `vmchamp-gpuview`, part of the vm
+  bundle, with the Cmd keys of a Mac and the host's keyboard layout:
+  [the desktop on a Mac](macos.md#the-desktop).
 - `--no-viewer` prints the host's socket for a viewer of your choice
   (`vncviewer SOCKET`) and holds the forward until Ctrl+C. For programs:
   [unattended desktop](unattended.md#vmchamp-unattended-desktop).

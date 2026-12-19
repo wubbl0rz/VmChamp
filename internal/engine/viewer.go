@@ -23,37 +23,33 @@ const SourceHost = "host"
 const viewerBin = "vncviewer"
 
 // ViewerInstallHint names the packages that bring TigerVNC's viewer.
-const ViewerInstallHint = "apt install tigervnc-viewer, dnf install tigervnc, pacman -S tigervnc or brew install tiger-vnc"
+const ViewerInstallHint = "apt install tigervnc-viewer, dnf install tigervnc or pacman -S tigervnc"
 
 var errNoViewer = errors.New("no VNC viewer: this vmchamp has none built in and vncviewer is not installed · " + ViewerInstallHint + ", or set VMCHAMP_VNCVIEWER")
 
 // ViewerTool is the viewer of VNC desktops: $VMCHAMP_VNCVIEWER (source
 // env, a TigerVNC-like vncviewer), else $VMCHAMP_GPUVIEW (env, ours),
-// else vmchamp-gpuview of the embedded bundle, extracted once to the
-// cache (embedded), else the host's vncviewer in PATH (host). own: it is
-// vmchamp-gpuview (--vnc SOCKET), else a vncviewer (its options). Ours
-// takes security type None only: it is for the user's own Unix socket of
-// an ssh forward.
-//
-// On macOS the host's is run from an app made for it (viewerApp).
+// else the built-in vmchamp-gpuview (embedded: ownViewer), else the
+// host's vncviewer in PATH (host). own: it is vmchamp-gpuview (--vnc
+// SOCKET), else a vncviewer (its options). Ours takes security type None
+// only: it is for the user's own Unix socket of an ssh forward.
 func ViewerTool() (path, source string, own bool, err error) {
-	t := viewerFrom(os.Getenv, embeddedViewer, exec.LookPath)
-	if t.err == nil && t.source == SourceHost {
-		p, err := hostViewer(t.path)
-		if err != nil {
-			return "", t.source, false, fmt.Errorf("vnc viewer: an app for %s: %w (VMCHAMP_VNCVIEWER=FILE runs FILE as it is)", t.path, err)
-		}
-		t.path = p
-	}
+	t := viewerFrom(os.Getenv, ownViewer, exec.LookPath)
 	return t.path, t.source, t.own, t.err
 }
 
 // LookViewerTool is ViewerTool without extracting anything, plus the
 // version ("" when unknown), for vmchamp self.
 func LookViewerTool() (path, source, version string, err error) {
-	t := viewerFrom(os.Getenv, lookViewer, exec.LookPath)
+	t := viewerFrom(os.Getenv, lookOwnViewer, exec.LookPath)
 	return t.path, t.source, t.version, t.err
 }
+
+// ownViewer and lookOwnViewer find the built-in viewer (ok false when
+// there is none), with and without extracting it: on Linux the viewer
+// bundle's (embeddedViewer, lookViewer), on macOS the vm bundle's, beside
+// vmchamp-krun (gpuview_darwin.go).
+var ownViewer, lookOwnViewer = embeddedViewer, lookViewer
 
 type viewerTool struct {
 	path, source, version string
@@ -172,9 +168,8 @@ func gpuViewIn(dir string) viewerTool {
 	return viewerTool{path: p, source: SourceEmbedded, version: unknownVersion}
 }
 
-// viewerBase is the cache folder of the extracted viewer bundles and of
-// macOS's viewer apps (viewerApp); they are kept, locked and pruned as the
-// vmassets bundles (vmassets_cache.go).
+// viewerBase is the cache folder of the extracted viewer bundles; they
+// are kept, locked and pruned as the vmassets bundles (vmassets_cache.go).
 func viewerBase() (string, error) {
 	cache, err := CacheRoot()
 	if err != nil {
