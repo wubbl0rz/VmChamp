@@ -109,6 +109,7 @@ Under advanced (Enter opens it):
 | setting | meaning |
 |---|---|
 | `cpus`, `memory` | vm only: a custom size |
+| `arch` | vm only, amd64 Linux hosts: `amd64` (the host's, default) or `arm64`, emulated (below; experimental) |
 | `disk` | vm only: 10 to 2048 GiB, default 100, for the image, packages and Docker's data; the host holds only what is written. A disk only grows: a smaller one is a new machine |
 | `git` | take over the host's git identity; default yes |
 | `nested` | vm only: VMs inside the machine (nested KVM); the user joins group `kvm`. On a Mac from M3 and macOS 15 on |
@@ -131,6 +132,7 @@ names it). An error names the file, the line and the key.
 | `name` | string | machine name and ssh host |
 | `distro` | string | the Linux, as `debian`, `ubuntu24`, `alma9`; all in [distros](distros.md) |
 | `backend` | string | `vm` or `container` |
+| `arch` | string | vm only: `arm64` on an amd64 Linux host, emulated ([arm64](#arm64-emulated)); written only when not the host's |
 | `cpus` | number | vm only: CPUs |
 | `memory` | number | vm only: memory in MiB |
 | `disk` | number | vm only: disk in GiB |
@@ -217,6 +219,19 @@ restricts user namespaces, see [AppArmor and virtiofsd](self.md#apparmor-and-vir
 
 On a Mac it is libkrun instead of QEMU, also built in, and needs Apple Silicon
 and macOS 15 ([macOS](install.md#macos)).
+
+### arm64, emulated
+
+Experimental, for testing arm64 builds: `vmchamp setup arch=arm64` makes the
+vm an arm64 machine on an amd64 Linux host. QEMU emulates it (TCG), so it
+needs no KVM for arm64 and changes nothing on the host, but it is slow:
+about 40x slower for CPU work, the first start builds the base for a long
+time. The base is built in the builder vm, which runs the arm64 steps with
+qemu-user. Only a vmchamp built with `VMCHAMP_ARM64=1 ./build.sh` has the
+emulator; others grey the row with why.
+
+Refused: backend container, `gpu native`, Linuxes without an arm64 image
+(`arch`, `cachyos`). `vmchamp ls` and `status` show the arch.
 
 ### Backend container
 

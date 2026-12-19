@@ -151,6 +151,21 @@ func EmulatedVMReason(arch string) string {
 	return ""
 }
 
+// EmulatorBrief is what this vmchamp emulates and with what, for self
+// status ("arm64 · qemu 11.1.4 · embedded"), "" if it emulates nothing.
+// It extracts nothing.
+func EmulatorBrief() string {
+	if !emulatedHost || EmulatedVMReason("arm64") != "" {
+		return ""
+	}
+	t := emulatorToolsFor(os.Getenv, true)
+	q := "qemu"
+	if t.version != "" {
+		q += " " + t.version
+	}
+	return "arm64 · " + q + " tcg · " + t.source
+}
+
 // emulatedArgs are the first qemu args of an emulated arm64 vm, in place
 // of q35, KVM and the host's CPU: the virt board with a GICv3 and PCIe
 // (the same virtio-pci devices as on q35), TCG with a thread per vCPU and

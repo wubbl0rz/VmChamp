@@ -57,7 +57,7 @@ func (s *Settings) ArchMisfit() error {
 	}
 	a := s.MachineArch()
 	if engine.CapsOf(s.Backend).Kind != engine.KindVM {
-		return fmt.Errorf("arch %s: only with backend %s (emulated; a %s container would need qemu-user in binfmt_misc on the host, which vmchamp does not set up)", a, engine.BackendVM, a)
+		return fmt.Errorf("arch %s: only with backend %s (emulated; a container of %s would need qemu-user in binfmt_misc on the host, which vmchamp does not set up)", a, engine.BackendVM, a)
 	}
 	if why := emulatedVM(a); why != "" {
 		return fmt.Errorf("arch %s: %s", a, why)
