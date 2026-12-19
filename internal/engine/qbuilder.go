@@ -597,8 +597,15 @@ type VMEngine struct {
 // or $VMCHAMP_ENGINE is "vm"; else the builder VM. The host engine is held
 // under EngineHost's lock until ReleaseHost or Close.
 func ConnectVM(ctx context.Context, log io.Writer) (*VMEngine, error) {
+	return ConnectVMFor(ctx, log, "")
+}
+
+// ConnectVMFor is ConnectVM for the bases of a machine of the GOARCH arch
+// ("" the host's): an emulated arch's always build in the builder, which
+// runs its programs (QBuilder.Emulate); the host is never changed for it.
+func ConnectVMFor(ctx context.Context, log io.Writer, arch string) (*VMEngine, error) {
 	e := &VMEngine{log: log}
-	if !BuildInVM() {
+	if !BuildInVM() && !Emulated(arch) {
 		cli, err := NewClient(ctx)
 		if err == nil {
 			unlock, err := LockHost(ctx, log, cli)
@@ -621,6 +628,10 @@ func ConnectVM(ctx context.Context, log io.Writer) (*VMEngine, error) {
 	}
 	b, err := e.Builder(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := b.Emulate(ctx, arch); err != nil {
+		e.Close()
 		return nil, err
 	}
 	e.Cli, e.Desc, e.Via = b.Client(), "the VM "+QBuilderName, ViaBuilder

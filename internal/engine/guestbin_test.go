@@ -16,14 +16,14 @@ func TestEnsureGuestBin(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "vmchamp")
 	os.WriteFile(exe, []byte("one"), 0o755)
 	old := guestBinExe
-	guestBinExe = func() (string, error) { return exe, nil }
+	guestBinExe = func(string) (string, error) { return exe, nil }
 	defer func() { guestBinExe = old }()
 
 	runA, err := vmRuntimeDir("a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirA, err := ensureGuestBin(context.Background(), runA)
+	dirA, err := ensureGuestBin(context.Background(), runA, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,14 +41,14 @@ func TestEnsureGuestBin(t *testing.T) {
 		t.Errorf("more than the binary in %s: %v", dirA, entries)
 	}
 	// Again: the same dir.
-	if again, err := ensureGuestBin(context.Background(), runA); err != nil || again != dirA {
+	if again, err := ensureGuestBin(context.Background(), runA, ""); err != nil || again != dirA {
 		t.Errorf("again: %s %v", again, err)
 	}
 
 	// A new binary, machine a still running: both stay.
 	os.WriteFile(exe, []byte("two"), 0o755)
 	runB, _ := vmRuntimeDir("b")
-	dirB, err := ensureGuestBin(context.Background(), runB)
+	dirB, err := ensureGuestBin(context.Background(), runB, "")
 	if err != nil || dirB == dirA {
 		t.Fatalf("new binary: %s %v", dirB, err)
 	}
@@ -57,7 +57,7 @@ func TestEnsureGuestBin(t *testing.T) {
 	}
 	// a stopped (its runtime dir gone): its dir goes at the next boot.
 	vmCleanup(runA)
-	if _, err := ensureGuestBin(context.Background(), runB); err != nil {
+	if _, err := ensureGuestBin(context.Background(), runB, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(dirA); !os.IsNotExist(err) {

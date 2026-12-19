@@ -132,7 +132,7 @@ func customLayerSource(ctx context.Context, t *ui.Task, cli func() (*engineConn,
 		}
 		l, err := engine.BuildVMLayer(ctx, engine.VMLayerOptions{
 			Base: src.disk, BaseName: filepath.Base(src.disk.Dir), Prekey: prekey, Features: []string{"custom"},
-			User: p.User, Script: script, CPUs: s.CPUs, MemMiB: s.MemMiB, Log: w, Spinner: sp,
+			User: p.User, Script: script, CPUs: s.CPUs, MemMiB: s.MemMiB, Arch: s.Arch, Log: w, Spinner: sp,
 			Fresh: fresh, What: "the run_layer of the custom setup", Owner: owner,
 		})
 		resume()

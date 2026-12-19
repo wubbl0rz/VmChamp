@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/plan"
@@ -31,13 +30,14 @@ func guestBinRoot() (string, error) {
 	return filepath.Join(cache, "vm", "guestbin"), nil
 }
 
-// guestBinExe is the binary the guest gets, checked static; a var for tests.
-var guestBinExe = func() (string, error) { return GuestBinary(runtime.GOARCH) }
+// guestBinExe is the binary a guest of the GOARCH arch gets, checked
+// static; a var for tests.
+var guestBinExe = func(arch string) (string, error) { return GuestBinary(MachineArch(arch)) }
 
-// ensureGuestBin fills this vmchamp's guest binary dir, records it in run and
-// prunes unused dirs.
-func ensureGuestBin(ctx context.Context, run string) (string, error) {
-	exe, err := guestBinExe()
+// ensureGuestBin fills the guest binary dir of this vmchamp for a vm of
+// the GOARCH arch ("" the host's), records it in run and prunes unused dirs.
+func ensureGuestBin(ctx context.Context, run, arch string) (string, error) {
+	exe, err := guestBinExe(arch)
 	if err != nil {
 		return "", fmt.Errorf("a vm machine gets the binary of this vmchamp: %w", err)
 	}
@@ -70,11 +70,12 @@ func guestBinID(b []byte) string {
 	return hex.EncodeToString(sum[:])[:16]
 }
 
-// GuestBinID names this vmchamp's guest binary, as its dir is named: a
-// running vm whose MachinePaths.GuestBin has another name booted with
-// the guest binary of another vmchamp, and keeps it until its next start.
-func GuestBinID() (string, error) {
-	exe, err := guestBinExe()
+// GuestBinID names this vmchamp's guest binary for a vm of the GOARCH
+// arch ("" the host's), as its dir is named: a running vm whose
+// MachinePaths.GuestBin has another name booted with the guest binary of
+// another vmchamp, and keeps it until its next start.
+func GuestBinID(arch string) (string, error) {
+	exe, err := guestBinExe(arch)
 	if err != nil {
 		return "", err
 	}

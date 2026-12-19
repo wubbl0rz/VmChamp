@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,7 +56,7 @@ func useVersion(base, id string, fill func(tmp string) error) (dir string, relea
 	if isDir(dir) {
 		// If another run holds base/.lock, it prunes instead.
 		if unlock, ok := tryFlock(filepath.Join(base, vmAssetsLock)); ok {
-			pruneVMAssets(base, id)
+			pruneVMAssets(base, append(ownBundles(base), id)...)
 			unlock()
 		}
 		return dir, release, nil
@@ -110,22 +111,30 @@ func PruneVMAssets() (n int, freed int64) {
 	if err != nil || !isDir(base) {
 		return 0, 0
 	}
-	keep := ""
-	if vmAssets != nil {
-		keep = filepath.Base(bundleDir(base, vmAssets))
-	}
 	unlock, ok := tryFlock(filepath.Join(base, vmAssetsLock))
 	if !ok {
 		return 0, 0
 	}
 	defer unlock()
-	return pruneVMAssets(base, keep)
+	return pruneVMAssets(base, ownBundles(base)...)
 }
 
-// pruneVMAssets removes unused versions other than keep, their locks, and
+// ownBundles are the version ids of this build's bundles in base: the
+// main one and the emulator's (emulate.go).
+func ownBundles(base string) []string {
+	var ids []string
+	for _, b := range [][]byte{vmAssets, tcgAssets} {
+		if b != nil {
+			ids = append(ids, filepath.Base(bundleDir(base, b)))
+		}
+	}
+	return ids
+}
+
+// pruneVMAssets removes unused versions but those of keep, their locks, and
 // everything else but base/.lock (crash leftovers: the caller holds
 // base/.lock, so nothing is in progress). Returns versions and bytes.
-func pruneVMAssets(base, keep string) (n int, freed int64) {
+func pruneVMAssets(base string, keep ...string) (n int, freed int64) {
 	ents, err := os.ReadDir(base)
 	if err != nil {
 		return 0, 0
@@ -136,7 +145,7 @@ func pruneVMAssets(base, keep string) (n int, freed int64) {
 		name := e.Name()
 		id := strings.TrimSuffix(name, ".lock")
 		switch {
-		case name == vmAssetsLock || id == keep:
+		case name == vmAssetsLock || slices.Contains(keep, id):
 		case isHexID(id) && (id != name || e.IsDir()):
 			if !seen[id] {
 				seen[id] = true

@@ -11,9 +11,9 @@ Ask the project settings again, the saved ones as defaults. KEY=VALUE
 sets keys without asking; network, auth and a few more apply at once.
 
 KEYS:
-  name distro backend cpus memory disk nested balloon network features
-  mounts devices gpu gpu_memory clone sudo clipboard notify auth
-  ssh_keys git_name git_email
+  name distro backend arch cpus memory disk nested balloon network
+  features mounts devices gpu gpu_memory clone sudo clipboard notify
+  auth ssh_keys git_name git_email
 
 Options:
   -m, --machine NAME|DIR  the machine, not the one of this directory

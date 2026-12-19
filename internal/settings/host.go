@@ -32,6 +32,9 @@ type Host struct {
 	// NoVMs is what the host lacks for VMs (engine.NoVMsReason), e.g. "no
 	// /dev/kvm"; set only without VMs.
 	NoVMs string
+	// NoEmulation is why no machine of another arch runs here (arch.go),
+	// "" if one does.
+	NoEmulation string
 	// Engine: the host has a container engine (engine.HasEngine), for
 	// containers and to build images in.
 	Engine bool
@@ -112,6 +115,7 @@ func DetectHost() Host {
 	if !h.VMs {
 		h.NoVMs = engine.NoVMsReason()
 	}
+	h.NoEmulation = noEmulation()
 	h.GitName = gitConfig("user.name")
 	h.GitEmail = gitConfig("user.email")
 	h.Features, _ = FeatureChoices()

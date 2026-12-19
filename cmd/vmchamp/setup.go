@@ -866,6 +866,9 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 		kv("engine", e+ui.Aside(s.EngineHost))
 	}
 	kv("linux", s.Linux().Title)
+	if s.Emulated() {
+		kv("arch", s.MachineArch()+ui.Aside("emulated, ~40x slower"))
+	}
 	sz := s.Sizes()
 	if sz.Has(engine.SizeCPUs) {
 		kv("cpus", strconv.Itoa(s.CPUs))

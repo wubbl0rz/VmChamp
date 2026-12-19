@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"cmp"
 	"path"
 	"runtime"
 	"slices"
@@ -447,7 +448,7 @@ var containerMasks = []string{
 }
 
 // vmStep turns the base into a VM's: d's kernel step, then guest network and VM units.
-func vmStep(d *Distro, u string) string {
+func vmStep(d *Distro, u, arch string) string {
 	unit := func(name string, lines []string) string {
 		return `printf '%s\n' ` + quoteAll(lines) + ` > /etc/systemd/system/` + name
 	}
@@ -497,6 +498,6 @@ func vmStep(d *Distro, u string) string {
 	script = append(script, sshPenalties...)
 	// With nested, /dev/kvm is root:kvm 0660: group kvm runs VMs without sudo.
 	script = append(script, `getent group kvm >/dev/null || groupadd -r kvm`, `usermod -aG kvm `+shq.Quote(u))
-	return "RUN set -e; " + stepMark("kernel") + "; " + d.kernel(runtime.GOARCH) + "\n" +
+	return "RUN set -e; " + stepMark("kernel") + "; " + d.kernel(cmp.Or(arch, runtime.GOARCH)) + "\n" +
 		"RUN " + strings.Join(script, "; ") + "\n"
 }

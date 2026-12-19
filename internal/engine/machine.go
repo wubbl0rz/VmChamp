@@ -75,6 +75,9 @@ type UpOptions struct {
 	// capability raises privileges; only when sudo is off and no feature
 	// needs one (guest.Requires.Setuid).
 	NoNewPrivs bool
+	// Arch is a vm's GOARCH ("" the host's); another than the host's is
+	// emulated (emulate.go).
+	Arch string
 }
 
 // allVolumes are o's volumes and its mounts'.

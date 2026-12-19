@@ -173,7 +173,7 @@ func BaseDockerfile(p *project.Project, d *Distro, h Host, vm bool) (df, hash st
 	}
 	vimFile, vimLines := vimDefaults(d)
 	var b strings.Builder
-	b.WriteString("FROM " + d.From + "\n")
+	b.WriteString("FROM " + d.FromOn(h.Arch) + "\n")
 	b.WriteString("RUN " + stepMark("base packages") + " && " + d.install(pkgs))
 	if d.iptablesNft != "" {
 		// Manual alternative, so a later iptables-legacy (moby-engine, EPEL
@@ -206,7 +206,7 @@ func BaseDockerfile(p *project.Project, d *Distro, h Host, vm bool) (df, hash st
 	b.WriteString(bootStep(d, u))
 	kind := ""
 	if vm {
-		b.WriteString(vmStep(d, u))
+		b.WriteString(vmStep(d, u, h.Arch))
 		kind = " " + BaseKindLabel + "=" + BaseKindVM
 	}
 	hash = Hash(b.String())

@@ -43,5 +43,10 @@ var guestArches = map[string]guestArch{
 	},
 }
 
-// hostGuest is the guest architecture here: vms run the host's.
+// hostGuest is the guest architecture of the host's own vms (and the
+// builder's).
 var hostGuest = guestArches[runtime.GOARCH]
+
+// guestOf is the guest architecture of a vm of the GOARCH arch ("" the
+// host's; emulate.go).
+func guestOf(arch string) guestArch { return guestArches[MachineArch(arch)] }

@@ -101,6 +101,8 @@ type VMLayerOptions struct {
 	Script   string // plan.LayerScript, run as root
 	CPUs     int
 	MemMiB   int
+	// Arch is the base's GOARCH if it is emulated (UpOptions.Arch).
+	Arch string
 	// Log gets the script's output as it comes.
 	Log io.Writer
 	// Spinner (nil when verbose) shows the stage and the script's last output line.
@@ -164,6 +166,9 @@ func BuildVMLayer(ctx context.Context, o VMLayerOptions) (VMLayerFiles, error) {
 		// dpkg/rpm fsyncs are costly and pointless: the layer is kept only
 		// after a clean power-off, then synced (syncPath).
 		noFlush: true,
+	}
+	if Emulated(o.Arch) {
+		s.Arch = o.Arch
 	}
 	run, err := vmRuntimeDir(name)
 	if err != nil {

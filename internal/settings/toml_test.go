@@ -143,7 +143,7 @@ func TestSet(t *testing.T) {
 		{"clipboard", "loud", `clipboard: "loud" is not yes, quiet or no`},
 		{"distro", "plan9", `distro: "plan9" is not one of the Linuxes: `},
 		{"name", "a b", `name: "a b" is not a name: lowercase letters`},
-		{"clone_id", "0123abcd", `unknown key "clone_id": the keys are name, distro, backend, cpus,`},
+		{"clone_id", "0123abcd", `unknown key "clone_id": the keys are name, distro, backend, arch, cpus,`},
 		{"engine", "docker", `unknown key "engine": `},
 		{"timezone", "UTC", `unknown key "timezone": `},
 	} {

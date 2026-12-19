@@ -217,6 +217,22 @@ RUN if [ "${QARCH}" = aarch64 ]; then \
       url=$(sed -n 's/^url = //p' subprojects/dtc.wrap) && \
       git init -q subprojects/dtc && git -C subprojects/dtc fetch -q --depth 1 "$url" "$rev" && \
       git -C subprojects/dtc checkout -q FETCH_HEAD && test "$(git -C subprojects/dtc rev-parse HEAD)" = "$rev"; fi
+
+# The tree up to here is also the emulator's (stage qemu-tcg). The same
+# ARGs as above, so the steps below are what they were in one stage.
+FROM qemu AS qemu-kvm
+ARG QEMU_VERSION
+ARG QEMU_SHA256
+ARG QARCH
+ARG QEMU_FDT
+ARG GLIB_VERSION
+ARG GLIB_SHA256
+ARG VIRGLRENDERER_VERSION
+ARG VIRGLRENDERER_COMMIT
+ARG LIBDRM_VERSION
+ARG LIBDRM_SHA256
+ARG LIBEPOXY_VERSION
+ARG LIBEPOXY_SHA256
 # --disable-download: mkvenv installs pycotap and qemu.qmp from the
 # signed tarball's own python/wheels and takes setuptools, wheel and pip
 # from Alpine (py3-*, above), never PyPI; meson fetches no subproject.
@@ -334,9 +350,9 @@ ARG LIBDRM_VERSION
 ARG LIBDRM_SHA256
 ARG LIBEPOXY_VERSION
 ARG LIBEPOXY_SHA256
-COPY --from=qemu /opt/qemu/bin/qemu-system-${QARCH} /out/${GOARCH}/
-COPY --from=qemu /opt/share/ /out/${GOARCH}/share/
-COPY --from=qemu /opt/apk-qemu.txt /opt/third-party-qemu.txt /
+COPY --from=qemu-kvm /opt/qemu/bin/qemu-system-${QARCH} /out/${GOARCH}/
+COPY --from=qemu-kvm /opt/share/ /out/${GOARCH}/share/
+COPY --from=qemu-kvm /opt/apk-qemu.txt /opt/third-party-qemu.txt /
 COPY --from=virtiofsd /virtiofsd /apk-virtiofsd.txt /third-party-virtiofsd.txt /
 COPY --from=vsock /vhost-device-vsock /rustc-vsock.txt /third-party-vsock.txt /
 COPY tools/qemu-static/patches/*.patch /patches/
@@ -378,6 +394,70 @@ RUN --network=none set -e; d=/out/${GOARCH}; cp /virtiofsd /vhost-device-vsock $
 # files; build.sh compares them with the record.
 FROM scratch AS qemu-static
 COPY --from=pack /out/ /
+
+# ---------------------------------------------------------------------
+# The emulator bundle (experimental, docs/dev/qemu-static.md "arm64 on an
+# amd64 host"): qemu-system-aarch64 with TCG and no KVM, built for the
+# host (--platform linux/amd64, QARCH=aarch64), for arm64 vm machines on
+# an amd64 Linux host. virtiofsd and vhost-device-vsock run on the host:
+# the amd64 bundle's. No ROMs (direct kernel boot), no GPU, no D-Bus
+# display. tools/qemu-static/build.sh tcg-arm64 builds the target
+# qemu-tcg-static; QEMU_JOBS caps make's jobs.
+FROM qemu AS qemu-tcg
+ARG QEMU_VERSION
+ARG QARCH
+ARG QEMU_FDT
+ARG GLIB_VERSION
+ARG QEMU_JOBS
+RUN --network=none test "${QARCH}" = aarch64 && \
+    ./configure --prefix=/opt/qemu --static --target-list=${QARCH}-softmmu,${QARCH}-linux-user \
+      --without-default-features --without-default-devices --with-devices-${QARCH}=vmchamp \
+      --enable-tcg --disable-kvm --enable-seccomp --enable-vhost-user --disable-vhost-kernel \
+      --enable-libusb --enable-pixman \
+      ${QEMU_FDT} --disable-download --disable-docs --disable-tools --disable-werror
+RUN --network=none make -j"${QEMU_JOBS:-$(nproc)}" && make install && strip /opt/qemu/bin/qemu-system-${QARCH} /opt/qemu/bin/qemu-${QARCH} && rm -rf build && \
+    apk info -v 2>/dev/null | sort > /opt/apk-qemu.txt
+COPY tools/release/third-party.sh /usr/local/bin/
+COPY tools/qemu-static/licences/ /lic/
+RUN --network=none set -e; t=third-party.sh; q=/src/qemu-${QEMU_VERSION}; l=/tmp/lic; mkdir -p $l; \
+    tar -xf /src/glib-${GLIB_VERSION}.tar.xz -C $l glib-${GLIB_VERSION}/COPYING glib-${GLIB_VERSION}/LICENSES; \
+    { $t section "QEMU ${QEMU_VERSION}" "GPL-2.0-only, parts GPL-2.0-or-later, LGPL, BSD, MIT (its LICENSE)" $q/LICENSE $q/COPYING $q/COPYING.LIB; \
+      $t section "dtc (libfdt, QEMU ${QEMU_VERSION}'s subprojects/dtc)" "GPL-2.0-or-later OR BSD-2-Clause" \
+        $(ls -d $q/subprojects/dtc/* | grep -E '/(README.license|BSD-2-Clause|GPL)$'); \
+      $t section "GLib ${GLIB_VERSION}" "LGPL-2.1-or-later (LICENSES: of single files)" $l/glib-${GLIB_VERSION}/COPYING $l/glib-${GLIB_VERSION}/LICENSES/*; \
+      $t alpine /lic musl:musl-dev pcre2:pcre2-static zlib:zlib-static libffi:libffi-dev pixman:pixman-static \
+        libseccomp:libseccomp-static libusb:libusb-dev; \
+    } > /opt/third-party-qemu.txt; rm -rf $l
+
+FROM ${ALPINE} AS pack-tcg
+RUN apk add --no-cache tar xz
+ARG ALPINE
+ARG QEMU_VERSION
+ARG QEMU_SHA256
+ARG GLIB_VERSION
+ARG GLIB_SHA256
+COPY --from=qemu-tcg /opt/qemu/bin/qemu-system-aarch64 /opt/qemu/bin/qemu-aarch64 /out/tcg-arm64/
+COPY --from=qemu-tcg /opt/apk-qemu.txt /opt/third-party-qemu.txt /
+COPY tools/qemu-static/patches/qemu-*.patch /patches/
+COPY tools/release/third-party.sh /usr/local/bin/
+RUN --network=none set -e; d=/out/tcg-arm64; chmod 0755 $d/qemu-system-aarch64 $d/qemu-aarch64; \
+    { echo "qemu ${QEMU_VERSION} sha256:${QEMU_SHA256} tcg"; \
+      echo "glib ${GLIB_VERSION} sha256:${GLIB_SHA256}"; \
+      for p in /patches/*.patch; do echo "patch $(basename "$p") sha256:$(sha256sum < "$p" | cut -d' ' -f1)"; done; \
+      echo "image ${ALPINE} (qemu, pack)"; \
+      echo; echo "# apk, qemu stage"; cat /apk-qemu.txt; } > $d/VERSIONS; \
+    { echo "Licences of qemu-system-aarch64 and qemu-aarch64 (the emulators) and of what"; \
+      echo "they link in (vmchamp's THIRD-PARTY.md; VERSIONS has every version): QEMU, dtc,"; \
+      echo "GLib and Alpine's libraries. libgcc (GCC) is GPL-3.0-or-later WITH GCC-exception-3.1."; \
+      cat /third-party-qemu.txt; } > $d/THIRD-PARTY.txt; \
+    third-party.sh check $d/THIRD-PARTY.txt QEMU GLib musl pcre2 zlib libffi pixman libseccomp libusb; \
+    cd $d && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | sort | xargs sha256sum > SHA256SUMS; \
+    find . -exec touch -h -d @0 {} +; \
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - SHA256SUMS THIRD-PARTY.txt VERSIONS qemu-aarch64 qemu-system-aarch64 | \
+      xz -9 -T1 -c > /out/vmassets-tcg-arm64.tar.xz
+
+FROM scratch AS qemu-tcg-static
+COPY --from=pack-tcg /out/ /
 
 # The bundle a release embeds and ships: the recorded one, from the
 # named context bundlectx (release.sh fills it from the content-addressed

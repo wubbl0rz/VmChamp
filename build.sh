@@ -22,6 +22,13 @@
 #                         backend (but for a developer's VMCHAMP_QEMU and
 #                         VMCHAMP_VIRTIOFSD)
 #   VMCHAMP_NO_VIEWER=1   no viewer bundle (the host's vncviewer)
+#   VMCHAMP_ARM64=1       Linux/amd64 only, experimental: arm64 vm machines
+#                         (setting arch): the emulator bundle
+#                         vmassets-tcg-arm64.tar.xz (qemu-system-aarch64 and
+#                         qemu-aarch64, TCG; tools/qemu-static/build.sh
+#                         tcg-arm64, built here when no release has it) and
+#                         a linux/arm64 vmchamp for the guest, both embedded
+#                         (tag arm64tcg, +19 MB)
 #
 # For another OS than Linux (GOOS=darwin GOARCH=arm64 ./build.sh) there is
 # no Linux bundle: machines there run a linux build of vmchamp of the same
@@ -58,6 +65,18 @@ fi
 if [ "${VMCHAMP_NO_VMASSETS:-}" != 1 ]; then
 	tools/vmassets.sh get "$goarch"
 	tags=vmassets
+fi
+if [ "${VMCHAMP_ARM64:-}" = 1 ]; then
+	[ "$goos/$goarch" = linux/amd64 ] && [ "${VMCHAMP_NO_VMASSETS:-}" != 1 ] || {
+		echo "error: VMCHAMP_ARM64=1 is for linux/amd64 with the vmassets bundle" >&2
+		exit 1
+	}
+	tools/vmassets.sh get --build tcg-arm64
+	mkdir -p internal/engine/guestbin
+	g=internal/engine/guestbin/vmchamp-linux-arm64
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$g" ./cmd/vmchamp
+	xz -9 -T0 -f "$g"
+	tags="$tags arm64tcg"
 fi
 if [ "${VMCHAMP_NO_VIEWER:-}" != 1 ]; then
 	if tools/vmassets.sh --viewer get "$goarch"; then

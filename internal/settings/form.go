@@ -252,6 +252,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 			Ends:   func() (bool, bool) { return s.DiskGiB <= minDiskGiB, s.DiskGiB >= MaxDiskGiB },
 			Hidden: lacks(s, engine.SizeDisk),
 		},
+		archRow(s, h),
 	}
 	if h.GitName != "" && h.GitEmail != "" {
 		rows = append(rows, ui.Row{
@@ -332,6 +333,7 @@ func advancedChanges(s *Settings, h Host) []string {
 	add(sz.Has(engine.SizeCPUs) && custom && s.CPUs != d.CPUs, "cpus", strconv.Itoa(s.CPUs))
 	add(sz.Has(engine.SizeMemory) && custom && s.MemMiB != d.MemMiB, "memory", FormatMem(s.MemMiB))
 	add(sz.Has(engine.SizeDisk) && s.DiskGiB != d.DiskGiB, "disk", strconv.Itoa(s.DiskGiB)+" GiB")
+	add(s.Emulated(), "arch", s.MachineArch())
 	if h.GitName != "" && h.GitEmail != "" {
 		add((s.GitName != "") != (d.GitName != ""), "git", yesNo(s.GitName != ""))
 	}
@@ -378,6 +380,9 @@ func (h Host) engineMisfit(s *Settings, r *guest.Requires) string {
 // form and KEY=VALUE refuse these already.
 func (s *Settings) SaveMisfit(h Host) error {
 	if err := s.DistroMisfit(); err != nil {
+		return err
+	}
+	if err := s.ArchMisfit(); err != nil {
 		return err
 	}
 	if err := s.NoSudoConflict(h.GroupsOf); err != nil {

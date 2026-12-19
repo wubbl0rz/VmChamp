@@ -27,7 +27,7 @@ func guestBinOf(t *testing.T, dir, own string) {
 	t.Helper()
 	oldDir, oldID := machineGuestBin, ownGuestBinID
 	machineGuestBin = func(*engine.Machine) string { return dir }
-	ownGuestBinID = func() (string, error) { return own, nil }
+	ownGuestBinID = func(string) (string, error) { return own, nil }
 	t.Cleanup(func() { machineGuestBin, ownGuestBinID = oldDir, oldID })
 }
 

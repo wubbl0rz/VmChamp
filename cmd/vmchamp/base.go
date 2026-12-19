@@ -41,7 +41,7 @@ func vmBase(s *settings.Settings) bool {
 }
 
 func vmDiskOptions(s *settings.Settings) engine.MkdiskOptions {
-	return engine.MkdiskOptions{Ext4Opts: s.Linux().Ext4Opts(), Resolved: s.Linux().Resolved()}
+	return engine.MkdiskOptions{Ext4Opts: s.Linux().Ext4Opts(), Resolved: s.Linux().Resolved(), Arch: s.Arch}
 }
 
 // ensureVMDisk makes and records b's disk unless it has one. Making it lets
@@ -285,12 +285,17 @@ func buildBase(ctx context.Context, t *ui.Task, c *engineConn, p *project.Projec
 	if err != nil {
 		return engine.Base{}, err
 	}
-	oldFrom, err := engine.Image(cli, d.From)
+	from := d.FromOn(s.Arch)
+	oldFrom, err := engine.Image(cli, from)
 	if err != nil {
 		return engine.Base{}, err
 	}
 	pulled := true
-	if err := engine.Pull(ctx, cli, d.From, sp, t.Out()); err != nil {
+	pull := func() error { return engine.Pull(ctx, cli, d.From, sp, t.Out()) }
+	if s.Emulated() {
+		pull = func() error { return engine.PullEmulated(ctx, cli, d.From, s.Arch, from, sp, t.Out()) }
+	}
+	if err := pull(); err != nil {
 		if ctx.Err() != nil {
 			return engine.Base{}, ctx.Err()
 		}
@@ -319,8 +324,8 @@ func buildBase(ctx context.Context, t *ui.Task, c *engineConn, p *project.Projec
 		return engine.Base{}, fmt.Errorf("%s is gone right after the build", ref)
 	}
 	b := baseRecord(p, s, img)
-	if from, err := engine.Image(cli, d.From); err == nil && from != nil {
-		b.From = cmp.Or(engine.RepoDigest(from, d.From), from.ID)
+	if fi, err := engine.Image(cli, from); err == nil && fi != nil {
+		b.From = cmp.Or(engine.RepoDigest(fi, d.From), fi.ID)
 	}
 	b.Local = !pulled
 	kind := "!" + plan.BaseKindLabel

@@ -93,7 +93,11 @@ func ls(ctx context.Context, args []string) error {
 		case m.Halted():
 			state = ui.Yellow(state)
 		}
-		row := []string{ui.Bold(project.NameOf(m.Name)), state}
+		name := ui.Bold(project.NameOf(m.Name))
+		if engine.Emulated(m.Labels[engine.ArchLabel]) {
+			name += ui.Aside(engine.MachineArchOf(&m))
+		}
+		row := []string{name, state}
 		if anyUsage {
 			row = append(row, cpus[m.Name], mems[m.Name])
 		}

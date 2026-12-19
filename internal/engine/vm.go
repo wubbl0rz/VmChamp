@@ -51,11 +51,21 @@ const (
 )
 
 // vmCmdlineBase is every vm boot's kernel command line before the vmchamp.* parameters.
-var vmCmdlineBase = "root=/dev/vda rw " + hostGuest.cmdline + " quiet net.ifnames=0 systemd.ssh_auto=0"
+var vmCmdlineBase = cmdlineBaseOf(hostGuest)
+
+// cmdlineBaseOf is vmCmdlineBase of a vm of the guest architecture g.
+func cmdlineBaseOf(g guestArch) string {
+	return "root=/dev/vda rw " + g.cmdline + " quiet net.ifnames=0 systemd.ssh_auto=0"
+}
 
 // vmMachineCmdline adds plan.VMRootFlags; it is read at every boot, so older
 // machines pick it up at their next start.
-var vmMachineCmdline = vmCmdlineBase + " rootflags=" + plan.VMRootFlags
+var vmMachineCmdline = machineCmdline("")
+
+// machineCmdline is vmMachineCmdline of a vm of the GOARCH arch ("" the host's).
+func machineCmdline(arch string) string {
+	return cmdlineBaseOf(guestOf(arch)) + " rootflags=" + plan.VMRootFlags
+}
 
 // vmRootSerial is the root disk's virtio serial.
 const vmRootSerial = "vmchamp-root"
@@ -88,10 +98,13 @@ type vmState struct {
 	GPU      string            `json:"gpu,omitempty"`         // the setting gpu (VMSpec.GPU)
 	GPUMem   int               `json:"gpu_mem_mib,omitempty"` // the setting gpu_memory, 0 the default (GPUMemMiB)
 	Network  string            `json:"network"`
-	Mounts   []vmMount         `json:"mounts,omitempty"`
-	SSHPort  int               `json:"ssh_port,omitempty"` // netd's forward to its port 22
-	DenyLog  string            `json:"deny_log,omitempty"` // netd's refusals
-	Rules    string            `json:"rules,omitempty"`    // netd's rules in network filtered
+	// Arch is the machine's GOARCH if it is emulated (UpOptions.Arch), ""
+	// the host's.
+	Arch    string    `json:"arch,omitempty"`
+	Mounts  []vmMount `json:"mounts,omitempty"`
+	SSHPort int       `json:"ssh_port,omitempty"` // netd's forward to its port 22
+	DenyLog string    `json:"deny_log,omitempty"` // netd's refusals
+	Rules   string    `json:"rules,omitempty"`    // netd's rules in network filtered
 	// Subnet is netd's guest network, kept across boots unless it clashes with a
 	// host network (guestNetwork).
 	Subnet string `json:"subnet,omitempty"`
@@ -295,6 +308,9 @@ func newVMState(o UpOptions) (*vmState, error) {
 		Name: o.Name, User: o.User, Hostname: o.Hostname, Base: filepath.Base(o.Disk.Dir),
 		Labels: vmLabels(o), CPUs: o.CPUs, MemMiB: o.MemMiB, DiskGiB: o.DiskGiB,
 		Nested: o.Nested, Balloon: o.Balloon, USB: o.USB, GPU: o.GPU, GPUMem: o.GPUMemMiB, Network: o.Network, DenyLog: o.DenyLog, Rules: o.RulesFile,
+	}
+	if Emulated(o.Arch) {
+		s.Arch = o.Arch
 	}
 	if s.CPUs == 0 {
 		s.CPUs = 2
@@ -528,7 +544,7 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 			return fmt.Errorf("vm %s: netd: %w", s.Name, err)
 		}
 	}
-	guestBin, err := ensureGuestBin(ctx, run)
+	guestBin, err := ensureGuestBin(ctx, run, s.Arch)
 	if err != nil {
 		return fmt.Errorf("vm %s: %w", s.Name, err)
 	}
@@ -588,6 +604,7 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 		USB:        s.USB,
 		GPU:        s.GPU,
 		Display:    vmScreens && hasFeature(s.Labels, DesktopFeature),
+		Arch:       s.Arch,
 	}
 	if s.GPU != "" {
 		spec.GPUMemMiB = GPUMemMiB(s.GPUMem)
@@ -618,7 +635,7 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 	} else {
 		spec.Vsock = true
 	}
-	cmdline, err := KernelCmdline(vmMachineCmdline, kv)
+	cmdline, err := KernelCmdline(machineCmdline(s.Arch), kv)
 	if err != nil {
 		return VMSpec{}, fmt.Errorf("vm %s: %w", s.Name, err)
 	}

@@ -16,11 +16,18 @@ set -eu
 cd "$(dirname "$0")"
 
 goarch=${1:-$(go env GOARCH 2>/dev/null || uname -m)}
+# name: the bundle's (vmassets-<name>.tar.xz, its record files); platform:
+# the one it is built for. tcg-arm64 is the emulator bundle (experimental):
+# qemu-system-aarch64 with TCG for an amd64 host (stage qemu-tcg).
+target=qemu-static jobs=
 case $goarch in
 amd64 | x86_64) goarch=amd64 qarch=x86_64 fdt=--disable-fdt ;;
 arm64 | aarch64) goarch=arm64 qarch=aarch64 fdt=--enable-fdt=internal ;;
+tcg-arm64) goarch=amd64 qarch=aarch64 fdt=--enable-fdt=internal target=qemu-tcg-static jobs=${QEMU_JOBS:-} ;;
 *) echo "qemu-static: no recipe for $goarch" >&2; exit 1 ;;
 esac
+name=$goarch
+[ "$target" = qemu-static ] || name=tcg-arm64
 
 docker buildx version >/dev/null 2>&1 || {
 	echo "qemu-static: needs docker with buildx (docker buildx version)" >&2
@@ -38,35 +45,35 @@ trap 'rm -rf "$tmp"' EXIT
 	tools/qemu-static/qemu-release-key.asc tools/qemu-static/devices \
 	tools/qemu-static/patches tools/qemu-static/licences) |
 	docker buildx build ${VMASSETS_BUILD_FLAGS:-} --platform "linux/$goarch" \
-		-f tools/release/Dockerfile --target qemu-static \
-		--build-arg QARCH=$qarch --build-arg QEMU_FDT=$fdt --build-arg GOARCH=$goarch \
+		-f tools/release/Dockerfile --target "$target" \
+		--build-arg QARCH=$qarch --build-arg QEMU_FDT=$fdt --build-arg GOARCH=$goarch --build-arg QEMU_JOBS=$jobs \
 		--output "type=local,dest=$tmp" -
 
-(cd "$tmp/$goarch" && sha256sum -c --quiet SHA256SUMS)
-(cd "$tmp" && sha256sum "vmassets-$goarch.tar.xz") > "$tmp/vmassets-$goarch.sha256"
+(cd "$tmp/$name" && sha256sum -c --quiet SHA256SUMS)
+(cd "$tmp" && sha256sum "vmassets-$name.tar.xz") > "$tmp/vmassets-$name.sha256"
 
 # Compare with what is recorded: the same VERSIONS must give the same
 # bundle (the build is reproducible), other VERSIONS need VMASSETS_UPDATE=1.
 mkdir -p out
-rm -rf "out/$goarch" "out/vmassets-$goarch.tar.xz" "out/rejected-$goarch"
+rm -rf "out/$name" "out/vmassets-$name.tar.xz" "out/rejected-$name"
 if [ "${VMASSETS_UPDATE:-}" = 1 ]; then
-	cp "$tmp/$goarch/VERSIONS" "vmassets-$goarch.versions"
-	cp "$tmp/vmassets-$goarch.sha256" "vmassets-$goarch.sha256"
-	echo "qemu-static: recorded vmassets-$goarch.versions and vmassets-$goarch.sha256"
-elif ! cmp -s "$tmp/$goarch/VERSIONS" "vmassets-$goarch.versions"; then
-	cp -R "$tmp" "out/rejected-$goarch"
-	diff -u "vmassets-$goarch.versions" "$tmp/$goarch/VERSIONS" >&2 || true
-	echo "qemu-static: the build's VERSIONS differ from vmassets-$goarch.versions" \
-		"(above); VMASSETS_UPDATE=1 takes them. The result: out/rejected-$goarch/" >&2
+	cp "$tmp/$name/VERSIONS" "vmassets-$name.versions"
+	cp "$tmp/vmassets-$name.sha256" "vmassets-$name.sha256"
+	echo "qemu-static: recorded vmassets-$name.versions and vmassets-$name.sha256"
+elif ! cmp -s "$tmp/$name/VERSIONS" "vmassets-$name.versions"; then
+	cp -R "$tmp" "out/rejected-$name"
+	diff -u "vmassets-$name.versions" "$tmp/$name/VERSIONS" >&2 || true
+	echo "qemu-static: the build's VERSIONS differ from vmassets-$name.versions" \
+		"(above); VMASSETS_UPDATE=1 takes them. The result: out/rejected-$name/" >&2
 	exit 1
-elif ! cmp -s "$tmp/vmassets-$goarch.sha256" "vmassets-$goarch.sha256"; then
-	cp -R "$tmp" "out/rejected-$goarch"
-	echo "qemu-static: same VERSIONS, another bundle than vmassets-$goarch.sha256:" \
-		"the build is not reproducible. The result: out/rejected-$goarch/" >&2
-	cat "$tmp/vmassets-$goarch.sha256" "vmassets-$goarch.sha256" >&2
+elif ! cmp -s "$tmp/vmassets-$name.sha256" "vmassets-$name.sha256"; then
+	cp -R "$tmp" "out/rejected-$name"
+	echo "qemu-static: same VERSIONS, another bundle than vmassets-$name.sha256:" \
+		"the build is not reproducible. The result: out/rejected-$name/" >&2
+	cat "$tmp/vmassets-$name.sha256" "vmassets-$name.sha256" >&2
 	exit 1
 fi
-cp -R "$tmp/$goarch" "out/$goarch"
-cp "$tmp/vmassets-$goarch.tar.xz" out/
-cat "vmassets-$goarch.sha256"
-ls -l "out/vmassets-$goarch.tar.xz"
+cp -R "$tmp/$name" "out/$name"
+cp "$tmp/vmassets-$name.tar.xz" out/
+cat "vmassets-$name.sha256"
+ls -l "out/vmassets-$name.tar.xz"

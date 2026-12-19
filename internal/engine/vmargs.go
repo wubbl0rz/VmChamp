@@ -66,6 +66,9 @@ type VMSpec struct {
 	// vmchamp-gpuview shows (DisplaySocket). Only libkrun on macOS has it
 	// (krunSpec); QEMU ignores it.
 	Display bool
+	// Arch is the guest's GOARCH if it is emulated (emulatedArgs), "" the
+	// host's.
+	Arch string
 }
 
 // VMDisk is a raw disk image. Serial is its virtio serial: the guest's
@@ -134,13 +137,20 @@ func qemuArgs(s VMSpec, vendor string) []string {
 		"-nodefaults", "-no-user-config", "-enable-kvm",
 		"-machine", "q35," + q35Off + ",memory-backend=mem",
 		"-cpu", cpu,
+	}
+	if Emulated(s.Arch) {
+		a = emulatedArgs(s)
+	}
+	a = append(a,
 		"-smp", strconv.Itoa(s.CPUs),
 		"-m", mem,
-		"-object", "memory-backend-memfd,id=mem,size=" + mem + ",share=on",
+		"-object", "memory-backend-memfd,id=mem,size="+mem+",share=on",
 		"-kernel", s.Kernel,
 		"-initrd", s.Initrd,
 		"-append", s.Cmdline,
-		"-global", "kvm-apic.vapic=false", // else it wants kvmvapic.bin
+	)
+	if !Emulated(s.Arch) {
+		a = append(a, "-global", "kvm-apic.vapic=false") // else it wants kvmvapic.bin
 	}
 	for i, d := range s.Disks {
 		id := "disk" + strconv.Itoa(i)

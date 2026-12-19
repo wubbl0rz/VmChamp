@@ -93,7 +93,7 @@ func layerSource(ctx context.Context, t *ui.Task, cli func() (*engineConn, error
 		}
 		l, err := engine.BuildVMLayer(ctx, engine.VMLayerOptions{
 			Base: src.disk, BaseName: filepath.Base(src.disk.Dir), Prekey: prekey, Features: fs.Names(),
-			User: p.User, Script: plan.LayerScript(p.User, layerKind(s), fs), CPUs: s.CPUs, MemMiB: s.MemMiB, Log: w, Spinner: sp,
+			User: p.User, Script: plan.LayerScript(p.User, layerKind(s), fs), CPUs: s.CPUs, MemMiB: s.MemMiB, Arch: s.Arch, Log: w, Spinner: sp,
 			Fresh: fresh,
 		})
 		resume()
