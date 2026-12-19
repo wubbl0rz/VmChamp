@@ -117,6 +117,9 @@ section after the version it tags).
 
 ### Internal
 
+- `setup features=desktop-gpu` (KEY=VALUE) works on a gpu=native machine;
+  it was refused as if the machine had no GPU (`features add` was fine).
+
 - e2e: main machines leave two slots for the stories beside them and the
   isolated story takes its two machines at once; VMCHAMP_LIVE_MACHINES
   below 3 is refused (5 machines deadlocked the nightly); "writes

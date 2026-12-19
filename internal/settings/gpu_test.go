@@ -125,6 +125,13 @@ func TestDesktopGPUNeedsGPU(t *testing.T) {
 	if err := s.SaveMisfit(h); err != nil {
 		t.Errorf("gpu native: %v", err)
 	}
+	// KEY=VALUE features=desktop-gpu on a gpu native machine (setFeatures).
+	if err := s.Set(h, "features", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set(h, "features", "desktop-gpu"); err != nil || s.Features != "desktop-gpu" {
+		t.Errorf("features=desktop-gpu, gpu native: %v %q", err, s.Features)
+	}
 	// Turned off later, desktop-gpu still on: refused the same.
 	if err := s.Set(h, "gpu", "off"); err != nil {
 		t.Fatal(err)

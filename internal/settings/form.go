@@ -482,7 +482,7 @@ func (s *Settings) setFeatures(h Host, a string) error {
 			return fmt.Errorf("no feature %s (there are: %s)", n, strings.Join(names, ", "))
 		}
 	}
-	try := &Settings{NoSudo: s.NoSudo, Backend: s.Backend, Distro: s.Distro, Nested: s.Nested, Features: strings.Join(fs, ",")}
+	try := &Settings{NoSudo: s.NoSudo, Backend: s.Backend, Distro: s.Distro, Nested: s.Nested, GPU: s.GPU, Features: strings.Join(fs, ",")}
 	if err := try.NoSudoConflict(h.GroupsOf); err != nil {
 		return err
 	}
