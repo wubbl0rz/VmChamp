@@ -26,6 +26,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/wubbl0rz/VmChamp/internal/bridge"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/project"
@@ -131,7 +132,7 @@ func runGPUCopy(ctx context.Context, args []string) error {
 			pw.CloseWithError(io.EOF)
 			done <- err
 		}()
-		got, err := gpuCopyRelay(bufio.NewReader(pr), gpuCopyStdout, fl.Arg(0))
+		got, err := gpuCopyRelay(bufio.NewReader(pr), gpuCopyStdout, os.Stderr, fl.Arg(0))
 		pr.CloseWithError(io.ErrClosedPipe)
 		<-done
 		if err != nil {
@@ -149,18 +150,26 @@ func runGPUCopy(ctx context.Context, args []string) error {
 	return nil
 }
 
-// gpuCopyRelay passes the machine's frames from r on to w, the text only
-// and nothing with clipboard=no (settings at path); got: a frame came.
+// gpuCopyRelay passes the machine's frames from r on to w: only text
+// vmchamp-copy would take (bridge.CheckText), nothing with clipboard=no
+// (settings at path); what it drops it says on log. got: a frame came.
 // An error only when w fails (the viewer is gone); the machine's side
 // ending or sending garbage ends it without one.
-func gpuCopyRelay(r *bufio.Reader, w io.Writer, path string) (got bool, err error) {
+func gpuCopyRelay(r *bufio.Reader, w, log io.Writer, path string) (got bool, err error) {
 	for {
 		b, err := guest.ReadCopyFrame(r)
 		if err != nil {
 			return got, nil
 		}
 		got = true
-		if b = guest.ClipText(b); b == nil || clipOffAt(path) {
+		if b == nil || clipOffAt(path) {
+			continue
+		}
+		if b, err = bridge.CheckText(b); err != nil {
+			fmt.Fprintf(log, "clipboard: a copy in the machine not taken: %v\n", err)
+			continue
+		}
+		if len(b) == 0 {
 			continue
 		}
 		if err := guest.WriteCopyFrame(w, b); err != nil {

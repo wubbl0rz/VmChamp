@@ -11,5 +11,10 @@
 //   - Server.Authorize: a check of each call's RPC header (AUTH_SYS);
 //   - denied replies: reject_stat 0/1 and a big-endian auth_stat, as
 //     RFC 5531 and XDR want (go-nfs sent its internal code, little-endian);
-//   - helpers.CachingHandler moved into this package.
+//   - helpers.CachingHandler moved into this package;
+//   - Serve waits and retries when Accept runs out of descriptors (it
+//     returned, ending the share); Server.MaxConns caps connections;
+//   - a call Authorize refuses is skipped, not buffered; FSINFO offers
+//     1 MiB reads and writes (rtmax/wtmax were 1 GiB), READ serves at
+//     most 1 MiB (was 16) and a request may be 1 MiB + 64 KiB.
 package nfs3

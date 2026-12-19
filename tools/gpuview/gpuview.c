@@ -96,6 +96,8 @@
 #include "icon.h"
 #include "cmdkeys.h"
 #include "view.h"
+#include "bounds.h"
+#include "cliptext.h"
 #ifdef __APPLE__
 void mac_menu_keys(void); /* gpuview_mac.m */
 #include "scancode.h"
@@ -131,6 +133,7 @@ static const SourceOps *src = NULL;
 static SDL_Mutex *q_lock;
 static Cmd *q_head, **q_tail = &q_head;
 static bool q_woken;
+static size_t q_bytes; /* the data of the commands not yet taken */
 static Uint32 ev_wake, ev_paste_done, ev_quit, ev_clip_ack, ev_clip_end;
 
 Cmd *view_cmd(CmdKind kind, size_t len)
@@ -151,6 +154,7 @@ void view_post(Cmd *c)
 	SDL_LockMutex(q_lock);
 	*q_tail = c;
 	q_tail = &c->next;
+	q_bytes += c->len;
 	bool wake = !q_woken;
 	q_woken = true;
 	SDL_UnlockMutex(q_lock);
@@ -167,8 +171,17 @@ static Cmd *take_cmds(void)
 	q_head = NULL;
 	q_tail = &q_head;
 	q_woken = false;
+	q_bytes = 0;
 	SDL_UnlockMutex(q_lock);
 	return c;
+}
+
+size_t view_queued(void)
+{
+	SDL_LockMutex(q_lock);
+	size_t n = q_bytes;
+	SDL_UnlockMutex(q_lock);
+	return n;
 }
 
 static void cmd_free(Cmd *c)
@@ -674,9 +687,10 @@ static bool surf_upload(Surf *s)
  * many, the two closest become one. */
 static void surf_damage(Surf *s, int y, int h)
 {
-	if (!s->base || h <= 0)
+	/* only rows of the frame: the numbers come from the source */
+	if (!s->base || h <= 0 || y >= s->h || (int64_t)y + h <= 0)
 		return;
-	int a = y, b = y + h;
+	int a = MAX_(y, 0), b = (int)MIN_((int64_t)y + h, (int64_t)s->h);
 	int i = 0;
 	while (i < s->nb && s->b1[i] < a)
 		i++;
@@ -859,6 +873,13 @@ static bool dmabuf_map(Dmabuf *d)
 		return false;
 	}
 	size_t len = (size_t)d->offs[0] + (size_t)d->strides[0] * d->bh;
+	struct stat st;
+	if (fstat(d->fd[0], &st) < 0 || !map_fits(S_ISREG(st.st_mode), st.st_size, len)) {
+		if (!V.warned)
+			fprintf(stderr, "warning: cannot map the GPU frame · the buffer is shorter than %zu bytes\n", len);
+		V.warned = true;
+		return false;
+	}
 	void *base = mmap(NULL, len, PROT_READ, MAP_SHARED, d->fd[0], 0);
 	if (base == MAP_FAILED) {
 		if (!V.warned)
@@ -982,7 +1003,7 @@ static void update_mem(Cmd *c)
 	S.copied += c->len;
 	Surf *s = &heap;
 	int bpp = (c->fmt >> 24) / 8;
-	if (V.surf != s || !s->base || c->fmt != s->fmt || c->x + c->w > s->w || c->y + c->h > s->h)
+	if (V.surf != s || !s->base || c->fmt != s->fmt || !rect_in(c->x, c->y, c->w, c->h, s->w, s->h))
 		return;
 	for (int r = 0; r < c->h; r++)
 		memcpy(s->base + (size_t)(c->y + r) * s->stride + (size_t)c->x * bpp, c->data + (size_t)r * c->stride,
@@ -1029,6 +1050,10 @@ static void scanout_map(Cmd *c)
 	}
 	surf_clear(e);
 	size_t len = c->off + (size_t)c->stride * c->h;
+	if (!map_fits(S_ISREG(st.st_mode), st.st_size, len)) {
+		fprintf(stderr, "warning: cannot map the frame · the memory is shorter than %zu bytes\n", len);
+		return;
+	}
 	void *base = mmap(NULL, len, PROT_READ, MAP_SHARED, fd, 0);
 	if (base == MAP_FAILED) {
 		fprintf(stderr, "warning: cannot map the frame · %s\n", strerror(errno));
@@ -1458,7 +1483,7 @@ static void soft_render(void)
 		V.soft_full = true;
 	Surf *s = frame_surf();
 	SDL_PixelFormat sf = s && s->base ? sdl_fmt(s->fmt) : SDL_PIXELFORMAT_UNKNOWN;
-	if (sf == SDL_PIXELFORMAT_UNKNOWN || V.w <= 0 || V.h <= 0 || V.sx + V.w > s->w || V.sy + V.h > s->h) {
+	if (sf == SDL_PIXELFORMAT_UNKNOWN || V.w <= 0 || V.h <= 0 || !rect_in(V.sx, V.sy, V.w, V.h, s->w, s->h)) {
 		if (s && s->base && !V.warned && V.w > 0) {
 			fprintf(stderr, "warning: cannot show the frame · pixel format 0x%08x, %dx%d stride %d\n", s->fmt,
 				s->w, s->h, s->stride);
@@ -1662,7 +1687,7 @@ static void dump_soft(void)
 {
 	Surf *s = frame_surf();
 	SDL_PixelFormat sf = s && s->base ? sdl_fmt(s->fmt) : SDL_PIXELFORMAT_UNKNOWN;
-	if (sf == SDL_PIXELFORMAT_UNKNOWN || V.sx + V.w > s->w || V.sy + V.h > s->h)
+	if (sf == SDL_PIXELFORMAT_UNKNOWN || V.w <= 0 || V.h <= 0 || !rect_in(V.sx, V.sy, V.w, V.h, s->w, s->h))
 		return;
 	uint8_t *px = SDL_malloc((size_t)V.w * V.h * 4);
 	if (!px)
@@ -2514,7 +2539,16 @@ static void handle_cmd(Cmd *c)
 				fprintf(stderr, "clipboard: %zu bytes from the guest dropped (no focus)\n", c->len);
 			break;
 		}
-		char *t = SDL_strndup((const char *)c->data, c->len);
+		/* vmchamp-copy's rules, whatever the source (cliptext.h) */
+		size_t keep;
+		char why[96];
+		if (!cliptext_check((const char *)c->data, c->len, &keep, why, sizeof(why))) {
+			fprintf(stderr, "warning: clipboard: a copy in the machine not taken · %s\n", why);
+			break;
+		}
+		if (!keep)
+			break;
+		char *t = SDL_strndup((const char *)c->data, keep);
 		/* What the host has already (the guest's echo of a paste):
 		 * left as it is. */
 		char *have = t && SDL_HasClipboardText() ? SDL_GetClipboardText() : NULL;

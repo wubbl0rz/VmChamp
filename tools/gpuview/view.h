@@ -68,6 +68,10 @@ typedef struct Cmd {
 Cmd *view_cmd(CmdKind kind, size_t len);
 /* Hands it to the core (any thread). */
 void view_post(Cmd *c);
+/* The bytes of data of the commands posted that the core has not taken
+ * yet (any thread); a source holds back frame data beyond QUEUE_MAX
+ * (bounds.h). */
+size_t view_queued(void);
 
 typedef struct {
 	const char *name;

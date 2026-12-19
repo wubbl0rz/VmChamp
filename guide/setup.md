@@ -216,7 +216,7 @@ built into vmchamp. Base disks are made in a builder VM. Where AppArmor
 restricts user namespaces, see [AppArmor and virtiofsd](self.md#apparmor-and-virtiofsd).
 
 On a Mac it is libkrun instead of QEMU, also built in, and needs Apple Silicon
-and macOS 14 ([macOS](install.md#macos)).
+and macOS 15 ([macOS](install.md#macos)).
 
 ### Backend container
 
@@ -250,7 +250,8 @@ one. If you have no access to a picked device on the host, setup asks
 when it saves. The setting keeps
 `vendor:product:serial` (`vmchamp setup devices=0fcf:1009:A1B2`,
 `devices=none`): a device without a serial is picked only while just one
-of its kind is plugged in. Not on a Mac: macOS keeps USB devices to itself.
+of its kind is plugged in. On a Mac vm machines get them over USB/IP
+([USB devices](macos.md#usb-devices)).
 
 - **Live.** While the machine runs, vmchamp plugs a picked device in when
   it appears and out when it goes, also after a replug. `vmchamp status`
@@ -309,9 +310,10 @@ shows in vmchamp's viewer ([start --desktop](start.md#the-desktop-of-a-gpu-machi
   user may open (group `render`). Without such a node `setup` refuses
   `gpu=native` and names what is missing, as `backend=vm` without KVM.
   `vmchamp status` shows the setting with its GPU memory budget. With Landlock (Linux 5.13+, active in
-  `/sys/kernel/security/lsm`) QEMU runs confined: files only in the
-  machine's own dirs, its base, `/dev/kvm` and that one render node.
-  Without it `start` warns and QEMU runs with seccomp only.
+  `/sys/kernel/security/lsm`) QEMU runs confined: it writes only its own
+  disk and runtime files, reads its base, and opens `/dev/kvm` and that one
+  render node. It can still reach your sockets (session bus, ssh agent).
+  Without Landlock `start` warns and QEMU runs with seccomp only.
 - **Machine:** CachyOS (its Mesa has `amdgpu-virtio`); the feature
   `desktop-gpu` brings the desktop, CachyOS's KDE.
 - **Trust:** the machine's programs send command buffers to the host's GPU

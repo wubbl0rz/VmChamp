@@ -15,7 +15,7 @@ Options:
   -y, --yes               do not ask; a new machine takes the proposed settings
   --no                    answer no to each question: keep the machine as it is
   --recreate              rebuild the machine on the newest base; keep the home
-  --desktop               open its desktop in a viewer too (feature desktop)
+  --desktop               show its desktop too (feature desktop or desktop-gpu)
   --no-viewer             with --desktop: only forward it, until Ctrl+C
   --verbose               show the full build output
   -m, --machine NAME|DIR  the machine, not the one of this directory
@@ -139,7 +139,10 @@ never opens one.
   chooses).
   Without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, as over ssh)
   `--desktop` fails and names `--no-viewer`.
-- On a Mac vmchamp has no viewer of its own: `brew install tiger-vnc`. That
+- On a Mac a vm machine on Debian or Ubuntu shows its desktop on its own
+  screen in `vmchamp-gpuview`, built in ([macOS](macos.md#the-desktop)).
+  For the other desktops (container machines, other distros) vmchamp has
+  no viewer of its own there: `brew install tiger-vnc`. That
   one draws the desktop into a quarter of its window on a Retina display, so
   vmchamp runs a copy of it from a small app in its cache, which turns Retina
   off for it: the size is right, the text a little soft. An updated viewer

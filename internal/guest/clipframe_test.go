@@ -39,3 +39,24 @@ func TestCopyFrames(t *testing.T) {
 		}
 	}
 }
+
+// A frame line from the machine is read only up to copyLineMax bytes, and
+// is only digits.
+func TestReadCopyFrameLine(t *testing.T) {
+	in := bytes.NewReader(bytes.Repeat([]byte("1"), 1<<20))
+	r := bufio.NewReader(in)
+	if _, err := ReadCopyFrame(r); err == nil || err == io.EOF {
+		t.Errorf("a line without end: %v, want an error", err)
+	}
+	if used := 1<<20 - in.Len() - r.Buffered(); used > 16 {
+		t.Errorf("read %d bytes of a line without end, want at most 16", used)
+	}
+	for _, bad := range []string{"+5\nabcde", " 5\nabcde", "5 \nabcde", "0x5\nabcde", "\n", "000000000000000000005\nabcde"} {
+		if b, err := ReadCopyFrame(bufio.NewReader(strings.NewReader(bad))); err == nil || err == io.EOF {
+			t.Errorf("%q: %q, %v; want an error", bad, b, err)
+		}
+	}
+	if b, err := ReadCopyFrame(bufio.NewReader(strings.NewReader("005\nabcde"))); err != nil || string(b) != "abcde" {
+		t.Errorf("005: %q, %v", b, err)
+	}
+}

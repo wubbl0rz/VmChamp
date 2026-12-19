@@ -375,6 +375,9 @@ func (c *captured) async(ctx context.Context, t usbip.Transfer, typ int) ([]byte
 	}
 	off := 0
 	if typ == C.LIBUSB_TRANSFER_TYPE_CONTROL {
+		if err := controlLen(n); err != nil {
+			return nil, 0, err
+		}
 		off = 8
 	}
 	size := off + n

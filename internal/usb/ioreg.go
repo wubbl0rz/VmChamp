@@ -52,7 +52,7 @@ func ioregDevice(m map[string]any) (Device, bool) {
 	loc, ok1 := plistInt(m, "locationID")
 	ven, ok2 := plistInt(m, "idVendor")
 	prod, ok3 := plistInt(m, "idProduct")
-	if !ok1 || !ok2 || !ok3 || ven > 0xffff || prod > 0xffff || loc > 0xffffffff {
+	if !ok1 || !ok2 || !ok3 || ven < 0 || ven > 0xffff || prod < 0 || prod > 0xffff || loc < 0 || loc > 0xffffffff {
 		return Device{}, false
 	}
 	cls, _ := plistInt(m, "bDeviceClass")

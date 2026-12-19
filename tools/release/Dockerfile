@@ -156,6 +156,7 @@ ARG QARCH
 ARG QEMU_FDT
 ARG GLIB_VERSION
 ARG GLIB_SHA256
+ARG VIRGLRENDERER_VERSION
 ARG VIRGLRENDERER_COMMIT
 ARG LIBDRM_VERSION
 ARG LIBDRM_SHA256
@@ -198,7 +199,8 @@ RUN --network=none if [ "${QARCH}" = x86_64 ]; then cd /src/virglrenderer && \
       /tmp/drm_mem_budget_test && rm /tmp/drm_mem_budget_test && \
       meson setup b --prefix=/opt/dep --libdir=lib --buildtype=release --default-library=static -Dplatforms= \
         -Ddrm-renderers=amdgpu-experimental -Dvenus=false -Dvideo=false -Dtests=false -Dtracing=none >/dev/null && \
-      ninja -C b install >/dev/null && cd .. && rm -rf virglrenderer; fi
+      ninja -C b install >/dev/null && mkdir -p /opt/lic/virglrenderer && cp COPYING /opt/lic/virglrenderer/ && \
+      cd .. && rm -rf virglrenderer; fi
 COPY --from=qemu-src /dl/qemu-${QEMU_VERSION}.tar.xz /src/
 RUN --network=none cd /src && echo "${QEMU_SHA256}  qemu-${QEMU_VERSION}.tar.xz" | sha256sum -c && tar xf qemu-${QEMU_VERSION}.tar.xz
 WORKDIR /src/qemu-${QEMU_VERSION}
@@ -237,6 +239,32 @@ RUN --network=none make -j"$(nproc)" && make install && strip /opt/qemu/bin/qemu
 RUN --network=none mkdir -p /opt/share && if [ "${QARCH}" = x86_64 ]; then \
       cp /opt/qemu/share/qemu/bios-256k.bin /opt/qemu/share/qemu/linuxboot_dma.bin /opt/share/; fi && \
     apk info -v 2>/dev/null | sort > /opt/apk-qemu.txt
+# The licence texts of what qemu-system and its ROM are made of, for the
+# bundle's THIRD-PARTY.txt (tools/release/third-party.sh): from the
+# sources above; the Alpine libraries' from tools/qemu-static/licences,
+# which must be of the versions linked (else this fails: run
+# tools/qemu-static/licences.sh).
+COPY tools/release/third-party.sh /usr/local/bin/
+COPY tools/qemu-static/licences/ /lic/
+RUN --network=none set -e; t=third-party.sh; q=/src/qemu-${QEMU_VERSION}; l=/tmp/lic; mkdir -p $l; \
+    tar -xf /src/glib-${GLIB_VERSION}.tar.xz -C $l glib-${GLIB_VERSION}/COPYING glib-${GLIB_VERSION}/LICENSES; \
+    { $t section "QEMU ${QEMU_VERSION}" "GPL-2.0-only, parts GPL-2.0-or-later, LGPL, BSD, MIT (its LICENSE)" $q/LICENSE $q/COPYING $q/COPYING.LIB; \
+      if [ "${QARCH}" = x86_64 ]; then \
+        $t section "SeaBIOS (bios-256k.bin, QEMU ${QEMU_VERSION}'s roms/seabios)" LGPL-3.0-only $q/roms/seabios/COPYING.LESSER $q/roms/seabios/COPYING; fi; \
+      if [ "${QARCH}" = aarch64 ]; then \
+        $t section "dtc (libfdt, QEMU ${QEMU_VERSION}'s subprojects/dtc)" "GPL-2.0-or-later OR BSD-2-Clause" \
+          $(ls -d $q/subprojects/dtc/* | grep -E '/(README.license|BSD-2-Clause|GPL)$'); fi; \
+      $t section "GLib ${GLIB_VERSION}" "LGPL-2.1-or-later (LICENSES: of single files)" $l/glib-${GLIB_VERSION}/COPYING $l/glib-${GLIB_VERSION}/LICENSES/*; \
+      if [ "${QARCH}" = x86_64 ]; then \
+        tar -xf /src/libdrm-${LIBDRM_VERSION}.tar.xz -C $l libdrm-${LIBDRM_VERSION}/xf86drm.c libdrm-${LIBDRM_VERSION}/amdgpu/amdgpu_device.c; \
+        tar -xf /src/libepoxy-${LIBEPOXY_VERSION}.tar.xz -C $l libepoxy-${LIBEPOXY_VERSION}/COPYING; \
+        $t section "virglrenderer ${VIRGLRENDERER_VERSION}" MIT /opt/lic/virglrenderer/COPYING; \
+        $t comment "libdrm ${LIBDRM_VERSION} (no licence file: its sources' comments)" MIT \
+          $l/libdrm-${LIBDRM_VERSION}/xf86drm.c $l/libdrm-${LIBDRM_VERSION}/amdgpu/amdgpu_device.c; \
+        $t section "libepoxy ${LIBEPOXY_VERSION}" MIT $l/libepoxy-${LIBEPOXY_VERSION}/COPYING; fi; \
+      $t alpine /lic musl:musl-dev pcre2:pcre2-static zlib:zlib-static libffi:libffi-dev pixman:pixman-static \
+        libseccomp:libseccomp-static libusb:libusb-dev; \
+    } > /opt/third-party-qemu.txt; rm -rf $l
 
 FROM ${RUST} AS virtiofsd
 RUN apk upgrade --no-cache && apk add --no-cache git libcap-ng-static libseccomp-static musl-dev
@@ -251,6 +279,16 @@ RUN RUSTFLAGS='-C target-feature=+crt-static -C link-self-contained=yes' \
     cargo build --locked --release --target "$(uname -m)-unknown-linux-musl" && \
     cp "target/$(uname -m)-unknown-linux-musl/release/virtiofsd" /virtiofsd && strip /virtiofsd && \
     { rustc --version; apk info -v 2>/dev/null | sort; } > /apk-virtiofsd.txt && rm -rf target
+# Licence texts (see the qemu stage): virtiofsd's, every crate it links,
+# the Alpine libraries, the Rust standard library (vhost-device-vsock's
+# too: the same Rust).
+COPY tools/release/third-party.sh /usr/local/bin/
+COPY tools/qemu-static/licences/ /lic/
+RUN --network=none set -e; t=third-party.sh; \
+    { $t section "virtiofsd ${VIRTIOFSD_TAG}" "Apache-2.0 AND BSD-3-Clause" $(ls -d /src/* | grep -E '/LICENSE[^/]*$'); \
+      $t crates virtiofsd "$(uname -m)-unknown-linux-musl" /src; \
+      $t alpine /lic libseccomp:libseccomp-static libcap-ng:libcap-ng-static; \
+      $t rust; } > /third-party-virtiofsd.txt
 
 # rust-vmm's vhost-device-vsock at a commit of main (v0.3.0 loses vsock
 # after a reboot inside), with vmchamp's patches
@@ -267,6 +305,13 @@ RUN RUSTFLAGS='-C target-feature=+crt-static -C link-self-contained=yes' \
     cargo build --locked --release -p vhost-device-vsock --target "$(uname -m)-unknown-linux-musl" && \
     cp "target/$(uname -m)-unknown-linux-musl/release/vhost-device-vsock" /vhost-device-vsock && strip /vhost-device-vsock && \
     rustc --version > /rustc-vsock.txt && rm -rf target
+# Licence texts (see the qemu stage): vhost-device's and every crate
+# vhost-device-vsock links.
+ARG VSOCK_VERSION
+COPY tools/release/third-party.sh /usr/local/bin/
+RUN --network=none set -e; t=third-party.sh; \
+    { $t section "vhost-device-vsock ${VSOCK_VERSION}" "Apache-2.0 OR BSD-3-Clause" $(ls -d /src/* | grep -E '/LICENSE[^/]*$'); \
+      $t crates vhost-device-vsock "$(uname -m)-unknown-linux-musl" /src vhost-device-vsock; } > /third-party-vsock.txt
 
 FROM ${ALPINE} AS pack
 RUN apk add --no-cache tar xz
@@ -290,10 +335,11 @@ ARG LIBEPOXY_VERSION
 ARG LIBEPOXY_SHA256
 COPY --from=qemu /opt/qemu/bin/qemu-system-${QARCH} /out/${GOARCH}/
 COPY --from=qemu /opt/share/ /out/${GOARCH}/share/
-COPY --from=qemu /opt/apk-qemu.txt /
-COPY --from=virtiofsd /virtiofsd /apk-virtiofsd.txt /
-COPY --from=vsock /vhost-device-vsock /rustc-vsock.txt /
+COPY --from=qemu /opt/apk-qemu.txt /opt/third-party-qemu.txt /
+COPY --from=virtiofsd /virtiofsd /apk-virtiofsd.txt /third-party-virtiofsd.txt /
+COPY --from=vsock /vhost-device-vsock /rustc-vsock.txt /third-party-vsock.txt /
 COPY tools/qemu-static/patches/*.patch /patches/
+COPY tools/release/third-party.sh /usr/local/bin/
 # status reads the "qemu <version>", "virtiofsd <tag>" and
 # "vhost-device-vsock <version>" lines of VERSIONS (engine.parseVersions),
 # without extracting the bundle.
@@ -310,9 +356,21 @@ RUN --network=none set -e; d=/out/${GOARCH}; cp /virtiofsd /vhost-device-vsock $
       echo; echo "# apk, qemu stage"; cat /apk-qemu.txt; \
       echo; echo "# virtiofsd stage"; cat /apk-virtiofsd.txt; \
       echo; echo "# vhost-device-vsock stage"; cat /rustc-vsock.txt; } > $d/VERSIONS; \
+    { echo "Licences of the programs in this bundle and of what they link in (vmchamp's"; \
+      echo "THIRD-PARTY.md, \"The programs in the bundle\"; VERSIONS has every version)."; \
+      echo "qemu-system-${QARCH}: QEMU, its ROMs, GLib, the GPU libraries (amd64) and Alpine's"; \
+      echo "libraries; virtiofsd and vhost-device-vsock: their crates, Rust's standard library"; \
+      echo "(and the musl of its musl target), virtiofsd also libseccomp and libcap-ng. libgcc"; \
+      echo "and libatomic (GCC) are GPL-3.0-or-later WITH GCC-exception-3.1, which asks for"; \
+      echo "nothing here. The source of the GPL and LGPL parts is in each release's"; \
+      echo "vmchamp-<version>-sources.tar.xz."; \
+      cat /third-party-qemu.txt /third-party-virtiofsd.txt /third-party-vsock.txt; } > $d/THIRD-PARTY.txt; \
+    third-party.sh check $d/THIRD-PARTY.txt QEMU GLib musl pcre2 zlib libffi pixman libseccomp libusb libcap-ng \
+      virtiofsd vhost-device-vsock Rust; \
+    if [ "${QARCH}" = x86_64 ]; then third-party.sh check $d/THIRD-PARTY.txt SeaBIOS virglrenderer libdrm libepoxy; fi; \
     cd $d && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | sort | xargs sha256sum > SHA256SUMS; \
     find . -exec touch -h -d @0 {} +; \
-    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - SHA256SUMS VERSIONS share qemu-system-${QARCH} vhost-device-vsock virtiofsd | \
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - SHA256SUMS THIRD-PARTY.txt VERSIONS share qemu-system-${QARCH} vhost-device-vsock virtiofsd | \
       xz -9 -T1 -c > /out/vmassets-${GOARCH}.tar.xz
 
 # tools/qemu-static/build.sh's target: the bundle and its unpacked
@@ -426,6 +484,11 @@ RUN --network=none set -e; cd /tmp && tar xzf /dl/libvncserver-${LIBVNC_VERSION}
     cp include/rfb/*.h b/include/rfb/rfbconfig.h /opt/vnc/include/rfb/; cd /tmp && rm -rf libvncserver-LibVNCServer-${LIBVNC_VERSION}
 COPY tools/gpuview/ /src/
 WORKDIR /src
+# src_vnc_test.c: the VNC source's frame handling (a fake rfbClient).
+RUN --network=none set -e; export PKG_CONFIG_PATH=/opt/glib/lib/pkgconfig:/opt/sdl/lib/pkgconfig; \
+    gcc -O1 -Wall -Werror -o /tmp/src_vnc_test src_vnc_test.c keymap.c $(pkg-config --cflags sdl3) -I/opt/vnc/include \
+      /opt/vnc/lib/libvncclient.a -L/opt/sdl/lib $(pkg-config --static --libs sdl3) -lz -lm -pthread -ldl; \
+    /tmp/src_vnc_test; rm /tmp/src_vnc_test
 # -ffile-prefix-map, no build id, stripped: the same bytes for the same
 # packages. Only libc and libm dynamic, else it fails.
 RUN --network=none set -e; export PKG_CONFIG_PATH=/opt/glib/lib/pkgconfig:/opt/sdl/lib/pkgconfig; \
@@ -442,6 +505,27 @@ RUN --network=none set -e; export PKG_CONFIG_PATH=/opt/glib/lib/pkgconfig:/opt/s
       echo "gpuview links $links"; \
     } > /gpuview.txt; \
     dpkg-query -W -f '${Package}-${Version}\n' | sort > /dpkg-gpuview.txt
+# The licence texts of what vmchamp-gpuview links (tools/release/third-party.sh):
+# from the tarballs above and Ubuntu's copyright files of the -dev packages
+# whose static libraries (and libwayland's header) go in.
+COPY tools/release/third-party.sh /usr/local/bin/
+RUN --network=none set -e; t=third-party.sh; l=/tmp/lic; mkdir -p $l; cd $l; \
+    s=SDL3-${SDL3_VERSION}; g=glib-${GLIB_VERSION}; v=libvncserver-LibVNCServer-${LIBVNC_VERSION}; \
+    tar -xzf /dl/$s.tar.gz $s/LICENSE.txt $s/src/video/yuv2rgb/LICENSE $s/wayland-protocols; \
+    tar -xf /dl/$g.tar.xz $g/COPYING $g/LICENSES; tar -xzf /dl/libvncserver-${LIBVNC_VERSION}.tar.gz $v/COPYING; \
+    deb() { echo "(Ubuntu's $1 $(dpkg-query -W -f '${Version}' "$1"))"; }; \
+    { $t section "SDL3 ${SDL3_VERSION}" Zlib $s/LICENSE.txt; \
+      $t section "SDL3 ${SDL3_VERSION} (its yuv2rgb)" BSD-3-Clause $s/src/video/yuv2rgb/LICENSE; \
+      $t xmlcopyright "SDL3 ${SDL3_VERSION} (its Wayland protocol code)" MIT $s/wayland-protocols/*.xml; \
+      $t section "GLib ${GLIB_VERSION}" "LGPL-2.1-or-later (LICENSES: of single files)" $g/COPYING $g/LICENSES/*; \
+      $t section "LibVNCServer ${LIBVNC_VERSION} (libvncclient)" GPL-2.0-or-later $v/COPYING; \
+      $t note "keycodemapdb (vmchamp-gpuview's key table, keymap.h)" GPL-2.0-or-later \
+        "keymap.h is generated with keycodemapdb (https://gitlab.com/keycodemap/keycodemapdb, as shipped in QEMU's subprojects/keycodemapdb), used under GPL-2.0-or-later; the GPL-2.0 text is LibVNCServer's COPYING above."; \
+      $t section "libffi $(deb libffi-dev)" "see the text" /usr/share/doc/libffi-dev/copyright; \
+      $t section "PCRE2 $(deb libpcre2-dev)" "see the text" /usr/share/doc/libpcre2-dev/copyright; \
+      $t section "zlib $(deb zlib1g-dev)" "see the text" /usr/share/doc/zlib1g-dev/copyright; \
+      $t section "libwayland $(deb libwayland-dev) (only its header wayland-util.h)" "see the text" /usr/share/doc/libwayland-dev/copyright; \
+    } > /third-party-gpuview.txt; cd / && rm -rf $l
 
 FROM ${ALPINE} AS viewer-pack
 RUN apk add --no-cache tar xz
@@ -456,7 +540,8 @@ ARG MESON_VERSION
 ARG MESON_SHA256
 ARG LIBVNC_VERSION
 ARG LIBVNC_SHA256
-COPY --from=gpuview /vmchamp-gpuview /gpuview.txt /dpkg-gpuview.txt /
+COPY --from=gpuview /vmchamp-gpuview /gpuview.txt /dpkg-gpuview.txt /third-party-gpuview.txt /
+COPY tools/release/third-party.sh /usr/local/bin/
 # engine reads the "sdl3 <version>" line of VERSIONS.
 RUN --network=none set -e; d=/out/${GOARCH}; mkdir -p $d; cp /vmchamp-gpuview $d/; chmod 0755 $d/vmchamp-gpuview; \
     { echo "sdl3 ${SDL3_VERSION} sha256:${SDL3_SHA256}"; \
@@ -466,9 +551,17 @@ RUN --network=none set -e; d=/out/${GOARCH}; mkdir -p $d; cp /vmchamp-gpuview $d
       echo "image ${ALPINE} (pack)"; \
       cat /gpuview.txt; echo "image ${UBUNTU} (gpuview)"; \
       echo; echo "# dpkg, gpuview stage"; cat /dpkg-gpuview.txt; } > $d/VERSIONS; \
-    cd $d && sha256sum VERSIONS vmchamp-gpuview > SHA256SUMS; \
+    { echo "Licences of what vmchamp-gpuview links in (vmchamp's THIRD-PARTY.md, \"The viewer"; \
+      echo "bundle\"; VERSIONS has every version). vmchamp-gpuview itself is vmchamp's"; \
+      echo "(GPL-3.0-or-later). It links SDL3, GLib, libvncclient and Ubuntu's libffi, PCRE2"; \
+      echo "and zlib statically, only glibc dynamically; libgcc (GCC) is GPL-3.0-or-later"; \
+      echo "WITH GCC-exception-3.1, which asks for nothing here. The source of the GPL and LGPL"; \
+      echo "parts is in each release's vmchamp-<version>-sources.tar.xz."; \
+      cat /third-party-gpuview.txt; } > $d/THIRD-PARTY.txt; \
+    third-party.sh check $d/THIRD-PARTY.txt SDL3 GLib LibVNCServer keycodemapdb libffi PCRE2 zlib libwayland; \
+    cd $d && sha256sum THIRD-PARTY.txt VERSIONS vmchamp-gpuview > SHA256SUMS; \
     find . -exec touch -h -d @0 {} +; \
-    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - SHA256SUMS VERSIONS vmchamp-gpuview | \
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - SHA256SUMS THIRD-PARTY.txt VERSIONS vmchamp-gpuview | \
       xz -9 -T1 -c > /out/viewer-${GOARCH}.tar.xz
 
 # tools/viewer-static/build.sh's target.
@@ -568,7 +661,10 @@ COPY --from=bundle /bundle/vmassets-${GOARCH}.tar.xz internal/engine/vmassets/
 COPY --from=viewer-bundle /bundle/viewer-${GOARCH}.tar.xz internal/engine/viewer/
 ARG VERSION
 # THIRD-PARTY-GO.txt is the binary's (the licences of what it links).
-RUN --network=none go run ./tools/licences -check && \
+# The bundles carry the licence texts of their parts (THIRD-PARTY.txt).
+RUN --network=none tools/release/third-party.sh check-bundle internal/engine/vmassets/vmassets-${GOARCH}.tar.xz && \
+    tools/release/third-party.sh check-bundle internal/engine/viewer/viewer-${GOARCH}.tar.xz && \
+    go run ./tools/licences -check && \
     GOOS=linux GOARCH=${GOARCH} go build -trimpath -tags vmassets,viewer \
       -ldflags "-X github.com/wubbl0rz/VmChamp/internal/version.release=${VERSION}" \
       -o /out/vmchamp-linux-${GOARCH} ./cmd/vmchamp && \
@@ -583,6 +679,7 @@ FROM src AS build-darwin
 COPY --from=darwin-bundle /bundle/vmassets-darwin-arm64.tar.xz internal/engine/vmassets/
 ARG VERSION
 RUN --network=none set -e; ld="-X github.com/wubbl0rz/VmChamp/internal/version.release=${VERSION}"; \
+    tools/release/third-party.sh check-bundle internal/engine/vmassets/vmassets-darwin-arm64.tar.xz; \
     mkdir -p internal/engine/guestbin; \
     GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$ld" -o internal/engine/guestbin/vmchamp-linux-arm64 ./cmd/vmchamp; \
     xz -9 -T1 internal/engine/guestbin/vmchamp-linux-arm64; \

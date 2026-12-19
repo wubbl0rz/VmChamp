@@ -1,3 +1,6 @@
+// Changed from nfs_onread.go of github.com/willscott/go-nfs v0.1.0 (Apache-2.0,
+// LICENSE in this directory) for vmchamp; doc.go lists the changes.
+
 package nfs3
 
 import (
@@ -24,8 +27,9 @@ type nfsReadResponse struct {
 	Data  []byte
 }
 
-// MaxRead is the advertised largest buffer the server is willing to read
-const MaxRead = 1 << 24
+// MaxRead is the largest READ FSINFO offers (rtmax) and serves: the Mac
+// mounts with rsize=1048576, and each READ in flight holds this much.
+const MaxRead = 1 << 20
 
 func onRead(ctx context.Context, w *response, userHandle Handler) error {
 	w.errorFmt = opAttrErrorFormatter

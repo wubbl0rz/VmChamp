@@ -64,7 +64,8 @@ Fields of `--json` worth knowing:
   exits 0 once handed over (safe in hooks), 1 only for a usage error;
   `--test` prints the way it went and exits 1 if it reached nobody.
   `--popup` (experimental) shows it in a vmchamp window with
-  an OK button on the host's X display, else as a notice; use it only
+  an OK button on the host's X display (on a Mac a dialog), else as a
+  notice; use it only
   when the user asks for it.
   `-` as the only word reads the text from stdin (first 4 KiB, what
   comes in 5 s, lines joined; empty: no notice, exit 0), e.g.
@@ -115,8 +116,9 @@ work in every network mode, also closed.
 ### The desktop (feature desktop)
 
 With the feature desktop (`vmchamp-info` lists it under `features`)
-the machine has a desktop the user can look at: Xvnc with IceWM and an
-xterm in /work, X display `:20`, run as your user.
+the machine has a desktop the user can look at: IceWM and an xterm in
+/work on X display `:20` (Xvnc; in a vm on a Mac with Debian or Ubuntu,
+Xorg on the machine's own screen), run as your user.
 
 - `vmchamp-desktop start|stop|status` starts it (nothing if it runs),
   stops it with every program on it, or says whether it runs (exit 3
@@ -132,6 +134,19 @@ xterm in /work, X display `:20`, run as your user.
   replaces the machine). Not on AlmaLinux 10.
 - It listens only on a Unix socket, never on TCP; do not start a VNC
   server or X server of your own on a TCP port.
+
+### The GPU desktop (feature desktop-gpu)
+
+With the feature desktop-gpu (a CachyOS vm with the host's GPU, setting
+`gpu`) the machine has KDE Plasma (Wayland) on its own GPU screen, run
+as your user.
+
+- `vmchamp-plasma start|stop|status` starts it (nothing if it runs),
+  stops it with every program on it, or says whether it runs (exit 3
+  if not).
+- Wayland programs started with `WAYLAND_DISPLAY` set to KWin's socket
+  (`wayland-N` in `$XDG_RUNTIME_DIR`) show up on it.
+- The user sees it on the host with `vmchamp start --desktop`.
 
 ## Network modes
 

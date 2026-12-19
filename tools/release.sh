@@ -13,8 +13,9 @@
 # (with the recorded macOS bundle, which only a Mac builds:
 # tools/vmassets-darwin), SHA256SUMS and the AUR files. A preflight checks everything (version, changelog, release
 # notes, clean
-# tree, release key, Go of go.mod, the bundle, THIRD-PARTY files in the
-# build container) before anything is tagged, prints all problems at
+# tree, release key, Go of go.mod, the bundle, tools/gpuview as the
+# viewer and macOS bundles record it, THIRD-PARTY files in the build
+# container) before anything is tagged, prints all problems at
 # once, then asks "go on?". A question without a terminal is an error
 # naming its flag.
 #
@@ -417,6 +418,28 @@ build) err "the macOS bundle $(cut -c1-8 tools/vmassets-darwin/vmassets-darwin-a
 offline) err "cannot reach GitHub's releases to fetch the macOS bundle" "check the network" ;;
 esac
 
+# --- the viewer's sources: the recorded bundles are of tools/gpuview ---
+# A changed tools/gpuview needs both bundles rebuilt: the viewer bundle's
+# VERSIONS has a gpuview-src line per file (stage gpuview of $dockerfile:
+# "for f in *", sha256sum), the macOS one the sum of
+# tools/vmassets-darwin/source-sum.sh gpuview.
+vw_rec=tools/viewer-static/viewer-$arch.versions
+dw_rec=tools/vmassets-darwin/vmassets-darwin-arm64.versions
+stale=
+if [ "$(cd tools/gpuview && for f in *; do echo "gpuview-src $f sha256:$(sha256sum "$f" | cut -d' ' -f1)"; done | LC_ALL=C sort)" != \
+	"$(grep '^gpuview-src ' "$vw_rec" | LC_ALL=C sort)" ]; then
+	stale="the viewer bundle"
+	err "tools/gpuview differs from what $vw_rec records: the viewer bundle is stale" \
+		"VIEWER_UPDATE=1 tools/viewer-static/build.sh $arch, then commit $vw_rec and its .sha256"
+fi
+if [ "$(tools/vmassets-darwin/source-sum.sh gpuview)" != "$(sed -n 's/^vmchamp-gpuview source sha256://p' "$dw_rec")" ]; then
+	stale="${stale:+$stale and }the macOS bundle"
+	err "tools/gpuview differs from what $dw_rec records: the macOS bundle is stale" \
+		"VMASSETS_UPDATE=1 tools/vmassets-darwin/build.sh on the Mac, then commit $dw_rec and its .sha256"
+fi
+gvline="tools/gpuview as the viewer and macOS bundles record"
+[ -z "$stale" ] || gvline="tools/gpuview changed: $stale stale"
+
 # --- the repos ---
 if [ -n "$no_repo" ]; then
 	repoline="not now (--no-repo): tools/repo.sh later (docs/dev/release.md)"
@@ -474,6 +497,7 @@ echo "  notes      $notesline"
 echo "  vmassets   $vm_text"
 echo "  viewer     $vw_text"
 echo "  macos      $dw_text"
+echo "  gpuview    $gvline"
 echo "  key        $keyline"
 echo "  checks     $checks"
 echo "  repos      $repoline"

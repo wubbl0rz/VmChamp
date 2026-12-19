@@ -42,3 +42,18 @@ func TestParseIORegBad(t *testing.T) {
 		}
 	}
 }
+
+// A negative locationID, vendor or product is no device: "-0000001" is no
+// location and the IDs would wrap.
+func TestParseIORegNegative(t *testing.T) {
+	for _, kv := range []string{
+		"<key>locationID</key><integer>-1</integer><key>idVendor</key><integer>0x10</integer><key>idProduct</key><integer>1</integer>",
+		"<key>locationID</key><integer>34668544</integer><key>idVendor</key><integer>-1</integer><key>idProduct</key><integer>1</integer>",
+		"<key>locationID</key><integer>34668544</integer><key>idVendor</key><integer>16</integer><key>idProduct</key><integer>-65535</integer>",
+	} {
+		devs, err := ParseIOReg(strings.NewReader("<plist><array><dict>" + kv + "</dict></array></plist>"))
+		if err != nil || len(devs) != 0 {
+			t.Fatalf("%s: %+v, %v", kv, devs, err)
+		}
+	}
+}

@@ -1,3 +1,6 @@
+// Changed from conn.go of github.com/willscott/go-nfs v0.1.0 (Apache-2.0,
+// LICENSE in this directory) for vmchamp; doc.go lists the changes.
+
 package nfs3
 
 import (
@@ -60,10 +63,14 @@ func (c *conn) Close() error {
 	return c.Conn.Close()
 }
 
+// MaxWrite is the largest WRITE FSINFO offers (wtmax); the Mac mounts with
+// wsize=1048576.
+const MaxWrite = 1 << 20
+
 // maxRequestFragmentBytes rejects implausible record-marking lengths before a
-// request body is buffered for concurrent handling. Linux caps rsize and
-// wsize at 1 MiB, so real requests stay well under this.
-const maxRequestFragmentBytes = 16 << 20
+// request body is buffered for concurrent handling: a WRITE of MaxWrite
+// plus room for its RPC header and arguments.
+const maxRequestFragmentBytes = MaxWrite + 64<<10
 
 // RFC 5531 section 8.2 limits each opaque_auth body to 400 bytes.
 const maxAuthBytes = 400
@@ -194,7 +201,14 @@ func (c *conn) nextRequest(ctx context.Context, bio *bufio.Reader) (w *response,
 		// nothing more can be read from this connection.
 		return nil, false, err == io.EOF || c.Server.inShutdown.Load()
 	}
-	if err := w.bufferBody(); err != nil {
+	// A call Authorize refuses is read past, not held in memory.
+	w.denied = c.Server.Authorize != nil && !c.Server.Authorize(w.req.Header)
+	if w.denied {
+		err = w.drain(ctx)
+	} else {
+		err = w.bufferBody()
+	}
+	if err != nil {
 		Log.Errorf("error reading request body: %v", err)
 		return nil, false, false
 	}
@@ -273,10 +287,7 @@ func (c *conn) handle(ctx context.Context, w *response) error {
 		}
 		return c.err(ctx, w, rpcErr)
 	}
-	if c.Server.Authorize != nil && !c.Server.Authorize(w.req.Header) {
-		if err := w.drain(ctx); err != nil {
-			return err
-		}
+	if w.denied {
 		return c.err(ctx, w, &AuthError{AuthStatTooWeak})
 	}
 	appError := handler(ctx, w, c.Server.Handler)
@@ -341,9 +352,11 @@ type response struct {
 	*conn
 	writer    *bytes.Buffer
 	responded bool
-	err       error
-	errorFmt  func(error) RPCError
-	req       *request
+	// denied: Authorize refused the call; its body was skipped.
+	denied   bool
+	err      error
+	errorFmt func(error) RPCError
+	req      *request
 }
 
 func (w *response) writeXdrHeader() error {

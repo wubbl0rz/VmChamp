@@ -15,7 +15,7 @@ Options:
   -y, --yes           do not ask; a new machine takes the proposed settings
   --no                answer no to each question: keep the machine as it is
   --recreate          rebuild the machine on the newest base; keep the home
-  --desktop           open its desktop in a viewer too (feature desktop)
+  --desktop           show its desktop too (feature desktop or desktop-gpu)
   --no-viewer         with --desktop: only forward it, until Ctrl+C
   --verbose           show the full build output
   -m, --machine NAME  the scratch machine NAME, else a new one

@@ -61,8 +61,8 @@ them.
 ```text
 Usage: vmchamp self status [--verbose]
 
-Check the host for vmchamp: KVM, tools, engines, disk use, machines
-and leftovers. Exit 1 if a check fails.
+Check the host for vmchamp: the hypervisor, tools, engines, disk use,
+machines and leftovers. Exit 1 if a check fails.
 
 Options:
   --verbose   also show what is fine
@@ -111,8 +111,8 @@ whether there is one.
   (`SHA256SUMS.minisig2`, minisign 2 with SLH-DSA) from GitHub. The release key
   is built into vmchamp. `VMCHAMP_UPGRADE_URL` names another source; the
   signature decides either way.
-- There is no build for macOS yet: there it says so and changes nothing
-  ([macOS](install.md#macos)).
+- On a Mac it takes `vmchamp-darwin-arm64` ([macOS](install.md#macos)). A
+  release without a build for this system is refused; nothing changes.
 - Only a newer version is installed; an older one is refused. A development
   build takes any release.
 - The new binary is written beside the old one and renamed over it: all or

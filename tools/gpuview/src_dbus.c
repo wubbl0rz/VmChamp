@@ -32,6 +32,7 @@
 #include <gio/gunixfdlist.h>
 
 #include "view.h"
+#include "bounds.h"
 
 #define CONSOLE_PATH "/org/qemu/Display1/Console_0"
 #define LISTENER_PATH "/org/qemu/Display1/Listener"
@@ -150,6 +151,15 @@ static gboolean bad_size(guint32 w, guint32 h, gsize stride, guint32 fmt)
 		stride > (gsize)MAX_DIM * 16;
 }
 
+/* A damage rect from QEMU: its numbers in 0..MAX_DIM. */
+static void damage_clamp(Cmd *cm)
+{
+	cm->x = clamp_dim(cm->x);
+	cm->y = clamp_dim(cm->y);
+	cm->w = clamp_dim(cm->w);
+	cm->h = clamp_dim(cm->h);
+}
+
 static void on_listener_call(GDBusConnection *c, const char *sender, const char *path, const char *iface,
 	const char *m, GVariant *p, GDBusMethodInvocation *inv, gpointer data)
 {
@@ -178,7 +188,7 @@ static void on_listener_call(GDBusConnection *c, const char *sender, const char 
 		g_variant_get(p, "(iiiiuu@ay)", &x, &y, &w, &h, &stride, &fmt, &a);
 		const guint8 *src = g_variant_get_fixed_array(a, &n, 1);
 		gsize bpp = (fmt >> 24) / 8;
-		if (x >= 0 && y >= 0 && w > 0 && h > 0 && w <= MAX_DIM && h <= MAX_DIM && stride >= (guint32)w * bpp &&
+		if (w > 0 && h > 0 && rect_in(x, y, w, h, MAX_DIM, MAX_DIM) && stride >= (guint32)w * bpp &&
 			n >= (gsize)stride * (h - 1) + (gsize)w * bpp) {
 			Cmd *cm = view_cmd(C_UPDATE_MEM, (size_t)w * bpp * h);
 			cm->x = x;
@@ -213,6 +223,7 @@ static void on_listener_call(GDBusConnection *c, const char *sender, const char 
 	} else if (g_str_equal(m, "UpdateMap")) {
 		Cmd *cm = view_cmd(C_UPDATE_MAP, 0);
 		g_variant_get(p, "(iiii)", &cm->x, &cm->y, &cm->w, &cm->h);
+		damage_clamp(cm);
 		view_post(cm);
 	} else if (g_str_equal(m, "ScanoutDMABUF")) {
 		gint32 idx;
@@ -255,7 +266,7 @@ static void on_listener_call(GDBusConnection *c, const char *sender, const char 
 			fds[got++] = fd;
 		}
 		if (got > 0 && got == (int)MIN(nfd, MAX_PLANES) && planes >= 1 && planes <= MAX_PLANES && noff >= planes &&
-			nstr >= planes && w > 0 && h > 0 && bw >= x + w && bh >= y + h && bw <= MAX_DIM && bh <= MAX_DIM) {
+			nstr >= planes && w > 0 && h > 0 && bw <= MAX_DIM && bh <= MAX_DIM && rect_in(x, y, w, h, bw, bh)) {
 			Cmd *cm = view_cmd(C_SCANOUT_DMABUF, 0);
 			cm->nfd = got;
 			memcpy(cm->fd, fds, sizeof(int) * got);
@@ -282,6 +293,7 @@ static void on_listener_call(GDBusConnection *c, const char *sender, const char 
 	} else if (g_str_equal(m, "UpdateDMABUF")) {
 		Cmd *cm = view_cmd(C_UPDATE_DMABUF, 0);
 		g_variant_get(p, "(iiii)", &cm->x, &cm->y, &cm->w, &cm->h);
+		damage_clamp(cm);
 		/* QEMU holds the guest until the answer. By default it goes at
 		 * once, from here: the buffer is imported already (at its
 		 * scanout, the GL texture shows the guest's memory), so the guest

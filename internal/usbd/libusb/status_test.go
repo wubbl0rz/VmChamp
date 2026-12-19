@@ -80,3 +80,13 @@ func TestDeviceIDs(t *testing.T) {
 		t.Errorf("deviceIDs = %d-%d", b, d)
 	}
 }
+
+// A control transfer longer than wLength can say is refused, not cut
+// to its low 16 bits.
+func TestControlLen(t *testing.T) {
+	for n, ok := range map[int]bool{0: true, 0xffff: true, 0x10000: false, 0x10040: false, -1: false} {
+		if err := controlLen(n); (err == nil) != ok || !ok && err != usbip.Status(errnoEINVAL) {
+			t.Errorf("%d bytes: %v", n, err)
+		}
+	}
+}

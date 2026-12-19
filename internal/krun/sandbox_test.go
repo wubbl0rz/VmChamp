@@ -1,8 +1,10 @@
 package krun
 
 import (
+	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -47,7 +49,7 @@ func TestSandbox(t *testing.T) {
 		"literal /r/krun.sock: " + write + " network-bind network-inbound",
 		"literal /r/vsock-22.sock: " + write + " network-bind network-inbound",
 		"literal /r/display.sock: " + write + " network-bind network-inbound",
-		"ipc-posix-name-prefix vmchamp-krun.: ipc-posix-shm-read* ipc-posix-shm-write-create ipc-posix-shm-write-data ipc-posix-shm-write-unlink",
+		"ipc-posix-name-prefix vmchamp-krun." + strconv.Itoa(os.Getpid()) + ".: ipc-posix-shm-read* ipc-posix-shm-write-create ipc-posix-shm-write-data ipc-posix-shm-write-unlink",
 		"literal /r/krun.pid: " + write,
 	}
 	if !slices.Equal(got, want) {

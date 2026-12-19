@@ -95,7 +95,7 @@ tested; the others come from their docs and source.
   mounted folder.
 
 What libkrun costs: a helper built and signed on a Mac, outside the Docker
-build ([build it](install.md#build-it)); the sandbox above; and five patches.
+build ([build it](install.md#build-it)); the sandbox above; and eight patches.
 
 ### Patches to libkrun
 

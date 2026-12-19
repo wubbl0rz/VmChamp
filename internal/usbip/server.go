@@ -57,8 +57,13 @@ func statusOf(err error) int32 {
 	return errEPROTO
 }
 
-// maxPending bounds the URBs the guest may have in flight at once.
+// maxPending bounds the URBs the guest may have in flight at once, those it
+// unlinked while they waited (still in their endpoint's queue) included.
 const maxPending = 1024
+
+// maxOutBytes bounds the OUT data of the URBs in flight: beyond it the next
+// OUT's data is not read until earlier ones are done.
+const maxOutBytes = 64 << 20
 
 // Serve answers the import request on c with dev, then serves dev's URBs
 // until c ends, ctx ends or dev is gone. It returns nil when the other end
@@ -81,7 +86,7 @@ func Serve(ctx context.Context, c io.ReadWriter, dev Device) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s := &session{c: c, dev: dev, ctx: ctx, pending: map[uint32]*urb{}, queues: map[uint8]chan *urb{}}
+	s := &session{c: c, dev: dev, ctx: ctx, pending: map[uint32]*urb{}, queues: map[uint8]chan *urb{}, drained: make(chan struct{}, 1)}
 	err := s.read()
 	cancel()
 	s.wg.Wait()
@@ -103,6 +108,8 @@ type urb struct {
 	// running: its worker has it (else it waits behind the URBs before
 	// it on its endpoint).
 	running bool
+	// outBytes is what it holds of the session's maxOutBytes.
+	outBytes int
 }
 
 type session struct {
@@ -114,8 +121,13 @@ type session struct {
 
 	mu      sync.Mutex
 	pending map[uint32]*urb
-	queues  map[uint8]chan *urb // by endpoint address; 0 for both of endpoint 0
-	wg      sync.WaitGroup
+	// stale counts the URBs unlinked while they waited: answered, out of
+	// pending, but still in their endpoint's queue.
+	stale    int
+	outBytes int                 // OUT data held by URBs in flight
+	drained  chan struct{}       // a send when outBytes went down
+	queues   map[uint8]chan *urb // by endpoint address; 0 for both of endpoint 0
+	wg       sync.WaitGroup
 }
 
 // read reads commands until c ends.
@@ -131,8 +143,8 @@ func (s *session) read() error {
 			if err != nil {
 				return err
 			}
-			if u != nil {
-				s.queue(u)
+			if u != nil && !s.queue(u) {
+				return s.ctx.Err()
 			}
 		case cmdUnlink:
 			s.unlink(h)
@@ -159,10 +171,15 @@ func (s *session) submit(h header) (*urb, error) {
 		iso = int(h.NumPacket)
 	}
 	t := Transfer{EP: uint8(h.EP), Flags: h.Flags}
+	held := 0
 	if h.Dir == dirIn {
 		t.EP |= 0x80
 		t.InLen = int(h.Length)
 	} else {
+		held = int(h.Length)
+		if err := s.hold(held); err != nil {
+			return nil, err
+		}
 		t.Out = make([]byte, h.Length)
 		if _, err := io.ReadFull(s.c, t.Out); err != nil {
 			return nil, err
@@ -188,19 +205,52 @@ func (s *session) submit(h header) (*urb, error) {
 		}
 	}
 	s.mu.Lock()
-	n := len(s.pending)
+	n := len(s.pending) + s.stale
 	_, dup := s.pending[h.Seq]
 	s.mu.Unlock()
 	if n >= maxPending || dup {
 		return nil, fmt.Errorf("usbip: %d URBs in flight (seq %d again: %t)", n, h.Seq, dup)
 	}
-	u := &urb{seq: h.Seq, t: t, iso: iso}
+	u := &urb{seq: h.Seq, t: t, iso: iso, outBytes: held}
 	u.ctx, u.cancel = context.WithCancel(s.ctx)
 	return u, nil
 }
 
-// queue runs u after the URBs before it on the same endpoint.
-func (s *session) queue(u *urb) {
+// hold waits until n more bytes of OUT data fit into maxOutBytes and
+// takes them; an error when the session ends first.
+func (s *session) hold(n int) error {
+	for {
+		s.mu.Lock()
+		if s.outBytes == 0 || s.outBytes+n <= maxOutBytes {
+			s.outBytes += n
+			s.mu.Unlock()
+			return nil
+		}
+		s.mu.Unlock()
+		select {
+		case <-s.drained:
+		case <-s.ctx.Done():
+			return s.ctx.Err()
+		}
+	}
+}
+
+// drop gives back what u holds of maxOutBytes; s.mu is held.
+func (s *session) drop(u *urb) {
+	if u.outBytes == 0 {
+		return
+	}
+	s.outBytes -= u.outBytes
+	u.outBytes = 0
+	select {
+	case s.drained <- struct{}{}:
+	default:
+	}
+}
+
+// queue runs u after the URBs before it on the same endpoint; false when
+// the session ended first.
+func (s *session) queue(u *urb) bool {
 	key := u.t.EP
 	if key&0x7f == 0 {
 		key = 0
@@ -215,7 +265,12 @@ func (s *session) queue(u *urb) {
 		go s.work(q)
 	}
 	s.mu.Unlock()
-	q <- u
+	select {
+	case q <- u:
+		return true
+	case <-s.ctx.Done():
+		return false
+	}
 }
 
 // work runs one endpoint's URBs in order.
@@ -233,8 +288,10 @@ func (s *session) work(q chan *urb) {
 
 func (s *session) run(u *urb) {
 	s.mu.Lock()
-	if _, ok := s.pending[u.seq]; !ok {
-		// Unlinked while it waited: answered already.
+	if s.pending[u.seq] != u {
+		// Unlinked while it waited: answered already (its seq may be
+		// a newer URB's by now).
+		s.stale--
 		s.mu.Unlock()
 		return
 	}
@@ -254,6 +311,7 @@ func (s *session) run(u *urb) {
 	u.cancel()
 	s.mu.Lock()
 	delete(s.pending, u.seq)
+	s.drop(u)
 	unlink := u.unlink
 	s.mu.Unlock()
 	if unlink != 0 {
@@ -307,6 +365,9 @@ func (s *session) unlink(h header) {
 		u.cancel()
 		if waiting {
 			delete(s.pending, u.seq)
+			s.stale++
+			s.drop(u)
+			u.t.Out = nil
 		}
 	}
 	s.mu.Unlock()
