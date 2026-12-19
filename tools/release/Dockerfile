@@ -413,7 +413,7 @@ RUN --network=none test "${QARCH}" = aarch64 && \
     ./configure --prefix=/opt/qemu --static --target-list=${QARCH}-softmmu,${QARCH}-linux-user \
       --without-default-features --without-default-devices --with-devices-${QARCH}=vmchamp \
       --enable-tcg --disable-kvm --enable-seccomp --enable-vhost-user --disable-vhost-kernel \
-      --enable-libusb --enable-pixman \
+      --enable-libusb --enable-pixman --enable-attr \
       ${QEMU_FDT} --disable-download --disable-docs --disable-tools --disable-werror
 RUN --network=none make -j"${QEMU_JOBS:-$(nproc)}" && make install && strip /opt/qemu/bin/qemu-system-${QARCH} /opt/qemu/bin/qemu-${QARCH} && rm -rf build && \
     apk info -v 2>/dev/null | sort > /opt/apk-qemu.txt
@@ -441,7 +441,7 @@ COPY --from=qemu-tcg /opt/apk-qemu.txt /opt/third-party-qemu.txt /
 COPY tools/qemu-static/patches/qemu-*.patch /patches/
 COPY tools/release/third-party.sh /usr/local/bin/
 RUN --network=none set -e; d=/out/tcg-arm64; chmod 0755 $d/qemu-system-aarch64 $d/qemu-aarch64; \
-    { echo "qemu ${QEMU_VERSION} sha256:${QEMU_SHA256} tcg"; \
+    { echo "qemu ${QEMU_VERSION} sha256:${QEMU_SHA256} tcg attr"; \
       echo "glib ${GLIB_VERSION} sha256:${GLIB_SHA256}"; \
       for p in /patches/*.patch; do echo "patch $(basename "$p") sha256:$(sha256sum < "$p" | cut -d' ' -f1)"; done; \
       echo "image ${ALPINE} (qemu, pack)"; \
