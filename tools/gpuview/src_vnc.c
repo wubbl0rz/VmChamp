@@ -343,8 +343,14 @@ static void on_update(rfbClient *cl, int x, int y, int w, int h)
 	flush(cl);
 }
 
+/* A copy in the machine for the host's clipboard. TigerVNC's server ends
+ * the text with a NUL (its extended clipboard), which the clipboard
+ * filter would refuse as a control character: trailing NULs go, one
+ * inside the text still counts. */
 static void post_text(const char *t, int n)
 {
+	while (n > 0 && t[n - 1] == '\0')
+		n--;
 	if (n <= 0 || n > (1 << 20))
 		return;
 	Cmd *c = view_cmd(C_CLIPBOARD, (size_t)n);

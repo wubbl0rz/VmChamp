@@ -20,9 +20,11 @@ static void *count_calloc(size_t n, size_t s) { callocs++; return calloc(n, s); 
 SourceArgs source_args;
 static size_t queued;
 static int posted, last_kind, lx, ly, lw, lh;
+static size_t last_len;
+static char last_data[64];
 static int hist[16][5];
 Cmd *view_cmd(CmdKind k, size_t len) { Cmd *c = calloc(1, sizeof(Cmd) + len); c->kind = k; c->len = len; return c; }
-void view_post(Cmd *c) { posted++; queued += c->len; last_kind = c->kind; lx = c->x; ly = c->y; lw = c->w; lh = c->h; if (posted <= 16) { int *e = hist[posted - 1]; e[0] = c->kind; e[1] = c->x; e[2] = c->y; e[3] = c->w; e[4] = c->h; } free(c); }
+void view_post(Cmd *c) { posted++; queued += c->len; last_kind = c->kind; last_len = c->len; memcpy(last_data, c->data, c->len < sizeof(last_data) ? c->len : sizeof(last_data)); lx = c->x; ly = c->y; lw = c->w; lh = c->h; if (posted <= 16) { int *e = hist[posted - 1]; e[0] = c->kind; e[1] = c->x; e[2] = c->y; e[3] = c->w; e[4] = c->h; } free(c); }
 size_t view_queued(void) { return queued; }
 static int fails;
 #define EXPECT(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
@@ -74,6 +76,17 @@ int main(void)
 	/* the whole frame of the new size, then the rect */
 	EXPECT(posted == 6 && hist[4][0] == C_SCANOUT_MEM && hist[4][3] == 200 && hist[5][0] == C_UPDATE_MEM && hist[5][3] == 1);
 	free(cl.frameBuffer);
+
+	/* cut text: TigerVNC's trailing NUL goes, a NUL inside stays */
+	posted = 0;
+	on_cut_utf8(&cl, "hello\0", 6);
+	EXPECT(posted == 1 && last_kind == C_CLIPBOARD && last_len == 5 && memcmp(last_data, "hello", 5) == 0);
+	on_cut_utf8(&cl, "\0", 1);
+	EXPECT(posted == 1);
+	on_cut_utf8(&cl, "a\0b", 3);
+	EXPECT(posted == 2 && last_len == 3);
+	on_cut(&cl, "x\0", 2);
+	EXPECT(posted == 3 && last_len == 1);
 	if (fails)
 		return 1;
 	printf("ok\n");
