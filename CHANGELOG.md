@@ -6,6 +6,8 @@ section after the version it tags).
 
 ## Unreleased
 
+## v0.1.0-beta.4 — 2026-12-19
+
 ### New
 
 - `vmchamp setup gpu=native` (experimental, Linux, AMD): a vm gets the
