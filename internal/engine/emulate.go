@@ -12,7 +12,7 @@ import (
 // arm64 vm machines on an amd64 Linux host (the setting arch, experimental):
 // QEMU's TCG emulates the whole machine, so the host changes nothing (no
 // binfmt_misc, no packages). What it takes, all inside this vmchamp (build
-// tag arm64tcg, build.sh with VMCHAMP_ARM64=1):
+// tag arm64tcg: releases and build.sh on linux/amd64):
 //
 //   - the emulator bundle vmassets-tcg-arm64.tar.xz (tools/qemu-static,
 //     tcg-arm64): qemu-system-aarch64 with TCG for the machine, and
@@ -75,7 +75,7 @@ func emulatorToolsFor(getenv func(string) string, look bool) emulatorTools {
 	var t emulatorTools
 	switch {
 	case tcgAssets == nil:
-		t = emulatorTools{err: fmt.Errorf("this vmchamp has no emulator for arm64 built in (build.sh with VMCHAMP_ARM64=1): %w", errVMToolMissing)}
+		t = emulatorTools{err: fmt.Errorf("this vmchamp was built without the emulator for arm64 (releases have it): %w", errVMToolMissing)}
 	case look:
 		t = lookTCG()
 	default:

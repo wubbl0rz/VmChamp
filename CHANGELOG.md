@@ -8,7 +8,7 @@ section after the version it tags).
 
 ### New
 
-- arm64 vm machines on an amd64 Linux host, emulated (`vmchamp setup arch=arm64`, experimental, slow): for testing arm64 builds; needs a vmchamp built with `VMCHAMP_ARM64=1 ./build.sh`.
+- arm64 vm machines on an amd64 Linux host, emulated (`vmchamp setup arch=arm64`, experimental, slow): for testing arm64 builds; the emulator is built in (+19 MB).
 
 ## v0.1.0-beta.4 — 2026-12-19
 

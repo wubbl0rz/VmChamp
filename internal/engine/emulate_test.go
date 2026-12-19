@@ -53,7 +53,7 @@ func TestEmulatedVMReason(t *testing.T) {
 		return
 	}
 	emulatedHost, tcgAssets, guestBinaries["arm64"] = true, nil, nil
-	if r := EmulatedVMReason("arm64"); !strings.Contains(r, "no emulator for arm64") {
+	if r := EmulatedVMReason("arm64"); !strings.Contains(r, "without the emulator for arm64") {
 		t.Errorf("no bundle: %q", r)
 	}
 	t.Setenv("VMCHAMP_QEMU_ARM64", "/q")

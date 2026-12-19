@@ -228,9 +228,11 @@ needs no KVM for arm64 and changes nothing on the host, but it is slow:
 about 20–30x slower for CPU work, up to ~70x where the host has hardware
 (crypto) and for many small steps (measured on an AMD host: a shell loop 22x,
 `openssl speed sha256` 20x on big blocks, 86x on small ones, aes-128-gcm
-44–67x), and the first start builds the base for a long time. The base is built in the builder vm, which runs the arm64 steps with
-qemu-user. Only a vmchamp built with `VMCHAMP_ARM64=1 ./build.sh` has the
-emulator; others grey the row with why.
+44–67x), and the first start builds the base for a long time. Idle it
+costs about 1% of a host core, about 20% with the desktop open. The base
+is built in the builder vm, which runs the arm64 steps with qemu-user. USB
+devices (`devices`) are not tested on arm64 yet. A vmchamp built with
+`VMCHAMP_NO_ARM64=1 ./build.sh` has no emulator; it greys the row with why.
 
 Refused: backend container, `gpu native`, Linuxes without an arm64 image
 (`arch`, `cachyos`). `vmchamp ls` and `status` show the arch.

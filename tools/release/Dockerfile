@@ -685,6 +685,17 @@ COPY --from=bundlectx vmassets-darwin-arm64.tar.xz /bundle/
 COPY tools/vmassets-darwin/vmassets-darwin-arm64.sha256 /bundle/
 RUN --network=none cd /bundle && sha256sum -c --strict vmassets-darwin-arm64.sha256 && rm vmassets-darwin-arm64.sha256
 
+# The arm64 emulator bundle (stage pack-tcg; arm64 vm machines on an
+# amd64 host, the setting arch): the recorded one from bundlectx, as the
+# macOS bundle. Its qemu stage needs QARCH=aarch64, so a release build
+# never builds it beside the main bundle: release.sh puts it in the
+# cache first (tools/vmassets.sh get --build tcg-arm64), and it must have
+# the sum of tools/qemu-static/vmassets-tcg-arm64.sha256.
+FROM ${DEBIAN} AS tcg-bundle
+COPY --from=bundlectx vmassets-tcg-arm64.tar.xz /bundle/
+COPY tools/qemu-static/vmassets-tcg-arm64.sha256 /bundle/
+RUN --network=none cd /bundle && sha256sum -c --strict vmassets-tcg-arm64.sha256 && rm vmassets-tcg-arm64.sha256
+
 # ---------------------------------------------------------------------
 # The sources tarball: what the licences of the embedded programs ask
 # for (tools/sources.sh), from the VERSIONS of the bundles above. cargo
@@ -710,7 +721,7 @@ RUN VMASSETS_ENGINE=none VMCHAMP_SOURCES_WORK=/tmp/sources \
 
 FROM ${DEBIAN} AS go
 # go mod download needs the CA certificates (Debian's signed apt).
-# xz packs the Linux binary the macOS one embeds for its machines.
+# xz packs the linux/arm64 binary the macOS and Linux ones embed for arm64 machines.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates xz-utils && rm -rf /var/lib/apt/lists/*
 ARG GO_VERSION
 ARG GO_SHA256
@@ -736,17 +747,33 @@ RUN --network=none go build -trimpath -o /minisig ./tools/minisig
 FROM src AS check
 RUN --network=none go run ./tools/licences -check && tools/sources.sh --check "0.0.0"
 
+# The linux/arm64 vmchamp that arm64 machines run: those of the macOS
+# binary, and the emulated arm64 vms of the Linux one (tag arm64tcg,
+# internal/engine/guestbin, as ../../build.sh does).
+FROM src AS guest-arm64
+ARG VERSION
+RUN --network=none mkdir /out && \
+    GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-X github.com/wubbl0rz/VmChamp/internal/version.release=${VERSION}" \
+      -o /out/vmchamp-linux-arm64 ./cmd/vmchamp && \
+    xz -9 -T1 /out/vmchamp-linux-arm64
+
+# The Linux binary embeds the bundle, the viewer bundle and, for arm64
+# vm machines (setting arch, experimental), the emulator bundle and the
+# linux/arm64 vmchamp (tag arm64tcg).
 FROM src AS build
 ARG GOARCH
 COPY --from=bundle /bundle/vmassets-${GOARCH}.tar.xz internal/engine/vmassets/
 COPY --from=viewer-bundle /bundle/viewer-${GOARCH}.tar.xz internal/engine/viewer/
+COPY --from=tcg-bundle /bundle/vmassets-tcg-arm64.tar.xz internal/engine/vmassets/
+COPY --from=guest-arm64 /out/vmchamp-linux-arm64.xz internal/engine/guestbin/
 ARG VERSION
 # THIRD-PARTY-GO.txt is the binary's (the licences of what it links).
 # The bundles carry the licence texts of their parts (THIRD-PARTY.txt).
 RUN --network=none tools/release/third-party.sh check-bundle internal/engine/vmassets/vmassets-${GOARCH}.tar.xz && \
     tools/release/third-party.sh check-bundle internal/engine/viewer/viewer-${GOARCH}.tar.xz && \
+    tools/release/third-party.sh check-bundle internal/engine/vmassets/vmassets-tcg-arm64.tar.xz && \
     go run ./tools/licences -check && \
-    GOOS=linux GOARCH=${GOARCH} go build -trimpath -tags vmassets,viewer \
+    GOOS=linux GOARCH=${GOARCH} go build -trimpath -tags vmassets,viewer,arm64tcg \
       -ldflags "-X github.com/wubbl0rz/VmChamp/internal/version.release=${VERSION}" \
       -o /out/vmchamp-linux-${GOARCH} ./cmd/vmchamp && \
     cp THIRD-PARTY-GO.txt /out/ && /out/vmchamp-linux-${GOARCH} --version
@@ -758,12 +785,10 @@ RUN --network=none tools/release/third-party.sh check-bundle internal/engine/vma
 # the Linux binary's (THIRD-PARTY-GO.txt covers them).
 FROM src AS build-darwin
 COPY --from=darwin-bundle /bundle/vmassets-darwin-arm64.tar.xz internal/engine/vmassets/
+COPY --from=guest-arm64 /out/vmchamp-linux-arm64.xz internal/engine/guestbin/
 ARG VERSION
 RUN --network=none set -e; ld="-X github.com/wubbl0rz/VmChamp/internal/version.release=${VERSION}"; \
     tools/release/third-party.sh check-bundle internal/engine/vmassets/vmassets-darwin-arm64.tar.xz; \
-    mkdir -p internal/engine/guestbin; \
-    GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$ld" -o internal/engine/guestbin/vmchamp-linux-arm64 ./cmd/vmchamp; \
-    xz -9 -T1 internal/engine/guestbin/vmchamp-linux-arm64; \
     GOOS=darwin GOARCH=arm64 go build -trimpath -tags guestbin,vmassets -ldflags "$ld" \
       -o /out/vmchamp-darwin-arm64 ./cmd/vmchamp
 
@@ -802,7 +827,7 @@ RUN --network=none set -e; \
     VMCHAMP_VERSION=${VERSION} nfpm package -f nfpm.yaml -p rpm -t /out/vmchamp-${VERSION}-1.x86_64.rpm
 
 # ---------------------------------------------------------------------
-# SHA256SUMS of the nine release files (minisign signs it afterwards, on
+# SHA256SUMS of the ten release files (minisign signs it afterwards, on
 # the maintainer's machine), and the AUR files with its sums.
 
 FROM ${DEBIAN} AS sums
@@ -812,13 +837,14 @@ WORKDIR /r
 COPY --from=build /out/ ./
 COPY --from=build-darwin /out/ ./
 COPY --from=darwin-bundle /bundle/ ./
+COPY --from=tcg-bundle /bundle/ ./
 COPY --from=bundle /bundle/vmassets-${GOARCH}.tar.xz ./
 COPY --from=viewer-bundle /bundle/viewer-${GOARCH}.tar.xz ./
 COPY --from=sources /out/vmchamp-${VERSION}-sources.tar.xz ./
 COPY --from=packages /out/ ./
 RUN --network=none sha256sum vmchamp-linux-${GOARCH} vmassets-${GOARCH}.tar.xz viewer-${GOARCH}.tar.xz vmchamp-${VERSION}-sources.tar.xz \
       THIRD-PARTY-GO.txt vmchamp_${VERSION}_${GOARCH}.deb vmchamp-${VERSION}-1.x86_64.rpm \
-      vmchamp-darwin-arm64 vmassets-darwin-arm64.tar.xz > SHA256SUMS
+      vmchamp-darwin-arm64 vmassets-darwin-arm64.tar.xz vmassets-tcg-arm64.tar.xz > SHA256SUMS
 
 FROM ${ARCH} AS aur
 WORKDIR /src

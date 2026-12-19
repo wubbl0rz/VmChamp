@@ -18,6 +18,17 @@ A second bundle, `viewer-amd64.tar.xz`, carries vmchamp's own viewer
 as its own process with command-line arguments, not linked with
 vmchamp. Its record is `tools/viewer-static/viewer-amd64.versions`.
 
+A third bundle, `vmassets-tcg-arm64.tar.xz`, carries the arm64 emulator
+for arm64 vm machines (setting `arch`, experimental): QEMU's
+`qemu-system-aarch64` and `qemu-aarch64`, the same way (unpacked to disk,
+run as their own processes). They are built from the same QEMU and GLib
+tarballs, with the same patches and Alpine packages, as
+`vmassets-amd64.tar.xz`, so the sources below cover them too;
+`tools/sources.sh --check` fails when they differ. Its record is
+`tools/qemu-static/vmassets-tcg-arm64.versions`, and it is a release
+asset as well. For these machines the binary also embeds a linux/arm64
+build of vmchamp itself (vmchamp's own source).
+
 ## Where the source is
 
 Each release on https://github.com/wubbl0rz/VmChamp/releases has, next to

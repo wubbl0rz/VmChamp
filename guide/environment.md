@@ -63,7 +63,6 @@ vmchamp itself.
 | `VMCHAMP_QEMU` | the qemu-system binary vm machines run, instead of the built-in one | `VMCHAMP_QEMU=/usr/bin/qemu-system-x86_64` |
 | `VMCHAMP_VIRTIOFSD` | the virtiofsd that shares `/work` into a vm | `VMCHAMP_VIRTIOFSD=/usr/libexec/virtiofsd` |
 | `VMCHAMP_QEMU_DATA` | qemu's data directory (`-L`: firmware, option ROMs) | `VMCHAMP_QEMU_DATA=/usr/share/qemu` |
-| `VMCHAMP_ARM64` | for `./build.sh` on an amd64 Linux host: builds in the emulator for arm64 vm machines (setting `arch`, experimental) and an arm64 vmchamp for them | `VMCHAMP_ARM64=1 ./build.sh` |
 | `VMCHAMP_QEMU_ARM64` | the qemu-system-aarch64 (with TCG) arm64 vm machines run on an amd64 host, instead of the built-in one | `VMCHAMP_QEMU_ARM64=/usr/bin/qemu-system-aarch64` |
 | `VMCHAMP_QEMU_USER_ARM64` | the static qemu-aarch64 the builder vm runs the build steps of an arm64 base with, instead of the built-in one | `VMCHAMP_QEMU_USER_ARM64=$HOME/src/qemu-aarch64` |
 | `VMCHAMP_GUEST_BIN_ARM64` | the static linux/arm64 vmchamp arm64 vm machines get, instead of the built-in one | `VMCHAMP_GUEST_BIN_ARM64=$PWD/vmchamp-arm64` |

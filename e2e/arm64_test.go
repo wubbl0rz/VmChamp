@@ -18,11 +18,11 @@ const envArm64 = "VMCHAMP_LIVE_ARM64" // 1: TestArm64Emulated (slow: an emulated
 // the base is built in the builder vm under qemu-user, the machine boots
 // under TCG; it is aarch64, has /work and the internet, status says so.
 // Slow (the first start builds the base emulated, ~10 minutes), so only
-// with VMCHAMP_LIVE_ARM64=1, and only with a vmchamp built with
-// VMCHAMP_ARM64=1 ./build.sh (VMCHAMP_LIVE_BIN).
+// with VMCHAMP_LIVE_ARM64=1, and only with a vmchamp that has the
+// emulator (a release, or ./build.sh on linux/amd64; VMCHAMP_LIVE_BIN).
 func TestArm64Emulated(t *testing.T) {
 	if os.Getenv(envArm64) != "1" {
-		t.Skipf("slow: with %s=1 and a vmchamp of VMCHAMP_ARM64=1 ./build.sh", envArm64)
+		t.Skipf("slow: with %s=1", envArm64)
 	}
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("emulated arm64 is for amd64 Linux hosts")
