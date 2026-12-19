@@ -1,13 +1,13 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
-	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // vmMachine makes a vm state dir with an empty overlay of sizeGiB on a
@@ -34,25 +34,20 @@ func vmMachine(t *testing.T, name string, sizeGiB int, console string) {
 // is no disk.
 func TestVMDiskUse(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	if _, _, ok := vmDiskUse("app-0123abcd"); ok {
-		t.Error("disk use without a disk")
-	}
-	if n := vmDiskNote("app-0123abcd"); n != "" {
-		t.Errorf("ls without a disk: %q", n)
+	ms := []engine.Machine{{Name: "app-0123abcd", Backend: engine.BackendVM}}
+	if got := machineDisks(context.Background(), ms); len(got) != 0 {
+		t.Errorf("disk use without a disk: %v", got)
 	}
 	dir, _ := vmMachineDir("app-0123abcd")
 	os.MkdirAll(dir, 0o700)
 	os.WriteFile(filepath.Join(dir, "root.raw"), make([]byte, 4096), 0o644)
-	if _, _, ok := vmDiskUse("app-0123abcd"); ok {
-		t.Error("disk use of a root.raw")
+	if got := machineDisks(context.Background(), ms); len(got) != 0 {
+		t.Errorf("disk use of a root.raw: %v", got)
 	}
 	os.Remove(filepath.Join(dir, "root.raw"))
 	vmMachine(t, "app-0123abcd", 30, "")
-	if used, size, ok := vmDiskUse("app-0123abcd"); !ok || size != 30<<30 || used > 1<<20 {
-		t.Errorf("overlay disk use %d of %d, %v", used, size, ok)
-	}
-	if n := ui.Plain(vmDiskNote("app-0123abcd")); !strings.HasPrefix(n, " · disk ") || !strings.HasSuffix(n, " of 30.0 GiB") {
-		t.Errorf("ls: %q", n)
+	if d, ok := machineDisks(context.Background(), ms)["app-0123abcd"]; !ok || d.Size != 30<<30 || d.Used > 1<<20 {
+		t.Errorf("overlay disk use %+v, %v", d, ok)
 	}
 }
 

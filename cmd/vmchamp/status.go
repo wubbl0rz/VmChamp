@@ -105,6 +105,7 @@ type statusReport struct {
 	running    bool
 
 	git, usage, untilStop *pending[string]
+	disk                  *pending[statusDisk]
 	host                  *pending[[]check.Section]
 	netRes                *pending[netReport]
 	netTitle              string // "rules" or "isolation"
@@ -164,6 +165,10 @@ func (r *statusReport) goChecks() {
 	// A second more than the sections get: a late section says "skipped"
 	// (runSection) instead of the host block vanishing without a word.
 	r.host = goAt(hostTimeout+time.Second, func() []check.Section { return runSections(e, statusSections, hostTimeout) })
+	if m != nil {
+		home, _ := p.HomeDir()
+		r.disk = goAt(usageTimeout, func() statusDisk { return diskOf(ctx, *m, home) })
+	}
 	if r.running {
 		r.usage = goAt(usageTimeout, func() string { return usageText(ctx, m) })
 		r.untilStop = goAt(quickTimeout, func() string {
@@ -324,6 +329,10 @@ func (r *statusReport) facts(out io.Writer) {
 		}
 		kvs.Add(key, "%s", v)
 	}
+	var disk statusDisk
+	if r.disk != nil {
+		disk, _ = r.disk.wait()
+	}
 	if s != nil {
 		if c := engine.CapsOf(s.Backend); len(c.Sizes) == 0 {
 			// No sizes: it takes what the host has.
@@ -334,9 +343,8 @@ func (r *statusReport) facts(out io.Writer) {
 			kv("machine", noun+ui.Aside(c.Aside))
 		} else {
 			what := fmt.Sprintf("%d %s · %s", s.CPUs, plural(s.CPUs, "cpu"), settings.FormatMem(s.MemMiB))
-			if used, size, ok := vmDiskUse(p.VM()); m != nil && m.Caps().HostDisk && ok {
-				what += " · disk " + diskText(used, size, " of ")
-			} else {
+			if !disk.hasDisk || disk.disk.Size == 0 {
+				// Else the disk line has its size.
 				what += fmt.Sprintf(" · disk %d GiB", s.DiskGiB)
 			}
 			kv("machine", what)
@@ -373,6 +381,7 @@ func (r *statusReport) facts(out io.Writer) {
 		u, _ = r.usage.wait()
 	}
 	kv("usage", u)
+	kv("disk", disk.line())
 	if s != nil {
 		kv("features", r.setting("features"))
 		kv("mounts", mountsLine(s))

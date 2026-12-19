@@ -28,6 +28,9 @@ type lsMachine struct {
 	State     string `json:"state"`         // running or stopped, or what halts it (paused, io-error, …)
 	Backend   string `json:"backend"`       // vm or container
 	OtherUser bool   `json:"other_user,omitempty"`
+	// Disk: what its own disk takes on the host (a vm's overlay, a
+	// container's writable layer); none if the backend did not say in time.
+	Disk *int64 `json:"disk_bytes,omitempty"`
 }
 
 // lsMachines are ms as ls lists them (only scratch ones with scratch), by name.
@@ -66,6 +69,12 @@ func unattendedLs(ctx context.Context, args []string) error {
 		return err
 	}
 	out := unattendedLsOut{Machines: lsMachines(userMachines(ms), *scratch)}
+	disks := machineDisks(ctx, userMachines(ms))
+	for i, m := range out.Machines {
+		if d, ok := disks[m.Machine]; ok {
+			out.Machines[i].Disk = &d.Used
+		}
+	}
 	if cErr != nil {
 		out.Error = lsEngineError(cErr)
 	}

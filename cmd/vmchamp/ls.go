@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/project"
@@ -70,10 +71,15 @@ func ls(ctx context.Context, args []string) error {
 			backends[k] = engine.BackendOf(&m)
 		}
 	}
+	// The disks meanwhile: a header per vm, one list per container engine.
+	var disks map[string]engine.Disk
+	var wg sync.WaitGroup
+	wg.Go(func() { disks = machineDisks(ctx, ms) })
 	us := map[string]engine.Usage{}
 	for k, names := range running {
 		maps.Copy(us, backends[k].Stats(ctx, names))
 	}
+	wg.Wait()
 	cpus, mems := map[string]string{}, map[string]string{}
 	anyUsage := false
 	for _, m := range ms {
@@ -101,6 +107,13 @@ func ls(ctx context.Context, args []string) error {
 		if anyUsage {
 			row = append(row, cpus[m.Name], mems[m.Name])
 		}
+		if len(disks) > 0 {
+			disk := ""
+			if d, ok := disks[m.Name]; ok {
+				disk = ui.Bytes(d.Used)
+			}
+			row = append(row, disk)
+		}
 		where := lsWhere(&m, home)
 		if engines > 1 && m.Caps().HostEngine {
 			if n := engine.EngineName(m.Engine); n != "" {
@@ -113,6 +126,9 @@ func ls(ctx context.Context, args []string) error {
 	var right []int
 	if anyUsage {
 		head, right = append(head, "cpu", "memory"), []int{2}
+	}
+	if len(disks) > 0 {
+		head, right = append(head, "disk"), append(right, len(head))
 	}
 	ui.Table(os.Stdout, append(head, "where"), rows, right...)
 	lsHalted(os.Stdout, ms)
@@ -142,9 +158,6 @@ func lsWhere(m *engine.Machine, home string) string {
 	}
 	if n := m.Caps().Noun; n != "" {
 		who += " · " + n
-	}
-	if m.Caps().HostDisk {
-		who += vmDiskNote(m.Name)
 	}
 	return who
 }

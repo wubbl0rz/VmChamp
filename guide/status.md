@@ -24,8 +24,10 @@ Examples:
 
 status shows the machine state (running, stopped, none, or what halts it) and whether it is
 outdated, its settings and ssh command, what it uses while running, its image's
-Linux and age, and its network rules or isolation. Then each problem of the
-machine, or of the host for it, with a fix: `/dev/kvm` and the virtiofsd
+Linux and age, and its network rules or isolation. `disk` is what the machine
+takes on the host: a vm its own layer on the shared base disk (of its size), a
+container its writable layer, then its home on the host (`· home 840 MiB`).
+Then each problem of the machine, or of the host for it, with a fix: `/dev/kvm` and the virtiofsd
 sandbox on vm (Hypervisor.framework on a Mac), the engine on container, free disk space on both.
 
 - `--verbose` adds settings without a value and where the project files are.
