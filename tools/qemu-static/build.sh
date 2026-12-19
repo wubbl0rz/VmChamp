@@ -31,10 +31,12 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/qemu-static.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 # The context: only what the stages read, from the working tree (a pin
-# or patch change is built before it is committed). The QEMU tarball and
+# or patch change is built before it is committed), third-party.sh and the
+# licence texts (THIRD-PARTY.txt). The QEMU tarball and
 # its signature are downloaded and checked in the Dockerfile.
-(cd ../.. && tar -cf - tools/release/Dockerfile tools/qemu-static/qemu-release-key.asc \
-	tools/qemu-static/devices tools/qemu-static/patches) |
+(cd ../.. && tar -cf - tools/release/Dockerfile tools/release/third-party.sh \
+	tools/qemu-static/qemu-release-key.asc tools/qemu-static/devices \
+	tools/qemu-static/patches tools/qemu-static/licences) |
 	docker buildx build ${VMASSETS_BUILD_FLAGS:-} --platform "linux/$goarch" \
 		-f tools/release/Dockerfile --target qemu-static \
 		--build-arg QARCH=$qarch --build-arg QEMU_FDT=$fdt --build-arg GOARCH=$goarch \

@@ -103,7 +103,7 @@ video, no EGL/GLX/GBM).
 
 | Library | Version | Linked into | License |
 |---|---|---|---|
-| GLib (with GIO and GObject) | GLib 2.90.2 | qemu | LGPL-2.1-or-later |
+| GLib (with GIO and GObject) | GLib 2.90.3 | qemu | LGPL-2.1-or-later |
 | virglrenderer (amd64), patched | virglrenderer 1.3.0 (commit ca50e008863837e094747a69974dde3ae148aeaa) | qemu | MIT |
 | libdrm, libdrm_amdgpu (amd64) | libdrm 2.4.134 | qemu | MIT |
 | libepoxy (amd64; virglrenderer needs it, nothing calls into GL) | libepoxy 1.5.10 | qemu | MIT |
@@ -143,7 +143,7 @@ EGL/GL libraries at run time (none of them is shipped):
 | Library | Version | License |
 |---|---|---|
 | SDL3 (video and events only) | SDL 3.4.22 | Zlib |
-| GLib (GLib, GObject, GIO) | GLib 2.90.2 | LGPL-2.1-or-later |
+| GLib (GLib, GObject, GIO) | GLib 2.90.3 | LGPL-2.1-or-later |
 | libvncclient (VNC; only zlib: no TLS, JPEG, LZO or SASL) | LibVNCServer 0.9.15 | GPL-2.0-or-later |
 | libffi, PCRE2, zlib (GLib's, Ubuntu 22.04 packages) | see VERSIONS | MIT, BSD-3-Clause, Zlib |
 

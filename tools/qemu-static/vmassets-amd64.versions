@@ -1,7 +1,7 @@
 qemu 11.1.4 sha256:2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458
 virtiofsd v1.15.0 commit:697f63cebc85d7fa06995599116e0e15b4591d7c
 vhost-device-vsock main@ff9c679 commit:ff9c67975d2b87d4e4ba7132a1ae36c4bb09b769
-glib 2.90.2 sha256:edf473b4f5ee70a31d2410622ee605dc4a2c8c46dbc0ec53c9abbaf3960232fd
+glib 2.90.3 sha256:03210c169b2e5f122fd7e12070c7423f4fbf9139cecdeb9c6a11ef4d46773574
 virglrenderer 1.3.0 commit:ca50e008863837e094747a69974dde3ae148aeaa
 libdrm 2.4.134 sha256:ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95
 libepoxy 1.5.10 sha256:072cda4b59dd098bba8c2363a6247299db1fa89411dc221c8b81b8ee8192e623
@@ -13,23 +13,23 @@ patch vhost-device-vsock-rst.patch sha256:a4420aa979e3209812da810a89219f4648495e
 patch vhost-device-vsock-tx-chain.patch sha256:195938af18acfab71cf40729924446142106828ea681ee78f8fea34a44086281
 patch virglrenderer-amdgpu-null-object.patch sha256:67a7c0ad2c10124757bdbf11f823c593bc79f64e4edb5e19eae1b41f795a5fdd
 patch virglrenderer-drm-mem-limit.patch sha256:ad460e09d5a17284ff426b058ab9409e133899f91ea877692f0062cf030652d2
-image alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc (qemu, pack)
-image rust:1.100.1-alpine3.24@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915 (virtiofsd, vhost-device-vsock)
+image alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e (qemu, pack)
+image rust:1.100.1-alpine3.24@sha256:32e43b6a08f287871bc66c9ef95d5e0f6cb5e0db05a6aad97f35c3fea831a0e7 (virtiofsd, vhost-device-vsock)
 
 # apk, qemu stage
 alpine-baselayout-3.8.0-r0
 alpine-baselayout-data-3.8.0-r0
 alpine-keys-2.6-r0
 alpine-release-3.25.1-r0
-apk-tools-3.0.12-r0
+apk-tools-3.0.13-r0
 bash-5.3.9-r2
 binutils-2.45.1-r1
 bison-3.8.2-r3
 brotli-libs-1.2.1-r0
 bsd-compat-headers-0.7.2-r6
 build-base-0.5-r4
-busybox-1.38.0-r10
-busybox-binsh-1.38.0-r10
+busybox-1.38.0-r13
+busybox-binsh-1.38.0-r13
 c-ares-1.34.9-r0
 ca-certificates-bundle-20261020-r0
 file-5.48-r0
@@ -43,7 +43,7 @@ git-perl-2.56.1-r0
 gmp-6.3.0-r4
 isl26-0.26-r2
 jansson-2.15.1-r0
-libapk-3.0.12-r0
+libapk-3.0.13-r0
 libatomic-15.2.0-r9
 libbz2-1.0.8-r6
 libcrypto3-3.5.10-r0
@@ -121,7 +121,7 @@ readline-8.3.3-r1
 samurai-1.3-r0
 scanelf-1.3.11-r0
 sqlite-libs-3.54.1-r1
-ssl_client-1.38.0-r10
+ssl_client-1.38.0-r13
 xz-5.8.5-r0
 xz-libs-5.8.5-r0
 yaml-0.2.7-r0
@@ -136,11 +136,11 @@ alpine-baselayout-3.7.2-r1
 alpine-baselayout-data-3.7.2-r1
 alpine-keys-2.6-r0
 alpine-release-3.24.4-r0
-apk-tools-3.0.12-r0
+apk-tools-3.0.13-r0
 binutils-2.45.1-r1
 brotli-libs-1.2.1-r0
-busybox-1.37.0-r34
-busybox-binsh-1.37.0-r34
+busybox-1.37.0-r35
+busybox-binsh-1.37.0-r35
 c-ares-1.34.9-r0
 ca-certificates-20261020-r0
 ca-certificates-bundle-20261020-r0
@@ -150,7 +150,7 @@ git-init-template-2.54.1-r0
 gmp-6.3.0-r4
 isl26-0.26-r2
 jansson-2.15.0-r0
-libapk-3.0.12-r0
+libapk-3.0.13-r0
 libatomic-15.2.0-r5
 libcap-ng-0.8.5-r2
 libcap-ng-dev-0.8.5-r2
@@ -179,7 +179,7 @@ nghttp2-libs-1.70.0-r0
 pcre2-10.49-r0
 pkgconf-2.5.1-r0
 scanelf-1.3.9-r1
-ssl_client-1.37.0-r34
+ssl_client-1.37.0-r35
 zlib-1.4-r0
 zstd-libs-1.6.0-r1
 

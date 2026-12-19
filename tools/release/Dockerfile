@@ -28,8 +28,8 @@ ARG DEBIAN=debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab3
 # bundle stage runs apk upgrade first: every package it records in
 # VERSIONS is then the branch's current one, those of the image too
 # (upkeep's check).
-ARG ALPINE=alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
-ARG RUST=rust:1.100.1-alpine3.24@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
+ARG ALPINE=alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+ARG RUST=rust:1.100.1-alpine3.24@sha256:32e43b6a08f287871bc66c9ef95d5e0f6cb5e0db05a6aad97f35c3fea831a0e7
 # makepkg --printsrcinfo for the AUR files.
 ARG ARCH=archlinux:base-20261129.0.632636@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7
 
@@ -47,10 +47,11 @@ ARG VSOCK_COMMIT=ff9c67975d2b87d4e4ba7132a1ae36c4bb09b769
 # GLib for QEMU (with GIO: -display dbus), built here: Alpine's static
 # libgio needs libmount and libblkid (util-linux), whose crc32c clashes
 # with QEMU's at the static link; ours has no libmount (and no NLS, so
-# no libintl). 2.90.2 (2026-11-25), sha256 as in download.gnome.org's
-# glib-2.90.2.sha256sum, recomputed from the download (2026-12-17).
-ARG GLIB_VERSION=2.90.2
-ARG GLIB_SHA256=edf473b4f5ee70a31d2410622ee605dc4a2c8c46dbc0ec53c9abbaf3960232fd
+# no libintl). 2.90.3 (2026-12-18, security fixes), sha256 as in
+# download.gnome.org's glib-2.90.3.sha256sum, recomputed from the
+# download (2026-12-19).
+ARG GLIB_VERSION=2.90.3
+ARG GLIB_SHA256=03210c169b2e5f122fd7e12070c7423f4fbf9139cecdeb9c6a11ef4d46773574
 # The vm GPU, amd64 only (QARCH x86_64; arm64 builds without them):
 # virglrenderer for virtio-gpu-gl's DRM native context on AMD GPUs
 # (amdgpu only: no Venus, no video), with the libdrm (amdgpu only) and

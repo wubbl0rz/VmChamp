@@ -130,6 +130,9 @@ section after the version it tags).
 - gpu=native: the machine's QEMU can no longer write the machine's state
   file (machine.json), only its own disk and runtime files.
 
+- The vm bundle and the Linux desktop viewer take GLib 2.90.3 (security
+  fixes in GIO and GDBus).
+
 - `vmchamp status` says when the container engine answers too late for its
   checks (tun, SELinux, AppArmor, rootful) instead of leaving them out.
 
@@ -173,6 +176,9 @@ section after the version it tags).
 
 - vmchamp-gpuview --dump-frame (tests only): frames drawn without GL are
   written upright.
+
+- Bundles for beta 4 recorded once (Linux vm + viewer, macOS); Alpine 3.25.1;
+  tools/qemu-static/build.sh sends third-party.sh and the licence texts.
 
 ## v0.1.0-beta.3 — 2026-12-16
 
