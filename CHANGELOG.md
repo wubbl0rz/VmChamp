@@ -6,6 +6,11 @@ section after the version it tags).
 
 ## Unreleased
 
+### Fixed
+
+- Saturday's login logo (the cat): its zZ stuck out to the right, so the
+  week's dots under it were one column off.
+
 ## v0.1.0-beta.4 — 2026-12-19
 
 ### New

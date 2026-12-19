@@ -150,6 +150,15 @@ func TestGreetLogos(t *testing.T) {
 		if len(l) != 4 {
 			t.Errorf("%s: %d lines", name, len(l))
 		}
+		// The top line (steam, ribbon, a cat's zZ) does not stick out
+		// beyond the body: the week's dots are centred by the widest line.
+		body := 0
+		for _, line := range l[1:] {
+			body = max(body, len([]rune(line)))
+		}
+		if w := len([]rune(l[0])); w > body {
+			t.Errorf("%s: top line %q is %d wide, the body %d", name, l[0], w, body)
+		}
 		for _, line := range l {
 			if w := len([]rune(line)); w > 11 || strings.ContainsAny(line, "$\t") || strings.TrimRight(line, " ") != line {
 				t.Errorf("%s: line %q (%d wide)", name, line, w)
