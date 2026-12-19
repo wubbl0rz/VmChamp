@@ -128,13 +128,17 @@ func TestRenewPacedWithoutNotes(t *testing.T) {
 	// Claude: a token near its end, a renewal that leaves it as it is.
 	fakeLogin(t, claudePath, fakeClaudeToken(1, 2*time.Minute), farEnds())
 	refreshes := countRefresh(t, nil)
-	watchMachine(t, "", always, log)
-	eventually(t, "a try", func() bool { return refreshes.Load() >= 1 })
+	machine, _ := fakeClaudeMachine(t)
+	stop := runWatcher(t, func(ctx context.Context) { watchClaudeMachine(ctx, machine, "", always, log.say) })
+	eventually(t, "a try noted in memory", func() bool { _, ok := claudeFailLoad(); return refreshes.Load() >= 1 && ok })
 	time.Sleep(200 * time.Millisecond)
 	if refreshes.Load() != 1 {
 		t.Errorf("claude, no note written: %d renewals", refreshes.Load())
 	}
-	// A renewal that works ends it.
+	// A renewal that works ends it. The bridge is stopped first: with the
+	// failure gone it would try again at once (no pacing left) and note a
+	// new one between the clear and the look.
+	stop()
 	claudeFailClear()
 	if _, ok := claudeFailLoad(); ok {
 		t.Error("the failure stays after claudeFailClear")

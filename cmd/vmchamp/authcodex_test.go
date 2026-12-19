@@ -407,10 +407,13 @@ func TestCodexNeverForwardsRefresh(t *testing.T) {
 	web, webPath := fakeCodexMachine(t)
 	web, webSent := recordInstalls(web)
 	fakeCodexMachines(t, map[string]claudeRun{"api": api, "web": web})
-	runWatcher(t, func(ctx context.Context) { watchCodexMachine(ctx, api, "vmchamp-api", always, log.say) })
+	stop := runWatcher(t, func(ctx context.Context) { watchCodexMachine(ctx, api, "vmchamp-api", always, log.say) })
 	eventually(t, "the machines have the renewed token", func() bool { return codexHas(apiPath, renewed)() && codexHas(webPath, renewed)() })
 	eventually(t, "the login machine stopped", func() bool { return lm.stops.Load() == 1 })
-
+	// The bridge ends before the files are looked at: right after the
+	// renewal it notes the machine's new token (a temp file, renamed),
+	// which a walk of the dirs would catch half-way.
+	stop()
 	sent := append(apiSent(), webSent()...)
 	if len(sent) < 2 {
 		t.Fatalf("only %d installs seen", len(sent))
@@ -905,6 +908,9 @@ func TestCodexStart(t *testing.T) {
 	}
 
 	// 27 h old and the renewal fails: a warning, the old token handed on.
+	// The start just before tried a renewal: no reason to wait here (the
+	// pacing is TestCodexStartNotesFailedStart's), whatever the clock says.
+	codexOwnGap = 0
 	old := codexAged(4, 27*time.Hour)
 	fakeCodexLogin(t, loginPath, old, fakeCodexRefresh)
 	codexRenews(t, loginPath, renewed, func() error { return errors.New("no answer in time") })

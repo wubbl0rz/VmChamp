@@ -173,7 +173,7 @@ func TestFeaturesNewEditDelete(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(dir, "jq.toml")); string(got) != featureTemplate("jq") {
 		t.Errorf("jq.toml %q, want the template", got)
 	}
-	if o := out.String(); !strings.HasPrefix(o, "made feature jq · "+filepath.Join(dir, "jq.toml")+"\n") || !strings.Contains(o, "hint: change it with vmchamp features edit jq or any editor, then vmchamp features test jq tries it\n") {
+	if o := out.String(); !strings.HasPrefix(o, "made feature jq · "+tildeHome(filepath.Join(dir, "jq.toml"), homeDir())+"\n") || !strings.Contains(o, "hint: change it with vmchamp features edit jq or any editor, then vmchamp features test jq tries it\n") {
 		t.Errorf("new jq said %q", o)
 	}
 	if err := editFeature(ctx, dir, "jq", b); err != nil {

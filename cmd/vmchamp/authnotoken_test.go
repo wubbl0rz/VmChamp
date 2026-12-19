@@ -68,11 +68,16 @@ func claudeHostTree(t *testing.T) (loginPath string, log *authLog, walk func(aft
 			if path == loginPath {
 				return nil // Claude Code's own, in the login machine's home
 			}
-			n++
 			b, err := os.ReadFile(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				// A note a bridge was writing: its temp file is renamed
+				// over the note, which comes later in the walk ("." first).
+				return nil
+			}
 			if err != nil {
 				return err
 			}
+			n++
 			if bytes.Contains(b, []byte("FAKE")) || bytes.Contains(b, []byte("sk-ant")) {
 				t.Errorf("after %s: the host file %s holds a token: %.80s", after, path, b)
 			}

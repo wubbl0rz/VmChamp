@@ -142,11 +142,15 @@ func machineToken(path string) claudeauth.Token {
 	return t
 }
 
-func runWatcher(t *testing.T, f func(ctx context.Context)) {
+// runWatcher runs f until the test ends, or until stop: it returns when f
+// has returned.
+func runWatcher(t *testing.T, f func(ctx context.Context)) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); f(ctx) }()
-	t.Cleanup(func() { cancel(); <-done })
+	stop = func() { cancel(); <-done }
+	t.Cleanup(stop)
+	return stop
 }
 
 // The login machine's token reaches the machine, a new one too; auth =
