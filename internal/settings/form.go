@@ -285,13 +285,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 		clone.Locked = func() string { return noGitNote }
 	}
 	return append(rows,
-		ui.Row{
-			Label: "nested", Value: func() string { return yesNo(s.Nested) }, Values: yesNoValues, Hidden: lacks(s, engine.SizeNested),
-			Note: func() string { return pick(s.Nested, "VMs inside, group kvm", "no VMs inside") },
-			// Off takes out the features that need it (kvm).
-			Move: func(d int) { s.Nested = toggle(s.Nested, d); s.dropMisfitFeatures(h) },
-			Ends: func() (bool, bool) { return yesNoEnds(s.Nested) },
-		},
+		nestedRow(s, h),
 		clone,
 		ui.Row{
 			Label: "clipboard", Value: func() string { return s.Clipboard.String() },
@@ -560,6 +554,30 @@ func featureRow(s *Settings, h Host, c FeatureChoice) ui.Row {
 		},
 		Ends:   func() (bool, bool) { return yesNoEnds(on()) },
 		Values: yesNoValues,
+	}
+}
+
+// nestedRow is the form's nested row: locked off on an emulated machine,
+// which has no KVM inside; nested on there cannot be saved (ArchMisfit).
+func nestedRow(s *Settings, h Host) ui.Row {
+	return ui.Row{
+		Label: "nested", Value: func() string { return yesNo(s.Nested) }, Values: yesNoValues, Hidden: lacks(s, engine.SizeNested),
+		Note: func() string { return pick(s.Nested, "VMs inside, group kvm", "no VMs inside") },
+		// Off takes out the features that need it (kvm).
+		Move: func(d int) { s.Nested = toggle(s.Nested, d); s.dropMisfitFeatures(h) },
+		Ends: func() (bool, bool) { return yesNoEnds(s.Nested) },
+		Locked: func() string {
+			if s.Emulated() && !s.Nested {
+				return "no VMs inside an emulated " + s.MachineArch() + " machine (no KVM there)"
+			}
+			return ""
+		},
+		Unusable: func() string {
+			if s.Emulated() && s.Nested {
+				return nestedEmulatedWhy(s.MachineArch())
+			}
+			return ""
+		},
 	}
 }
 

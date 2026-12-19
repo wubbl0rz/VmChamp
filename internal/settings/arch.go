@@ -65,10 +65,18 @@ func (s *Settings) ArchMisfit() error {
 	if s.GPU != "" {
 		return fmt.Errorf("arch %s: no gpu: an emulated vm gets no GPU of the host (take gpu off)", a)
 	}
+	if s.Nested {
+		return fmt.Errorf("arch %s: %s", a, nestedEmulatedWhy(a))
+	}
 	if err := s.Linux().ArchError(a); err != nil {
 		return fmt.Errorf("arch %s: %v", a, err)
 	}
 	return nil
+}
+
+// nestedEmulatedWhy is why an emulated machine of arch a has no nested.
+func nestedEmulatedWhy(a string) string {
+	return "no nested: an emulated " + a + " vm has no KVM inside (take nested off)"
 }
 
 // archNote is the form's note of the arch row.

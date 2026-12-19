@@ -68,6 +68,35 @@ func TestArchSetting(t *testing.T) {
 	if err := s.ArchMisfit(); err == nil || !strings.Contains(err.Error(), "no gpu") {
 		t.Errorf("gpu: %v", err)
 	}
+	if _, err := Parse([]byte(vm + "arch = \"arm64\"\nnested = true\n")); err == nil || !strings.Contains(err.Error(), "no nested") {
+		t.Errorf("nested: %v", err)
+	}
+}
+
+// The nested row on an emulated machine: locked while off; on (set
+// before arm64) it cannot be saved until turned off.
+func TestNestedRowEmulated(t *testing.T) {
+	emulates(t, "")
+	s := Settings{Backend: engine.BackendVM, CPUs: 2, MemMiB: 2048}
+	r := nestedRow(&s, Host{VMs: true})
+	if r.Locked() != "" || r.Unusable() != "" {
+		t.Fatalf("amd64: %q %q", r.Locked(), r.Unusable())
+	}
+	s.Arch = "arm64"
+	if !strings.Contains(r.Locked(), "no KVM") || r.Unusable() != "" {
+		t.Errorf("arm64 off: %q %q", r.Locked(), r.Unusable())
+	}
+	s.Nested = true
+	if r.Locked() != "" || !strings.Contains(r.Unusable(), "no nested") {
+		t.Errorf("arm64 on: %q %q", r.Locked(), r.Unusable())
+	}
+	if err := s.ArchMisfit(); err == nil || !strings.Contains(err.Error(), "no nested") {
+		t.Errorf("misfit: %v", err)
+	}
+	r.Move(0)
+	if s.Nested || r.Locked() == "" {
+		t.Errorf("not off: %v", s.Nested)
+	}
 }
 
 // Without the emulator built in, arch = "arm64" is refused with why.
