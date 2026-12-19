@@ -21,7 +21,7 @@ except Exception: print("<empty>")' </dev/null; }
 xdotool mousemove 1270 1010
 SDL_VIDEO_DRIVER=x11 VMCHAMP_GPUVIEW_DEBUG=1 $V --vnc $C/vnc.sock --title cliptest </dev/null >$C/viewer.log 2>&1 & G=$!
 sleep 3
-W=$(xdotool search --name '^cliptest$' | head -1)
+W=$(xdotool search --name '^cliptest ' | head -1) # the title goes on: " · vmchamp · Ctrl+Alt+F: fullscreen"
 OW=$(xdotool search --name '^other$' | head -1)
 echo "viewer window $W other $OW"
 echo "1 no focus: clip=$(clip) drops=$(grep -c dropped $C/viewer.log)"
