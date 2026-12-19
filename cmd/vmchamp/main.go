@@ -105,9 +105,12 @@ func main() {
 	if !ok {
 		usageError("unknown command %q", args[0])
 	}
+	// start -- COMMAND: vmchamp's failures exit 255, apart from the codes
+	// of the command.
+	runMode = runsCommand(args[0], args[1:])
 	if err := notAsRoot(args[0], args[1:]); err != nil {
 		ui.Error(os.Stderr, err)
-		os.Exit(1)
+		os.Exit(failCode(1))
 	}
 	if args[0] == "internal" {
 		cmd, args = internalCommand(args[1:])
@@ -116,18 +119,18 @@ func main() {
 	// read the config. Skipped for help, completion, skill, --help, guest commands,
 	// manpages (a package build's), self upgrade (may run as root) and self
 	// config (edit must be able to fix a config that does not parse).
-	if args[0] != "help" && args[0] != "completion" && args[0] != "complete" && args[0] != "skill" && args[0] != "manpages" && !selfConfigArgs(args[0], args[1:]) && !inGuest[args[0]] && !selfUpgradeArgs(args[0], args[1:]) && !slices.ContainsFunc(args[1:], isHelp) {
+	if args[0] != "help" && args[0] != "completion" && args[0] != "complete" && args[0] != "skill" && args[0] != "manpages" && !selfConfigArgs(args[0], args[1:]) && !inGuest[args[0]] && !selfUpgradeArgs(args[0], args[1:]) && !slices.ContainsFunc(beforeDash(args[1:]), isHelp) {
 		if err := engine.CheckEngineEnv(); err != nil {
 			ui.Problem(os.Stderr, ui.KindError, err.Error(), "unset "+engine.EngineEnv+" · or export "+engine.EngineEnv+"="+engine.EngineEnvVM)
-			os.Exit(1)
+			os.Exit(failCode(1))
 		}
 		if err := engine.SecureCacheRoot(); err != nil {
 			ui.Error(os.Stderr, err)
-			os.Exit(1)
+			os.Exit(failCode(1))
 		}
 		if err := loadConfig(); err != nil {
 			ui.Error(os.Stderr, err)
-			os.Exit(1)
+			os.Exit(failCode(1))
 		}
 	}
 	if inGuest[args[0]] {
@@ -138,6 +141,9 @@ func main() {
 	if err := cmd(ctx, args[1:]); err != nil {
 		if errors.Is(err, errSavedOnly) {
 			fmt.Println(ui.Dim("not started")) // the first setup saved: Save, not Save and start
+			if runMode {
+				os.Exit(ownExit) // the command did not run
+			}
 			return
 		}
 		if errors.Is(err, ui.ErrCancelled) {
@@ -150,7 +156,7 @@ func main() {
 			os.Exit(130)
 		}
 		ui.Error(os.Stderr, err)
-		os.Exit(1)
+		os.Exit(failCode(1))
 	}
 }
 

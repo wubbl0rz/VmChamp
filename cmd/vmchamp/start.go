@@ -94,6 +94,8 @@ func startFlags(name string) *flag.FlagSet {
 	fl.BoolVar(&startNo, "no", false, "answer no to each question: keep the machine as it is")
 	fl.BoolVar(&startDesktop, "desktop", false, "open the machine desktop in a viewer too (feature desktop)")
 	fl.BoolVar(&startNoViewer, "no-viewer", false, "with --desktop: no viewer, only forward the desktop until Ctrl+C")
+	fl.BoolVar(&runTTY, "tty", false, "with -- COMMAND: give it a terminal")
+	fl.BoolVar(&runTTY, "t", false, "")
 	if name == "scratch" {
 		m := fl.String("machine", "", "the scratch machine, else a new one")
 		fl.StringVar(m, "m", "", "")
@@ -111,8 +113,10 @@ var sessionExec = execSSH
 // fix (hereOpt, machineOpt).
 func needSession(cmd, opt string) error {
 	checkDesktopFlags(cmd)
-	// --no-viewer holds the forward instead of a session.
-	if detach || startNoViewer || canAsk() {
+	checkRun(cmd)
+	// --no-viewer holds the forward instead of a session; a command needs
+	// no terminal.
+	if detach || startNoViewer || runArgv != nil || canAsk() {
 		return nil
 	}
 	return fmt.Errorf("no terminal for the ssh session: %s", ui.Cyan("vmchamp "+cmd+opt+" --detach"))
@@ -125,6 +129,7 @@ func start(ctx context.Context, args []string) error {
 // startArgs is start; replace means setup already agreed to replacing an
 // outdated machine, so start does not ask again.
 func startArgs(ctx context.Context, args []string, replace bool) error {
+	args = splitRun(args)
 	p, home, pairs, err := loadPairs(ctx, startFlags("start"), args)
 	if err != nil {
 		return err
@@ -134,6 +139,7 @@ func startArgs(ctx context.Context, args []string, replace bool) error {
 	if err := needSession("start", hereOpt(p)); err != nil {
 		return err
 	}
+	defer runOutput()()
 	return startProject(ctx, p, home, replace)
 }
 
@@ -141,6 +147,7 @@ func startArgs(ctx context.Context, args []string, replace bool) error {
 // name.
 func scratch(ctx context.Context, args []string) error {
 	fl := startFlags("scratch")
+	args = splitRun(args)
 	pos, pairs := splitPairs(parseInterspersed(fl, args))
 	if len(pos) > 0 {
 		if project.ValidName(pos[0]) {
@@ -165,6 +172,7 @@ func scratch(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	defer runOutput()()
 	return startProject(ctx, project.Scratch(name), home, false)
 }
 
@@ -844,7 +852,7 @@ func (st *starter) connect() error {
 	if detach {
 		return nil
 	}
-	return sessionExec(conf, thisSetup().Alias(p.Name), p.Dir == "")
+	return sessionExec(conf, thisSetup().Alias(p.Name), p.Dir == "", runArgv)
 }
 
 // setupMachine runs plan.Setup in the running machine m; start does this

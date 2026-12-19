@@ -27,6 +27,14 @@ func detectLive() bool {
 	return err == nil
 }
 
+// Redetect checks again whether stdout is a terminal (after os.Stdout
+// changed); restore puts back what Live said before.
+func Redetect() (restore func()) {
+	old := live
+	live = detectLive()
+	return func() { live = old }
+}
+
 // Live reports whether stdout shows a Spinner. Elsewhere (a pipe, a log)
 // callers print their output as it comes.
 func Live() bool { return live }

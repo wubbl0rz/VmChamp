@@ -184,26 +184,24 @@ func withRootKey(h runcfg.SSHHost) (runcfg.SSHHost, error) {
 }
 
 // execSSH replaces vmchamp with ssh into the machine, in /work (a scratch
-// machine stays in the home). -F uses only vmchamp's entry, so it works
-// without the Include in ~/.ssh/config.
-func execSSH(conf, alias string, scratch bool) error {
+// machine stays in the home): a shell, or the command run (start --
+// COMMAND). -F uses only vmchamp's entry, so it works without the Include
+// in ~/.ssh/config.
+func execSSH(conf, alias string, scratch bool, run []string) error {
 	ssh, err := exec.LookPath("ssh")
 	if err != nil {
 		return err
 	}
-	cd := "cd " + plan.WorkDir + " 2>/dev/null; "
-	if scratch {
-		cd = ""
-	}
-	argv, env := sshArgs(conf, alias, cd+`exec "$SHELL" -l`, ui.Theme(), os.Environ())
+	argv, env := sshArgs(conf, alias, sshTTY(run, runTTY), sessionCommand(scratch, run), ui.Theme(), os.Environ())
 	return syscall.Exec(ssh, argv, env)
 }
 
 // sshArgs passes theme to the machine's shell via SendEnv for the prompt's
 // colors, and remembers it in the machine in the same ssh (no extra round
 // trip) for later plain ssh sessions and vmchamp-info.
-func sshArgs(conf, alias, command, theme string, env []string) ([]string, []string) {
-	argv := []string{"ssh", "-F", conf, "-t"}
+// tty is ssh's terminal option (sshTTY).
+func sshArgs(conf, alias, tty, command, theme string, env []string) ([]string, []string) {
+	argv := []string{"ssh", "-F", conf, tty}
 	if theme != "" {
 		env = append(slices.DeleteFunc(slices.Clone(env), func(e string) bool { return strings.HasPrefix(e, ui.ThemeEnv+"=") }),
 			ui.ThemeEnv+"="+theme)

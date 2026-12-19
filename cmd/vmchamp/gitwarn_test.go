@@ -230,7 +230,7 @@ func TestGitCheckStartStopSetup(t *testing.T) {
 func TestExecSSHReplaces(t *testing.T) {
 	if os.Getenv("EXEC_SSH_CHILD") != "" {
 		fmt.Println(os.Getpid())
-		err := execSSH("conf", "app.vmchamp", false)
+		err := execSSH("conf", "app.vmchamp", false, nil)
 		fmt.Println("not replaced:", err)
 		os.Exit(1)
 	}
