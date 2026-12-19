@@ -29,6 +29,15 @@ func SetupKeys() []string {
 	return ks
 }
 
+// ApplyOrder is the order setup KEY=VALUE applies its keys in, whatever
+// the command line's: SetupKeys' (backend before network and sizes), but
+// features last, so their checks see the gpu, distro and sudo given beside
+// them (setup gpu=native features=desktop-gpu distro=cachyos).
+func ApplyOrder() []string {
+	ks := slices.DeleteFunc(SetupKeys(), func(k string) bool { return k == "features" })
+	return append(ks, "features")
+}
+
 // KeyHelp is what key means, one line without a period: for the shell
 // completion of setup KEY=VALUE.
 func KeyHelp(key string) string { return keyHelp[key] }

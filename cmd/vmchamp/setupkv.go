@@ -93,11 +93,12 @@ func onlyNetworkPair(pairs []string) (string, bool) {
 	return strings.CutPrefix(pairs[0], "network=")
 }
 
-// setPairs applies pairs to s like the form (settings.Set), in SetupKeys
-// order so backend comes before network and sizes. A new name must not be
+// setPairs applies pairs to s like the form (settings.Set), in
+// settings.ApplyOrder: backend before network and sizes, features last. A
+// new name must not be
 // fixed or taken. It returns the name.
 func setPairs(s *settings.Settings, h settings.Host, pairs []string, name string, fixed bool, taken func(string) string) (string, error) {
-	keys := settings.SetupKeys()
+	keys := settings.ApplyOrder()
 	pairs = slices.Clone(pairs)
 	slices.SortStableFunc(pairs, func(a, b string) int {
 		ka, _, _ := strings.Cut(a, "=")
