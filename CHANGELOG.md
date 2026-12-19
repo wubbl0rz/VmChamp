@@ -171,6 +171,9 @@ section after the version it tags).
 - Tests: the auth and kvm unit tests no longer depend on timing or on
   programs installed on the host.
 
+- vmchamp-gpuview --dump-frame (tests only): frames drawn without GL are
+  written upright.
+
 ## v0.1.0-beta.3 — 2026-12-16
 
 ### New

@@ -1622,8 +1622,9 @@ static void png_chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n
 	fwrite(h, 1, 4, f);
 }
 
-/* RGB rows, uncompressed (stored deflate blocks): only for tests. */
-static bool png_write(const char *path, const uint8_t *rgba, int w, int h)
+/* RGB rows, uncompressed (stored deflate blocks): only for tests. up: rgba
+ * holds the rows bottom-up (GL, a flipped scanout), else top-down. */
+static bool png_write(const char *path, const uint8_t *rgba, int w, int h, bool up)
 {
 	FILE *f = fopen(path, "wb");
 	if (!f)
@@ -1640,7 +1641,7 @@ static bool png_write(const char *path, const uint8_t *rgba, int w, int h)
 	}
 	for (int y = 0; y < h; y++) {
 		uint8_t *d = r + row * y;
-		const uint8_t *s = rgba + (size_t)(h - 1 - y) * w * 4; /* GL rows are bottom-up */
+		const uint8_t *s = rgba + (size_t)(up ? h - 1 - y : y) * w * 4;
 		d[0] = 0;
 		for (int x = 0; x < w; x++)
 			memcpy(d + 1 + 3 * x, s + 4 * x, 3);
@@ -1697,7 +1698,8 @@ static void dump_soft(void)
 		s->stride, SDL_PIXELFORMAT_ABGR8888, px, V.w * 4);
 	char tmpname[PATH_MAX];
 	snprintf(tmpname, sizeof(tmpname), "%s.tmp", V.dump);
-	if (png_write(tmpname, px, V.w, V.h))
+	/* the buffer's own row order: bottom-up only for a flipped scanout */
+	if (png_write(tmpname, px, V.w, V.h, V.flip))
 		rename(tmpname, V.dump);
 	SDL_free(px);
 }
@@ -1727,7 +1729,7 @@ static void dump_now(void)
 	if (px) {
 		char tmpname[PATH_MAX];
 		snprintf(tmpname, sizeof(tmpname), "%s.tmp", V.dump);
-		if (png_write(tmpname, px, V.w, V.h))
+		if (png_write(tmpname, px, V.w, V.h, true)) /* GL rows are bottom-up */
 			rename(tmpname, V.dump);
 		SDL_free(px);
 	}
