@@ -161,7 +161,9 @@ func (r *statusReport) goChecks() {
 	if m != nil {
 		e.Backend = m.Backend
 	}
-	r.host = goAt(hostTimeout, func() []check.Section { return runSections(e, statusSections, hostTimeout) })
+	// A second more than the sections get: a late section says "skipped"
+	// (runSection) instead of the host block vanishing without a word.
+	r.host = goAt(hostTimeout+time.Second, func() []check.Section { return runSections(e, statusSections, hostTimeout) })
 	if r.running {
 		r.usage = goAt(usageTimeout, func() string { return usageText(ctx, m) })
 		r.untilStop = goAt(quickTimeout, func() string {

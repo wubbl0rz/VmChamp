@@ -485,16 +485,7 @@ func checkTun(k engineKind) error {
 	return tunProblem(k, statTun(tunDevice))
 }
 
-// TunProblem is status's note on the tun device, "" if fine or the engine is remote.
-func TunProblem(cli *docker.Client) (detail, hint string) {
-	k, err := kindOf(cli)
-	if err != nil || !k.local() {
-		return "", ""
-	}
-	return tunStatus(k, statTun(tunDevice))
-}
-
-// tunStatus is TunProblem for an engine of kind k and the tun device st.
+// tunStatus is the tun note (NotesOf) for an engine of kind k and the tun device st.
 func tunStatus(k engineKind, st tunState) (detail, hint string) {
 	switch {
 	case !st.exists:

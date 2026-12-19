@@ -326,13 +326,45 @@ func securityKind(opts []string) (rootless, selinux, apparmor bool) {
 // of /sys/fs/cgroup (cgroup_t). Seccomp, no CAP_SYS_ADMIN and the namespaces still apply.
 const selinuxOpt = "label=disable"
 
-// SELinuxNote is status's note when the engine labels containers, else "".
-func SELinuxNote(cli *docker.Client) string {
-	k, err := kindOf(cli)
-	if err != nil {
-		return ""
+// EngineNotes are status's notes on the engine's host: the tun device
+// (detail and hint; none for a remote engine), SELinux, AppArmor and a
+// rootful engine; "" where there is nothing to say.
+type EngineNotes struct {
+	Tun, TunHint, SELinux, AppArmor, Rootful string
+}
+
+// NotesOf asks the engine once what it is and returns its notes, or an
+// error when it fails or does not answer before ctx ends (Info takes no
+// context: a late answer is left behind).
+func NotesOf(ctx context.Context, cli *docker.Client) (EngineNotes, error) {
+	type res struct {
+		k   engineKind
+		err error
 	}
-	return selinuxNote(k)
+	ch := make(chan res, 1)
+	go func() {
+		k, err := kindOf(cli)
+		ch <- res{k, err}
+	}()
+	select {
+	case r := <-ch:
+		if r.err != nil {
+			return EngineNotes{}, r.err
+		}
+		return notesOf(r.k, statTun), nil
+	case <-ctx.Done():
+		return EngineNotes{}, ctx.Err()
+	}
+}
+
+// notesOf are the notes for an engine of kind k; stat reads the tun device.
+func notesOf(k engineKind, stat func(string) tunState) EngineNotes {
+	var n EngineNotes
+	if k.local() {
+		n.Tun, n.TunHint = tunStatus(k, stat(tunDevice))
+	}
+	n.SELinux, n.AppArmor, n.Rootful = selinuxNote(k), apparmorNote(k), rootfulNote(k)
+	return n
 }
 
 func selinuxNote(k engineKind) string {
@@ -340,16 +372,6 @@ func selinuxNote(k engineKind) string {
 		return ""
 	}
 	return "SELinux on the engine's host: machines run with " + selinuxOpt + " (no SELinux confinement; seccomp, no SYS_ADMIN and the namespaces still apply)"
-}
-
-// HostNotes are status's notes on AppArmor (apparmorNote) and a rootful
-// engine (rootfulNote); none if the engine does not answer.
-func HostNotes(cli *docker.Client) (apparmor, rootful string) {
-	k, err := kindOf(cli)
-	if err != nil {
-		return "", ""
-	}
-	return apparmorNote(k), rootfulNote(k)
 }
 
 // apparmorNote: Docker machines run unconfined on AppArmor hosts, as

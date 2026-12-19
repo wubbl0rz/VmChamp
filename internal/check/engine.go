@@ -201,19 +201,9 @@ func engineItems(e *Env, b builder) (items []Item, built bool) {
 			items = append(items, Item{Status: Info, Label: "container machines", Brief: elsewhere, Detail: elsewhere})
 		}
 	}
-	if d, h := engine.TunProblem(cli); d != "" {
-		it := Item{Status: Fail, Label: "/dev/net/tun", Detail: d, Hint: h}
-		if !engine.CapsOf(e.Backend).HostEngine {
-			// Only the project's builds use the engine.
-			it.Status = Warn
-		}
-		items = append(items, it)
-	}
-	if d := engine.SELinuxNote(cli); d != "" {
-		items = append(items, Item{Status: Warn, Label: "SELinux", Detail: d, Hint: "vmchamp setup · pick the vm backend, which SELinux confines"})
-	}
-	apparmor, rootful := engine.HostNotes(cli)
-	items = append(items, hostNoteItems(e.Backend, apparmor, rootful)...)
+	// Only the project's builds use the engine of a vm project: tun a warning.
+	n, err := engine.NotesOf(ctx, cli)
+	items = append(items, noteItems(n, err, e.Backend, !engine.CapsOf(e.Backend).HostEngine)...)
 
 	imgs, err := cli.ListImages(docker.ListImagesOptions{Context: ctx})
 	if err != nil {
@@ -435,7 +425,32 @@ func hasTagPrefix(tags []string, prefix string) bool {
 	return false
 }
 
-// hostNoteItems are the engine's notes (engine.HostNotes) for a project
+// noteItems are the engine's notes on its host n (tun a warning only with
+// tunWarn), or, when the engine did not say (err), one warning that these
+// were not checked: never left out without a word.
+func noteItems(n engine.EngineNotes, err error, backend string, tunWarn bool) []Item {
+	if err != nil {
+		why := "the engine did not answer in time"
+		if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+			why = oneLine(err.Error())
+		}
+		return []Item{{Status: Warn, Label: "engine checks", Detail: "/dev/net/tun, SELinux, AppArmor, rootful not checked · " + why}}
+	}
+	var items []Item
+	if n.Tun != "" {
+		it := Item{Status: Fail, Label: "/dev/net/tun", Detail: n.Tun, Hint: n.TunHint}
+		if tunWarn {
+			it.Status = Warn
+		}
+		items = append(items, it)
+	}
+	if n.SELinux != "" {
+		items = append(items, Item{Status: Warn, Label: "SELinux", Detail: n.SELinux, Hint: "vmchamp setup · pick the vm backend, which SELinux confines"})
+	}
+	return append(items, hostNoteItems(backend, n.AppArmor, n.Rootful)...)
+}
+
+// hostNoteItems are the engine's notes (engine.NotesOf) for a project
 // of backend (none: "") whose machine is a container: that machines run
 // without AppArmor (a hint, with --verbose), and that root in one is
 // root on the host's /work and home (a warning). A vm project's machine

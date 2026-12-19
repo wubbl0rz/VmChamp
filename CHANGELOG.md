@@ -130,6 +130,9 @@ section after the version it tags).
 - gpu=native: the machine's QEMU can no longer write the machine's state
   file (machine.json), only its own disk and runtime files.
 
+- `vmchamp status` says when the container engine answers too late for its
+  checks (tun, SELinux, AppArmor, rootful) instead of leaving them out.
+
 ### Internal
 
 - vmchamp-gpuview connects to the VNC socket itself: libvncclient's connect
@@ -164,6 +167,9 @@ section after the version it tags).
 - Go modules golang.org/x/crypto, image, net, sys, text updated (no
   security fixes); tools/upkeep.sh scans the binaries when govulncheck
   ./... fails on a newer Go.
+
+- Tests: the auth and kvm unit tests no longer depend on timing or on
+  programs installed on the host.
 
 ## v0.1.0-beta.3 — 2026-12-16
 

@@ -77,8 +77,9 @@ func ForProject(e *Env) Section {
 
 // engineNoteItems are the project's engine (the run's: its settings')
 // for a container machine: a Fail if there is none or it does not
-// answer, else what it says of its host: no usable tun device, SELinux,
-// rootful, AppArmor.
+// answer, else what it says of its host (noteItems): no usable tun
+// device, SELinux, rootful, AppArmor. One bound (engineTimeout) for both
+// calls, so the notes come before status's own deadline (hostTimeout).
 func engineNoteItems(e *Env) []Item {
 	ctx, cancel := context.WithTimeout(ctxOf(e), engineTimeout)
 	defer cancel()
@@ -92,15 +93,8 @@ func engineNoteItems(e *Env) []Item {
 		return []Item{{Status: Fail, Label: "container engine",
 			Detail: ep.Host + " (" + ep.Source + ") does not answer (" + engine.DownReason(err) + ")", Hint: DownHint(ep, err)}}
 	}
-	var items []Item
-	if d, h := engine.TunProblem(cli); d != "" {
-		items = append(items, Item{Status: Fail, Label: "/dev/net/tun", Detail: d, Hint: h})
-	}
-	if d := engine.SELinuxNote(cli); d != "" {
-		items = append(items, Item{Status: Warn, Label: "SELinux", Detail: d, Hint: "vmchamp setup · pick the vm backend, which SELinux confines"})
-	}
-	apparmor, rootful := engine.HostNotes(cli)
-	return append(items, hostNoteItems(e.Backend, apparmor, rootful)...)
+	n, err := engine.NotesOf(ctx, cli)
+	return noteItems(n, err, e.Backend, false)
 }
 
 // projectFreeItems is the free space where the project's files go: the
