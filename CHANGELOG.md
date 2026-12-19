@@ -133,6 +133,9 @@ section after the version it tags).
 - The vm bundle and the Linux desktop viewer take GLib 2.90.3 (security
   fixes in GIO and GDBus).
 
+- `setup features=desktop-gpu` (KEY=VALUE) works on a gpu=native machine;
+  it was refused as if the machine had no GPU (`features add` was fine).
+
 - `vmchamp status` says when the container engine answers too late for its
   checks (tun, SELinux, AppArmor, rootful) instead of leaving them out.
 
