@@ -10,6 +10,11 @@ section after the version it tags).
 
 - arm64 vm machines on an amd64 Linux host, emulated (`vmchamp setup arch=arm64`, experimental, slow): for testing arm64 builds; the emulator is built in (+19 MB).
 
+### Fixed
+
+- Saturday's login logo (the cat): its zZ stuck out to the right, so the
+  week's dots under it were one column off.
+
 ## v0.1.0-beta.4 — 2026-12-19
 
 ### New
