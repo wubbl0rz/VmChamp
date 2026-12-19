@@ -64,6 +64,9 @@ The package checks the release's sums.
 
 ## macOS
 
+> **Preview.** macOS support is new. It is less tested and less polished
+> than Linux. Please report what breaks.
+
 For Macs with Apple Silicon (M1 and later) and macOS 15 or newer. Machines
 are VMs, built in (no Docker needed), or containers on Colima, OrbStack or
 Docker Desktop. Tested on an M4 with macOS 27. How both work and what a Mac

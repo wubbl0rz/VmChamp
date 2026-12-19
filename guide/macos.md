@@ -1,5 +1,8 @@
 # vmchamp on macOS
 
+> **Preview.** macOS support is new. It is less tested and less polished
+> than Linux. Please report what breaks.
+
 On a Mac with Apple Silicon and macOS 15 or newer, a machine is a VM of its
 own (backend `vm`, the default) or a container in the Linux VM of Colima,
 OrbStack or Docker Desktop (backend `container`). To install it:

@@ -42,7 +42,7 @@ can't run VMs at all. I wanted one tool that gives me a machine within seconds (
 - Linux on x86-64 (with kernel 5.15 or newer)
 - For VMs: virtualization turned on in the BIOS/UEFI. Your user needs access to /dev/kvm.
 - Or containers: Docker or rootless Podman
-- macOS: a Mac with Apple Silicon and macOS 15 or newer. VMs need nothing else; containers run on Colima, OrbStack or Docker Desktop. Install: [macOS](guide/install.md#macos).
+- macOS (preview, new and less tested than Linux): a Mac with Apple Silicon and macOS 15 or newer. VMs need nothing else. Containers run on Colima, OrbStack or Docker Desktop. Install: [macOS](guide/install.md#macos).
 
 ## 📦 Install
 
