@@ -31,7 +31,7 @@ const sockNameMax = 24
 // helperExes maps a pidfile's name (up to the first '-' or '.') to the exe
 // base names its process may have; anything else is never killed.
 var helperExes = map[string][]string{
-	"qemu":      {qemuBin},
+	"qemu":      {qemuBin, tcgQemuBin},
 	"virtiofsd": {"virtiofsd"},
 	"vsockd":    {vsockdName},
 	"krun":      {krunBin},

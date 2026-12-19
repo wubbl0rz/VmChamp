@@ -38,6 +38,9 @@ func GuestBinary(arch string) (string, error) {
 		}
 		return p, staticELF(p)
 	}
+	if p := emulatedGuestBin(arch); p != "" && Emulated(arch) {
+		return p, checkGuestELF(p, arch)
+	}
 	xzb := guestBinaries[arch]
 	if xzb == nil {
 		return "", errNoGuestBinary(arch)

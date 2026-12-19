@@ -128,6 +128,7 @@ var places = map[string]string{
 	"vhost-device-vsock": "vm/tools",
 	"ping_group_range":   "vm/tools",
 	"vmchamp binary":     "vm/tools",
+	"emulator":           "vm/emulator",
 	"qemu builder":       "vm/builder",
 	"vm builder":         "vm/builder", // macOS
 	"vm helper":          "vm/tools",   // macOS

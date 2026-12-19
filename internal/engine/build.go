@@ -14,6 +14,10 @@ import (
 	"strings"
 
 	docker "github.com/fsouza/go-dockerclient"
+	"github.com/google/go-containerregistry/pkg/authn"
+	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/openshift/imagebuilder"
 	"github.com/openshift/imagebuilder/dockerclient"
 	"github.com/openshift/imagebuilder/dockerfile/parser"
@@ -146,6 +150,48 @@ func Pull(ctx context.Context, cli *docker.Client, ref string, sp *ui.Spinner, o
 		return fmt.Errorf("pull %s: %w", ref, err)
 	}
 	return nil
+}
+
+// PullEmulated gets ref's image for the GOARCH arch (not the host's) into
+// the engine as local, a name of its own (plan.Distro.FromOn): by the
+// digest of arch's manifest, so ref's own tag keeps the host's image (an
+// engine holds one image per tag, and other builds use it). The image's
+// arch is checked.
+func PullEmulated(ctx context.Context, cli *docker.Client, ref, arch, local string, sp *ui.Spinner, out io.Writer) error {
+	r, err := name.ParseReference(ref)
+	if err != nil {
+		return err
+	}
+	if sp != nil {
+		sp.Set("pulling " + ref + " for " + arch)
+	} else {
+		if out == nil {
+			out = os.Stdout
+		}
+		ui.Sub(out, "pulling %s for %s", ref, arch)
+	}
+	img, err := remote.Image(r, remote.WithContext(ctx), remote.WithAuth(authn.Anonymous),
+		remote.WithPlatform(v1.Platform{OS: "linux", Architecture: arch}))
+	if err != nil {
+		return fmt.Errorf("pull %s for %s: %w", ref, arch, err)
+	}
+	dg, err := img.Digest()
+	if err != nil {
+		return fmt.Errorf("pull %s for %s: %w", ref, arch, err)
+	}
+	repo := r.Context().Name()
+	if err := cli.PullImage(docker.PullImageOptions{Repository: repo, Tag: dg.String(), Context: ctx}, docker.AuthConfiguration{}); err != nil {
+		return fmt.Errorf("pull %s for %s: %w", ref, arch, err)
+	}
+	got, err := cli.InspectImage(repo + "@" + dg.String())
+	if err != nil {
+		return fmt.Errorf("pull %s for %s: %w", ref, arch, err)
+	}
+	if got.Architecture != arch {
+		return fmt.Errorf("pull %s for %s: the engine holds it for %s", ref, arch, got.Architecture)
+	}
+	lrepo, tag := docker.ParseRepositoryTag(local)
+	return cli.TagImage(got.ID, docker.TagImageOptions{Repo: lrepo, Tag: tag, Force: true, Context: ctx})
 }
 
 // execute is dockerclient's Execute with a ctx check before each step, so

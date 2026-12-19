@@ -205,7 +205,7 @@ func rebuildOne(ctx context.Context, t rebuildTarget) error {
 		return err
 	}
 	defer unlock()
-	c, done, err := rebuildConnect(ctx, task, t.s.Backend)
+	c, done, err := rebuildConnect(ctx, task, t.s.Backend, t.s.Arch)
 	if err != nil {
 		return err
 	}

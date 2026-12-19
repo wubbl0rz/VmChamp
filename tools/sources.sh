@@ -218,6 +218,27 @@ pkg_version libusb:libusb-dev:apk
 [ "$dusb" = "${pv%-r*}" ] ||
 	problem "the macOS bundle's libusb $dusb is not the Linux bundle's (Alpine libusb $pv): its source would not be in here" \
 		"build both bundles with the same libusb version"
+# The arm64 emulator bundle (embedded in the Linux binary, tag arm64tcg)
+# is QEMU and GLib of the same tarballs, with the same QEMU patches and
+# Alpine's same LGPL libraries as the bundle: its source is the one in here.
+tversions=$qs/vmassets-tcg-arm64.versions
+[ -f "$tversions" ] || die "no $tversions"
+for k in qemu glib; do
+	[ "$(field $k 3 "$tversions")" = "$(field $k 3)" ] ||
+		problem "the arm64 emulator bundle's $k $(field $k 2 "$tversions") is not the bundle's $(field $k 2) (another tarball): its source would not be in here" \
+			"build both bundles from the same $k tarball"
+done
+[ "$(grep '^patch qemu-' "$tversions")" = "$(grep '^patch qemu-' "$versions")" ] ||
+	problem "the arm64 emulator bundle's QEMU patches are not the bundle's: their source would not be in here" \
+		"build both bundles with the same patches"
+for spec in libseccomp:libseccomp-static:apk libusb:libusb-dev:apk; do
+	pkg_version "$spec"
+	want_pv=$pv
+	secfile=$tversions pkg_version "$spec"
+	[ "$pv" = "$want_pv" ] ||
+		problem "the arm64 emulator bundle's $origin $pv is not the bundle's $want_pv: its source would not be in here" \
+			"build both bundles with the same Alpine packages"
+done
 # THIRD-PARTY-GO.txt and THIRD-PARTY.md's Go modules are those linked.
 if [ -n "$licence_check" ] && ! lic=$(go run ./tools/licences -check 2>&1); then
 	problem "$(printf '%s\n' "$lic" | sed '/^run: /d; /^exit status /d; s/^licences: //' | awk '{ printf "%s%s", (NR > 1 ? "; " : ""), $0 }')" \

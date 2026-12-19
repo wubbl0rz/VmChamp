@@ -10,7 +10,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -51,6 +50,8 @@ const VMBaseSize = "8G"
 type MkdiskOptions struct {
 	Ext4Opts []string // plan's (*Distro).Ext4Opts
 	Resolved bool     // resolv.conf is resolved's stub
+	// Arch is the image's GOARCH, "" the host's (UpOptions.Arch).
+	Arch string
 }
 
 // mkdiskArgv is the vmchamp-mkdisk command into out.
@@ -230,7 +231,7 @@ func (e *VMEngine) MakeVMBase(ctx context.Context, ref, id string, o MkdiskOptio
 			return "", fmt.Errorf("making the disk of %s: %w", ref, err)
 		}
 	}
-	if runtime.GOARCH == "arm64" {
+	if MachineArch(o.Arch) == "arm64" {
 		if err := unpackArm64Kernel(filepath.Join(tmp, vmKernelFile)); err != nil {
 			return "", fmt.Errorf("image %s: %w", ref, err)
 		}

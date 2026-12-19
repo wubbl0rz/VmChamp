@@ -56,6 +56,14 @@ func startQemu(ctx context.Context, spec VMSpec) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("qemu: %w", err)
 	}
+	if Emulated(spec.Arch) {
+		// The emulator needs no ROMs: direct kernel boot, no option ROMs.
+		t := emulatorToolsFor(os.Getenv, false)
+		if t.err != nil {
+			return 0, fmt.Errorf("qemu: %w", t.err)
+		}
+		bin, data = t.qemu, ""
+	}
 	args := qemuArgs(spec, hostCPUVendor())
 	if data != "" {
 		args = append([]string{"-L", data}, args...)

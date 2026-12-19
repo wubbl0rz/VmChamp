@@ -276,6 +276,12 @@ func (r *statusReport) header(out io.Writer) {
 		title, _, _ := strings.Cut(s.Linux().Title, " (")
 		about = append(about, title)
 	}
+	switch {
+	case m != nil && engine.Emulated(m.Labels[engine.ArchLabel]):
+		about = append(about, engine.MachineArchOf(m)+" emulated")
+	case m == nil && s != nil && s.Emulated():
+		about = append(about, s.MachineArch()+" emulated")
+	}
 	built := ""
 	var rec engine.Base
 	if m != nil {
@@ -377,7 +383,7 @@ func (r *statusReport) facts(out io.Writer) {
 		kv("devices", devicesLine(p, s, r.running))
 		for _, l := range r.lines {
 			switch {
-			case slices.Contains([]string{"backend", "linux", "cpus", "memory", "disk", "network", "features", "mounts", "devices"}, l.key):
+			case slices.Contains([]string{"backend", "linux", "arch", "cpus", "memory", "disk", "network", "features", "mounts", "devices"}, l.key):
 				// In the header and the lines above.
 			case r.verbose, l.key == "sudo" && s.NoSudo, l.key == "clone" && s.Clone, l.key == "logins", l.key == "gpu" && s.GPU != "":
 				kv(l.key, l.value)

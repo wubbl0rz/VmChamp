@@ -217,6 +217,22 @@ RUN if [ "${QARCH}" = aarch64 ]; then \
       url=$(sed -n 's/^url = //p' subprojects/dtc.wrap) && \
       git init -q subprojects/dtc && git -C subprojects/dtc fetch -q --depth 1 "$url" "$rev" && \
       git -C subprojects/dtc checkout -q FETCH_HEAD && test "$(git -C subprojects/dtc rev-parse HEAD)" = "$rev"; fi
+
+# The tree up to here is also the emulator's (stage qemu-tcg). The same
+# ARGs as above, so the steps below are what they were in one stage.
+FROM qemu AS qemu-kvm
+ARG QEMU_VERSION
+ARG QEMU_SHA256
+ARG QARCH
+ARG QEMU_FDT
+ARG GLIB_VERSION
+ARG GLIB_SHA256
+ARG VIRGLRENDERER_VERSION
+ARG VIRGLRENDERER_COMMIT
+ARG LIBDRM_VERSION
+ARG LIBDRM_SHA256
+ARG LIBEPOXY_VERSION
+ARG LIBEPOXY_SHA256
 # --disable-download: mkvenv installs pycotap and qemu.qmp from the
 # signed tarball's own python/wheels and takes setuptools, wheel and pip
 # from Alpine (py3-*, above), never PyPI; meson fetches no subproject.
@@ -334,9 +350,9 @@ ARG LIBDRM_VERSION
 ARG LIBDRM_SHA256
 ARG LIBEPOXY_VERSION
 ARG LIBEPOXY_SHA256
-COPY --from=qemu /opt/qemu/bin/qemu-system-${QARCH} /out/${GOARCH}/
-COPY --from=qemu /opt/share/ /out/${GOARCH}/share/
-COPY --from=qemu /opt/apk-qemu.txt /opt/third-party-qemu.txt /
+COPY --from=qemu-kvm /opt/qemu/bin/qemu-system-${QARCH} /out/${GOARCH}/
+COPY --from=qemu-kvm /opt/share/ /out/${GOARCH}/share/
+COPY --from=qemu-kvm /opt/apk-qemu.txt /opt/third-party-qemu.txt /
 COPY --from=virtiofsd /virtiofsd /apk-virtiofsd.txt /third-party-virtiofsd.txt /
 COPY --from=vsock /vhost-device-vsock /rustc-vsock.txt /third-party-vsock.txt /
 COPY tools/qemu-static/patches/*.patch /patches/
@@ -378,6 +394,70 @@ RUN --network=none set -e; d=/out/${GOARCH}; cp /virtiofsd /vhost-device-vsock $
 # files; build.sh compares them with the record.
 FROM scratch AS qemu-static
 COPY --from=pack /out/ /
+
+# ---------------------------------------------------------------------
+# The emulator bundle (experimental, docs/dev/qemu-static.md "arm64 on an
+# amd64 host"): qemu-system-aarch64 with TCG and no KVM, built for the
+# host (--platform linux/amd64, QARCH=aarch64), for arm64 vm machines on
+# an amd64 Linux host. virtiofsd and vhost-device-vsock run on the host:
+# the amd64 bundle's. No ROMs (direct kernel boot), no GPU, no D-Bus
+# display. tools/qemu-static/build.sh tcg-arm64 builds the target
+# qemu-tcg-static; QEMU_JOBS caps make's jobs.
+FROM qemu AS qemu-tcg
+ARG QEMU_VERSION
+ARG QARCH
+ARG QEMU_FDT
+ARG GLIB_VERSION
+ARG QEMU_JOBS
+RUN --network=none test "${QARCH}" = aarch64 && \
+    ./configure --prefix=/opt/qemu --static --target-list=${QARCH}-softmmu,${QARCH}-linux-user \
+      --without-default-features --without-default-devices --with-devices-${QARCH}=vmchamp \
+      --enable-tcg --disable-kvm --enable-seccomp --enable-vhost-user --disable-vhost-kernel \
+      --enable-libusb --enable-pixman --enable-attr \
+      ${QEMU_FDT} --disable-download --disable-docs --disable-tools --disable-werror
+RUN --network=none make -j"${QEMU_JOBS:-$(nproc)}" && make install && strip /opt/qemu/bin/qemu-system-${QARCH} /opt/qemu/bin/qemu-${QARCH} && rm -rf build && \
+    apk info -v 2>/dev/null | sort > /opt/apk-qemu.txt
+COPY tools/release/third-party.sh /usr/local/bin/
+COPY tools/qemu-static/licences/ /lic/
+RUN --network=none set -e; t=third-party.sh; q=/src/qemu-${QEMU_VERSION}; l=/tmp/lic; mkdir -p $l; \
+    tar -xf /src/glib-${GLIB_VERSION}.tar.xz -C $l glib-${GLIB_VERSION}/COPYING glib-${GLIB_VERSION}/LICENSES; \
+    { $t section "QEMU ${QEMU_VERSION}" "GPL-2.0-only, parts GPL-2.0-or-later, LGPL, BSD, MIT (its LICENSE)" $q/LICENSE $q/COPYING $q/COPYING.LIB; \
+      $t section "dtc (libfdt, QEMU ${QEMU_VERSION}'s subprojects/dtc)" "GPL-2.0-or-later OR BSD-2-Clause" \
+        $(ls -d $q/subprojects/dtc/* | grep -E '/(README.license|BSD-2-Clause|GPL)$'); \
+      $t section "GLib ${GLIB_VERSION}" "LGPL-2.1-or-later (LICENSES: of single files)" $l/glib-${GLIB_VERSION}/COPYING $l/glib-${GLIB_VERSION}/LICENSES/*; \
+      $t alpine /lic musl:musl-dev pcre2:pcre2-static zlib:zlib-static libffi:libffi-dev pixman:pixman-static \
+        libseccomp:libseccomp-static libusb:libusb-dev; \
+    } > /opt/third-party-qemu.txt; rm -rf $l
+
+FROM ${ALPINE} AS pack-tcg
+RUN apk add --no-cache tar xz
+ARG ALPINE
+ARG QEMU_VERSION
+ARG QEMU_SHA256
+ARG GLIB_VERSION
+ARG GLIB_SHA256
+COPY --from=qemu-tcg /opt/qemu/bin/qemu-system-aarch64 /opt/qemu/bin/qemu-aarch64 /out/tcg-arm64/
+COPY --from=qemu-tcg /opt/apk-qemu.txt /opt/third-party-qemu.txt /
+COPY tools/qemu-static/patches/qemu-*.patch /patches/
+COPY tools/release/third-party.sh /usr/local/bin/
+RUN --network=none set -e; d=/out/tcg-arm64; chmod 0755 $d/qemu-system-aarch64 $d/qemu-aarch64; \
+    { echo "qemu ${QEMU_VERSION} sha256:${QEMU_SHA256} tcg attr"; \
+      echo "glib ${GLIB_VERSION} sha256:${GLIB_SHA256}"; \
+      for p in /patches/*.patch; do echo "patch $(basename "$p") sha256:$(sha256sum < "$p" | cut -d' ' -f1)"; done; \
+      echo "image ${ALPINE} (qemu, pack)"; \
+      echo; echo "# apk, qemu stage"; cat /apk-qemu.txt; } > $d/VERSIONS; \
+    { echo "Licences of qemu-system-aarch64 and qemu-aarch64 (the emulators) and of what"; \
+      echo "they link in (vmchamp's THIRD-PARTY.md; VERSIONS has every version): QEMU, dtc,"; \
+      echo "GLib and Alpine's libraries. libgcc (GCC) is GPL-3.0-or-later WITH GCC-exception-3.1."; \
+      cat /third-party-qemu.txt; } > $d/THIRD-PARTY.txt; \
+    third-party.sh check $d/THIRD-PARTY.txt QEMU GLib musl pcre2 zlib libffi pixman libseccomp libusb; \
+    cd $d && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | sort | xargs sha256sum > SHA256SUMS; \
+    find . -exec touch -h -d @0 {} +; \
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - SHA256SUMS THIRD-PARTY.txt VERSIONS qemu-aarch64 qemu-system-aarch64 | \
+      xz -9 -T1 -c > /out/vmassets-tcg-arm64.tar.xz
+
+FROM scratch AS qemu-tcg-static
+COPY --from=pack-tcg /out/ /
 
 # The bundle a release embeds and ships: the recorded one, from the
 # named context bundlectx (release.sh fills it from the content-addressed
@@ -605,6 +685,17 @@ COPY --from=bundlectx vmassets-darwin-arm64.tar.xz /bundle/
 COPY tools/vmassets-darwin/vmassets-darwin-arm64.sha256 /bundle/
 RUN --network=none cd /bundle && sha256sum -c --strict vmassets-darwin-arm64.sha256 && rm vmassets-darwin-arm64.sha256
 
+# The arm64 emulator bundle (stage pack-tcg; arm64 vm machines on an
+# amd64 host, the setting arch): the recorded one from bundlectx, as the
+# macOS bundle. Its qemu stage needs QARCH=aarch64, so a release build
+# never builds it beside the main bundle: release.sh puts it in the
+# cache first (tools/vmassets.sh get --build tcg-arm64), and it must have
+# the sum of tools/qemu-static/vmassets-tcg-arm64.sha256.
+FROM ${DEBIAN} AS tcg-bundle
+COPY --from=bundlectx vmassets-tcg-arm64.tar.xz /bundle/
+COPY tools/qemu-static/vmassets-tcg-arm64.sha256 /bundle/
+RUN --network=none cd /bundle && sha256sum -c --strict vmassets-tcg-arm64.sha256 && rm vmassets-tcg-arm64.sha256
+
 # ---------------------------------------------------------------------
 # The sources tarball: what the licences of the embedded programs ask
 # for (tools/sources.sh), from the VERSIONS of the bundles above. cargo
@@ -630,7 +721,7 @@ RUN VMASSETS_ENGINE=none VMCHAMP_SOURCES_WORK=/tmp/sources \
 
 FROM ${DEBIAN} AS go
 # go mod download needs the CA certificates (Debian's signed apt).
-# xz packs the Linux binary the macOS one embeds for its machines.
+# xz packs the linux/arm64 binary the macOS and Linux ones embed for arm64 machines.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates xz-utils && rm -rf /var/lib/apt/lists/*
 ARG GO_VERSION
 ARG GO_SHA256
@@ -656,17 +747,33 @@ RUN --network=none go build -trimpath -o /minisig ./tools/minisig
 FROM src AS check
 RUN --network=none go run ./tools/licences -check && tools/sources.sh --check "0.0.0"
 
+# The linux/arm64 vmchamp that arm64 machines run: those of the macOS
+# binary, and the emulated arm64 vms of the Linux one (tag arm64tcg,
+# internal/engine/guestbin, as ../../build.sh does).
+FROM src AS guest-arm64
+ARG VERSION
+RUN --network=none mkdir /out && \
+    GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-X github.com/wubbl0rz/VmChamp/internal/version.release=${VERSION}" \
+      -o /out/vmchamp-linux-arm64 ./cmd/vmchamp && \
+    xz -9 -T1 /out/vmchamp-linux-arm64
+
+# The Linux binary embeds the bundle, the viewer bundle and, for arm64
+# vm machines (setting arch, experimental), the emulator bundle and the
+# linux/arm64 vmchamp (tag arm64tcg).
 FROM src AS build
 ARG GOARCH
 COPY --from=bundle /bundle/vmassets-${GOARCH}.tar.xz internal/engine/vmassets/
 COPY --from=viewer-bundle /bundle/viewer-${GOARCH}.tar.xz internal/engine/viewer/
+COPY --from=tcg-bundle /bundle/vmassets-tcg-arm64.tar.xz internal/engine/vmassets/
+COPY --from=guest-arm64 /out/vmchamp-linux-arm64.xz internal/engine/guestbin/
 ARG VERSION
 # THIRD-PARTY-GO.txt is the binary's (the licences of what it links).
 # The bundles carry the licence texts of their parts (THIRD-PARTY.txt).
 RUN --network=none tools/release/third-party.sh check-bundle internal/engine/vmassets/vmassets-${GOARCH}.tar.xz && \
     tools/release/third-party.sh check-bundle internal/engine/viewer/viewer-${GOARCH}.tar.xz && \
+    tools/release/third-party.sh check-bundle internal/engine/vmassets/vmassets-tcg-arm64.tar.xz && \
     go run ./tools/licences -check && \
-    GOOS=linux GOARCH=${GOARCH} go build -trimpath -tags vmassets,viewer \
+    GOOS=linux GOARCH=${GOARCH} go build -trimpath -tags vmassets,viewer,arm64tcg \
       -ldflags "-X github.com/wubbl0rz/VmChamp/internal/version.release=${VERSION}" \
       -o /out/vmchamp-linux-${GOARCH} ./cmd/vmchamp && \
     cp THIRD-PARTY-GO.txt /out/ && /out/vmchamp-linux-${GOARCH} --version
@@ -678,12 +785,10 @@ RUN --network=none tools/release/third-party.sh check-bundle internal/engine/vma
 # the Linux binary's (THIRD-PARTY-GO.txt covers them).
 FROM src AS build-darwin
 COPY --from=darwin-bundle /bundle/vmassets-darwin-arm64.tar.xz internal/engine/vmassets/
+COPY --from=guest-arm64 /out/vmchamp-linux-arm64.xz internal/engine/guestbin/
 ARG VERSION
 RUN --network=none set -e; ld="-X github.com/wubbl0rz/VmChamp/internal/version.release=${VERSION}"; \
     tools/release/third-party.sh check-bundle internal/engine/vmassets/vmassets-darwin-arm64.tar.xz; \
-    mkdir -p internal/engine/guestbin; \
-    GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$ld" -o internal/engine/guestbin/vmchamp-linux-arm64 ./cmd/vmchamp; \
-    xz -9 -T1 internal/engine/guestbin/vmchamp-linux-arm64; \
     GOOS=darwin GOARCH=arm64 go build -trimpath -tags guestbin,vmassets -ldflags "$ld" \
       -o /out/vmchamp-darwin-arm64 ./cmd/vmchamp
 
@@ -722,7 +827,7 @@ RUN --network=none set -e; \
     VMCHAMP_VERSION=${VERSION} nfpm package -f nfpm.yaml -p rpm -t /out/vmchamp-${VERSION}-1.x86_64.rpm
 
 # ---------------------------------------------------------------------
-# SHA256SUMS of the nine release files (minisign signs it afterwards, on
+# SHA256SUMS of the ten release files (minisign signs it afterwards, on
 # the maintainer's machine), and the AUR files with its sums.
 
 FROM ${DEBIAN} AS sums
@@ -732,13 +837,14 @@ WORKDIR /r
 COPY --from=build /out/ ./
 COPY --from=build-darwin /out/ ./
 COPY --from=darwin-bundle /bundle/ ./
+COPY --from=tcg-bundle /bundle/ ./
 COPY --from=bundle /bundle/vmassets-${GOARCH}.tar.xz ./
 COPY --from=viewer-bundle /bundle/viewer-${GOARCH}.tar.xz ./
 COPY --from=sources /out/vmchamp-${VERSION}-sources.tar.xz ./
 COPY --from=packages /out/ ./
 RUN --network=none sha256sum vmchamp-linux-${GOARCH} vmassets-${GOARCH}.tar.xz viewer-${GOARCH}.tar.xz vmchamp-${VERSION}-sources.tar.xz \
       THIRD-PARTY-GO.txt vmchamp_${VERSION}_${GOARCH}.deb vmchamp-${VERSION}-1.x86_64.rpm \
-      vmchamp-darwin-arm64 vmassets-darwin-arm64.tar.xz > SHA256SUMS
+      vmchamp-darwin-arm64 vmassets-darwin-arm64.tar.xz vmassets-tcg-arm64.tar.xz > SHA256SUMS
 
 FROM ${ARCH} AS aur
 WORKDIR /src

@@ -442,8 +442,10 @@ func TestWatchNetdSays(t *testing.T) {
 // self rebuild rebuilds each base and says what the next start will ask.
 func TestSelfRebuildSays(t *testing.T) {
 	e := fakeProject(t)
-	defer func(f func(context.Context, *ui.Task, string) (*engineConn, func(), error)) { rebuildConnect = f }(rebuildConnect)
-	rebuildConnect = func(context.Context, *ui.Task, string) (*engineConn, func(), error) {
+	defer func(f func(context.Context, *ui.Task, string, string) (*engineConn, func(), error)) {
+		rebuildConnect = f
+	}(rebuildConnect)
+	rebuildConnect = func(context.Context, *ui.Task, string, string) (*engineConn, func(), error) {
 		return &engineConn{engine: "docker:fake"}, func() {}, nil
 	}
 	defer func(f func(context.Context, *ui.Task, *engineConn, *project.Project, *settings.Settings) (engine.Base, error)) {

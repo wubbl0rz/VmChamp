@@ -83,6 +83,22 @@ func (d *Distro) RepoHostsFor(arch string) []string {
 	return slices.Concat(hosts, d.repoHosts)
 }
 
+// EmulatedFrom starts the name the engine keeps a distro's image of an
+// emulated arch under (FromOn).
+const EmulatedFrom = "localhost/vmchamp-"
+
+// FromOn is the image d's base of a machine of the GOARCH arch ("" the
+// host's) is built FROM: From for the host's arch; for an emulated one a
+// local name of that arch's image (EmulatedFrom<arch>/<From>), which the
+// engine gets by From's digest for the arch, so From's own tag keeps the
+// host's image (an engine holds one image per tag).
+func (d *Distro) FromOn(arch string) string {
+	if arch == "" || arch == runtime.GOARCH {
+		return d.From
+	}
+	return EmulatedFrom + arch + "/" + d.From
+}
+
 // Supported reports whether d runs on the host's architecture.
 func (d *Distro) Supported() bool { return d.SupportedOn(runtime.GOARCH) }
 

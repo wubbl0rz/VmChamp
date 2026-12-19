@@ -327,7 +327,7 @@ func runTestJob(ctx context.Context, j *testJob, fs plan.FeatureSet, nonce strin
 			if err := lockBase(); err != nil {
 				return nil, err
 			}
-			c, done, err := connectFor(ctx, task, s.Backend)
+			c, done, err := connectFor(ctx, task, s.Backend, s.Arch)
 			if err != nil {
 				return nil, err
 			}
@@ -363,7 +363,7 @@ func runTestJob(ctx context.Context, j *testJob, fs plan.FeatureSet, nonce strin
 		closeEngine = func() {}
 		l, err := engine.BuildVMLayer(ctx, engine.VMLayerOptions{
 			Base: src.disk, BaseName: filepath.Base(src.disk.Dir), Prekey: prekey, Features: fs.Names(),
-			User: p.User, Script: script, CPUs: s.CPUs, MemMiB: s.MemMiB, Log: lw,
+			User: p.User, Script: script, CPUs: s.CPUs, MemMiB: s.MemMiB, Arch: s.Arch, Log: lw,
 		})
 		if err != nil {
 			return failed(err)

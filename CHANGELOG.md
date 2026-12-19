@@ -6,6 +6,10 @@ section after the version it tags).
 
 ## Unreleased
 
+### New
+
+- arm64 vm machines on an amd64 Linux host, emulated (`vmchamp setup arch=arm64`, experimental, slow): for testing arm64 builds; the emulator is built in (+19 MB).
+
 ### Fixed
 
 - Saturday's login logo (the cat): its zZ stuck out to the right, so the

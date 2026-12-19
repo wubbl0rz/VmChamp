@@ -612,8 +612,9 @@ type engineConn struct {
 	engine string // what its bases are recorded under: engine.BaseEngine
 }
 
-// connectFor is connect for backend; disk backends use engine.ConnectVM.
-func connectFor(ctx context.Context, t *ui.Task, backend string) (*engineConn, func(), error) {
+// connectFor is connect for backend and a machine of the GOARCH arch (""
+// the host's); disk backends use engine.ConnectVMFor.
+func connectFor(ctx context.Context, t *ui.Task, backend, arch string) (*engineConn, func(), error) {
 	if engine.CapsOf(backend).Artifact != engine.ArtifactDisk {
 		cli, done, err := connect(ctx, t)
 		if err != nil {
@@ -627,7 +628,7 @@ func connectFor(ctx context.Context, t *ui.Task, backend string) (*engineConn, f
 		return &engineConn{cli: cli, engine: id}, done, nil
 	}
 	t.Phase("connecting to the engine")
-	e, err := engine.ConnectVM(ctx, t.Log())
+	e, err := engine.ConnectVMFor(ctx, t.Log(), arch)
 	if err != nil {
 		return nil, nil, err
 	}

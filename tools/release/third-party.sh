@@ -157,7 +157,9 @@ check_bundle() {
 	tar -xJf "$b" -C "$t" VERSIONS 2>/dev/null || die "$b: no VERSIONS"
 	tar -xJf "$b" -C "$t" THIRD-PARTY.txt 2>/dev/null || die "$b: no THIRD-PARTY.txt (rebuild the bundle)"
 	v=$t/VERSIONS
-	if grep -q '^qemu ' "$v"; then
+	if grep -q '^qemu .* tcg' "$v"; then
+		names="QEMU GLib musl pcre2 zlib libffi pixman libseccomp libusb" # the arm64 emulator
+	elif grep -q '^qemu ' "$v"; then
 		names="QEMU GLib musl pcre2 zlib libffi pixman libseccomp libusb libcap-ng virtiofsd vhost-device-vsock"
 		grep -q '^virglrenderer ' "$v" && names="$names SeaBIOS virglrenderer libdrm libepoxy"
 		names="$names Rust"

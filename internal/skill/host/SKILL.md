@@ -167,7 +167,7 @@ exact command, and let the user run them.
   the user at the first start; `vmchamp logs --custom` shows its output);
   `vmchamp setup KEY=VALUE...` sets keys without it (`vmchamp setup
   cpus=4 memory=8G`; keys: `name distro
-  backend cpus memory disk nested balloon network features mounts
+  backend arch cpus memory disk nested balloon network features mounts
   devices gpu gpu_memory clone sudo clipboard notify auth ssh_keys git_name
   git_email`; `auth` and `ssh_keys` are the user's opt-in, never set
   them for them: `claude` the experimental login of

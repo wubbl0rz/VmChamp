@@ -121,6 +121,9 @@ type Settings struct {
 
 	// Distro is the plan.Distro Name the machine runs; "" is plan.Distros[0].
 	Distro string
+	// Arch is the machine's GOARCH (plan.Arches) if not the host's, which
+	// is "": emulated, a vm only (arch.go). Another one is a new machine.
+	Arch string
 
 	// Backend is what runs the machine, one of engine.Backends.
 	Backend string
@@ -155,7 +158,7 @@ func (s *Settings) Linux() *plan.Distro {
 // Distro: the timezone and locale go into the base image, and changing
 // them means another one; the git identity plan.Setup puts in at every start.
 func (s *Settings) Image() plan.Host {
-	return plan.Host{GitName: s.GitName, GitEmail: s.GitEmail, Timezone: s.Timezone, Locale: s.Locale, Arch: runtime.GOARCH}
+	return plan.Host{GitName: s.GitName, GitEmail: s.GitEmail, Timezone: s.Timezone, Locale: s.Locale, Arch: s.MachineArch()}
 }
 
 // Sizes are the size settings s's backend takes (Caps.Sizes): a vm's
@@ -260,7 +263,7 @@ func (s *Settings) Format(dir string) []byte {
 		if kv[0] == "sudo" && !s.NoSudo {
 			continue // the same
 		}
-		if (kv[0] == "mounts" || kv[0] == "devices" || kv[0] == "auth" || kv[0] == "ssh_keys" || kv[0] == "gpu") && kv[1] == "" || kv[0] == "gpu_memory" && kv[1] == "0" {
+		if (kv[0] == "arch" || kv[0] == "mounts" || kv[0] == "devices" || kv[0] == "auth" || kv[0] == "ssh_keys" || kv[0] == "gpu") && kv[1] == "" || kv[0] == "gpu_memory" && kv[1] == "0" {
 			continue // none
 		}
 		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes || kv[0] == "notify" && !s.NoNotify {
@@ -342,7 +345,7 @@ var managedKeys = map[string]bool{"engine": true, "engine_host": true, "clone_id
 
 // keyKinds are the TOML types of the keys' values.
 var keyKinds = map[string]tomlkv.Kind{
-	"name": tomlkv.String, "distro": tomlkv.String, "backend": tomlkv.String,
+	"name": tomlkv.String, "distro": tomlkv.String, "arch": tomlkv.String, "backend": tomlkv.String,
 	"engine": tomlkv.String, "engine_host": tomlkv.String,
 	"cpus": tomlkv.Int, "memory": tomlkv.Int, "disk": tomlkv.Int,
 	"nested": tomlkv.Bool, "balloon": tomlkv.Bool, "network": tomlkv.String,
@@ -359,6 +362,7 @@ func (s *Settings) pairs() [][2]string {
 		{"backend", s.Backend},
 		{"engine", s.Engine},
 		{"engine_host", s.EngineHost},
+		{"arch", s.Arch},
 		{"cpus", strconv.Itoa(s.CPUs)},
 		{"memory", strconv.Itoa(s.MemMiB)},
 		{"disk", strconv.Itoa(s.DiskGiB)},
@@ -458,6 +462,9 @@ func Parse(b []byte) (*Settings, error) {
 	if s.GPUMemMiB > 0 && s.GPU == "" {
 		return nil, keyError(b, "gpu_memory", errors.New("only with gpu = \"native\""))
 	}
+	if err := s.ArchMisfit(); err != nil {
+		return nil, keyError(b, "arch", err)
+	}
 	sz := s.Sizes()
 	for k := range sizeKeys {
 		if !sz.Has(k) {
@@ -532,6 +539,11 @@ func (s *Settings) setText(k, v string) (err error) {
 			err = e
 		}
 		s.Distro = v
+	case "arch":
+		s.Arch, err = parseArch(v)
+		if err != nil {
+			s.Arch = v
+		}
 	case "backend":
 		switch {
 		case !slices.Contains(engine.Backends, v):

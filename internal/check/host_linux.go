@@ -23,8 +23,13 @@ func kvmHere() Item {
 
 // vmToolItems are what the vm backend runs: its tools, virtiofsd's sandbox.
 func vmToolItems(e *Env, vm bool) []Item {
-	return append(vmItems(engine.DetectVMHost(), vm),
+	items := append(vmItems(engine.DetectVMHost(), vm),
 		sandboxItem(engine.VirtiofsdSandbox, engine.CheckUserns(ctxOf(e), false), engine.HasLandlock(), vm))
+	if b := engine.EmulatorBrief(); b != "" {
+		// Machines of another arch (setting arch): only when built in.
+		items = append(items, Item{Status: Info, Label: "emulator", Brief: b})
+	}
+	return items
 }
 
 // vmProjectItems are what a vm project's machine needs of the host, run

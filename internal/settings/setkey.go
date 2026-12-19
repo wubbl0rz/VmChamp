@@ -12,6 +12,7 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/mounts"
+	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/usb"
@@ -45,6 +46,7 @@ func KeyHelp(key string) string { return keyHelp[key] }
 var keyHelp = map[string]string{
 	"name":       "the machine name: its VM or container and ssh alias",
 	"distro":     "the Linux the machine runs",
+	"arch":       "the machine's architecture: the host's, or arm64 on an amd64 Linux host (an emulated vm, experimental)",
 	"backend":    "vm (a VM of its own) or container (of the host's engine)",
 	"cpus":       "the VM's CPUs",
 	"memory":     "the VM's memory in MiB (setup takes 8G or 512M too)",
@@ -109,6 +111,12 @@ func (s *Settings) set(h Host, key, v string) error {
 			return fmt.Errorf("%v: %s", err, strings.Join(KeyValues(h, "distro"), ", "))
 		}
 		s.Distro = d.Name
+	case "arch":
+		a, err := parseArch(v)
+		if err != nil {
+			return err
+		}
+		s.Arch = a
 	case "backend":
 		b, err := parseBackend(h, v)
 		if err != nil {
@@ -258,6 +266,8 @@ func KeyValues(h Host, key string) []string {
 			ns = append(ns, d.Name)
 		}
 		return ns
+	case "arch":
+		return plan.Arches
 	case "backend":
 		return h.Backends()
 	case "network":

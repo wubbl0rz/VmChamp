@@ -11,7 +11,9 @@
 # release has them),
 # the sources tarball, the binary, the .deb and .rpm, the macOS binary
 # (with the recorded macOS bundle, which only a Mac builds:
-# tools/vmassets-darwin), SHA256SUMS and the AUR files. A preflight checks everything (version, changelog, release
+# tools/vmassets-darwin), the arm64 emulator bundle (the recorded one,
+# built here first when no release has it: tools/vmassets.sh get --build
+# tcg-arm64), SHA256SUMS and the AUR files. A preflight checks everything (version, changelog, release
 # notes, clean
 # tree, release key, Go of go.mod, the bundle, tools/gpuview as the
 # viewer and macOS bundles record it, THIRD-PARTY files in the build
@@ -418,6 +420,17 @@ build) err "the macOS bundle $(cut -c1-8 tools/vmassets-darwin/vmassets-darwin-a
 offline) err "cannot reach GitHub's releases to fetch the macOS bundle" "check the network" ;;
 esac
 
+# The arm64 emulator bundle (arm64 vm machines, embedded in the Linux
+# binary): recorded; the release build cannot build it (its qemu stage is
+# another QARCH), so a new one is built here first, before the tag.
+tc=$(tools/vmassets.sh plan tcg-arm64 2>&1) || err "tools/vmassets.sh plan tcg-arm64 failed: $tc" "see above"
+tc_how=${tc%% *}
+tc_text=${tc#* }
+case $tc_how in
+build) tc_text="$tc_text (tools/qemu-static/build.sh tcg-arm64, before the release build)" ;;
+offline) err "cannot reach GitHub's releases to fetch the arm64 emulator bundle" "check the network" ;;
+esac
+
 # --- the viewer's sources: the recorded bundles are of tools/gpuview ---
 # A changed tools/gpuview needs both bundles rebuilt: the viewer bundle's
 # VERSIONS has a gpuview-src line per file (stage gpuview of $dockerfile:
@@ -497,6 +510,7 @@ echo "  notes      $notesline"
 echo "  vmassets   $vm_text"
 echo "  viewer     $vw_text"
 echo "  macos      $dw_text"
+echo "  emulator   $tc_text"
 echo "  gpuview    $gvline"
 echo "  key        $keyline"
 echo "  checks     $checks"
@@ -556,6 +570,9 @@ if [ "$viewer_from" = recorded ]; then
 fi
 tools/vmassets.sh get darwin-arm64 >/dev/null
 cp "$(tools/vmassets.sh cache darwin-arm64)/$(cut -d' ' -f1 tools/vmassets-darwin/vmassets-darwin-arm64.sha256).tar.xz" "$bundlectx/vmassets-darwin-arm64.tar.xz"
+[ "$tc_how" != build ] || echo "building the arm64 emulator bundle (tools/qemu-static/build.sh tcg-arm64) …"
+tools/vmassets.sh get --build tcg-arm64 >/dev/null
+cp "$(tools/vmassets.sh cache tcg-arm64)/$(cut -d' ' -f1 tools/qemu-static/vmassets-tcg-arm64.sha256).tar.xz" "$bundlectx/vmassets-tcg-arm64.tar.xz"
 epoch=$(git log -1 --format=%ct "$tag^{commit}")
 rm -rf "$out"
 mkdir -p "$out"
@@ -577,7 +594,7 @@ echo "built in $(($(date +%s) - t0)) s"
 } >"$out/NOTES.md" || die "RELEASE-NOTES.md has no section $tag"
 deb=vmchamp_${version}_$arch.deb
 rpm=vmchamp-$version-1.x86_64.rpm
-assets="vmchamp-linux-$arch vmassets-$arch.tar.xz viewer-$arch.tar.xz vmchamp-darwin-arm64 vmassets-darwin-arm64.tar.xz SHA256SUMS SHA256SUMS.minisig2 vmchamp-$version-sources.tar.xz THIRD-PARTY-GO.txt $deb $rpm"
+assets="vmchamp-linux-$arch vmassets-$arch.tar.xz viewer-$arch.tar.xz vmchamp-darwin-arm64 vmassets-darwin-arm64.tar.xz vmassets-tcg-arm64.tar.xz SHA256SUMS SHA256SUMS.minisig2 vmchamp-$version-sources.tar.xz THIRD-PARTY-GO.txt $deb $rpm"
 for f in $assets aur/vmchamp-bin/PKGBUILD aur/vmchamp-bin/.SRCINFO; do
 	[ "$f" = SHA256SUMS.minisig2 ] || [ -f "$out/$f" ] || die "the build made no $out/$f"
 done

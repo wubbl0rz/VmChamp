@@ -685,7 +685,7 @@ func TestAdvancedRows(t *testing.T) {
 		t.Errorf("vm: rows %q, want %q", got, want)
 	}
 	adv := rows[len(rows)-1]
-	if got, want := labels(adv.Sub), []string{"cpus", "memory", "disk", "git", "nested", "clone", "clipboard", "notify"}; !slices.Equal(got, want) {
+	if got, want := labels(adv.Sub), []string{"cpus", "memory", "disk", "arch", "git", "nested", "clone", "clipboard", "notify"}; !slices.Equal(got, want) {
 		t.Errorf("vm: advanced %q, want %q", got, want)
 	}
 	if rowNamed(rows, "backend").Move(1); s.Backend != engine.BackendContainer {

@@ -82,8 +82,9 @@ out)
 	[ "$from" != recorded ] || [ -s "$ctx/vmassets-amd64.tar.xz" ] || { echo "fake build: no bundle in $ctx" >&2; exit 1; }
 	[ "$vfrom" != recorded ] || [ -s "$ctx/viewer-amd64.tar.xz" ] || { echo "fake build: no viewer bundle in $ctx" >&2; exit 1; }
 	[ -s "$ctx/vmassets-darwin-arm64.tar.xz" ] || { echo "fake build: no macOS bundle in $ctx" >&2; exit 1; }
+	[ -s "$ctx/vmassets-tcg-arm64.tar.xz" ] || { echo "fake build: no emulator bundle in $ctx" >&2; exit 1; }
 	cd "$dest"
-	for f in vmchamp-linux-amd64 vmassets-amd64.tar.xz viewer-amd64.tar.xz vmchamp-darwin-arm64 vmassets-darwin-arm64.tar.xz vmchamp-$ver-sources.tar.xz THIRD-PARTY-GO.txt vmchamp_${ver}_amd64.deb vmchamp-$ver-1.x86_64.rpm; do
+	for f in vmchamp-linux-amd64 vmassets-amd64.tar.xz viewer-amd64.tar.xz vmchamp-darwin-arm64 vmassets-darwin-arm64.tar.xz vmassets-tcg-arm64.tar.xz vmchamp-$ver-sources.tar.xz THIRD-PARTY-GO.txt vmchamp_${ver}_amd64.deb vmchamp-$ver-1.x86_64.rpm; do
 		echo "$f" >"$f"
 	done
 	sha256sum vmchamp-linux-amd64 vmassets-amd64.tar.xz viewer-amd64.tar.xz vmchamp-$ver-sources.tar.xz THIRD-PARTY-GO.txt vmchamp_${ver}_amd64.deb vmchamp-$ver-1.x86_64.rpm >SHA256SUMS
@@ -149,6 +150,8 @@ outer:
 	write(t, filepath.Join(r, "tools/viewer-static/viewer-amd64.sha256"), vsum+"  viewer-amd64.tar.xz\n", 0o644)
 	dsum := strings.Repeat("ef", 32)
 	write(t, filepath.Join(r, "tools/vmassets-darwin/vmassets-darwin-arm64.sha256"), dsum+"  vmassets-darwin-arm64.tar.xz\n", 0o644)
+	tsum := strings.Repeat("a1", 32)
+	write(t, filepath.Join(r, "tools/qemu-static/vmassets-tcg-arm64.sha256"), tsum+"  vmassets-tcg-arm64.tar.xz\n", 0o644)
 	for f, b := range map[string]string{"view.c": "int main(void) { return 0; }\n", "view.h": "#define VIEW 1\n"} {
 		write(t, filepath.Join(r, "tools/gpuview", f), b, 0o644)
 	}
@@ -166,6 +169,7 @@ if [ "$1" = --viewer ]; then
 	c=`+cache+`/viewer s=`+vsum+` plan=${FAKE_VIEWER_PLAN:-cache cdcdcdcd… · cached}
 fi
 [ "$2" != darwin-arm64 ] || s=`+dsum+` plan=${FAKE_DARWIN_PLAN:-cache efefefef… · cached}
+[ "$2" != tcg-arm64 ] && [ "${3:-}" != tcg-arm64 ] || s=`+tsum+` plan=${FAKE_TCG_PLAN:-cache a1a1a1a1… · cached}
 case $1 in
 plan) echo "$plan" ;;
 get) mkdir -p $c && echo bundle >$c/$s.tar.xz ;;

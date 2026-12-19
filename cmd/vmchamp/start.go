@@ -399,7 +399,7 @@ func (st *starter) engineCli() (*engineConn, error) {
 		if err := st.lockBase(); err != nil {
 			return nil, err
 		}
-		c, done, err := connectFor(st.ctx, st.task, st.s.Backend)
+		c, done, err := connectFor(st.ctx, st.task, st.s.Backend, st.s.Arch)
 		if err != nil {
 			return nil, err
 		}
@@ -735,7 +735,10 @@ func (st *starter) upOptions() (engine.UpOptions, error) {
 	o := engine.UpOptions{
 		Name: p.VM(), Hostname: plan.Hostname(p), Labels: labels, Volumes: volumes, Mounts: mounts.Volumes(st.mounts),
 		CPUs: s.CPUs, MemMiB: s.MemMiB, DiskGiB: s.DiskGiB, Nested: s.Nested, Balloon: s.Balloon, Network: s.Network,
-		USB: s.Devices != "", GPU: s.GPU, GPUMemMiB: s.GPUMemMiB,
+		USB: s.Devices != "", GPU: s.GPU, GPUMemMiB: s.GPUMemMiB, Arch: s.Arch,
+	}
+	if s.Arch != "" {
+		labels[engine.ArchLabel] = s.Arch
 	}
 	if o.USB && engine.CapsOf(s.Backend).Kind == engine.KindContainer {
 		// For a rootless engine, which takes them only now.

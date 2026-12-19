@@ -22,6 +22,15 @@
 #                         backend (but for a developer's VMCHAMP_QEMU and
 #                         VMCHAMP_VIRTIOFSD)
 #   VMCHAMP_NO_VIEWER=1   no viewer bundle (the host's vncviewer)
+#   VMCHAMP_NO_ARM64=1    no arm64 vm machines (setting arch, experimental).
+#                         Else on linux/amd64 the emulator bundle
+#                         vmassets-tcg-arm64.tar.xz (qemu-system-aarch64 and
+#                         qemu-aarch64, TCG; tools/qemu-static/build.sh
+#                         tcg-arm64) and a linux/arm64 vmchamp for the guest
+#                         are embedded (tag arm64tcg, +19 MB), as in a
+#                         release; without the bundle (no release has it,
+#                         and not VMASSETS_BUILD=1) vmchamp is built without
+#                         them, with a warning
 #
 # For another OS than Linux (GOOS=darwin GOARCH=arm64 ./build.sh) there is
 # no Linux bundle: machines there run a linux build of vmchamp of the same
@@ -58,6 +67,19 @@ fi
 if [ "${VMCHAMP_NO_VMASSETS:-}" != 1 ]; then
 	tools/vmassets.sh get "$goarch"
 	tags=vmassets
+fi
+if [ "$goos/$goarch" = linux/amd64 ] && [ "${VMCHAMP_NO_VMASSETS:-}" != 1 ] && [ "${VMCHAMP_NO_ARM64:-}" != 1 ]; then
+	if tools/vmassets.sh get tcg-arm64; then
+		mkdir -p internal/engine/guestbin
+		g=internal/engine/guestbin/vmchamp-linux-arm64
+		CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$g" ./cmd/vmchamp
+		xz -9 -T0 -f "$g"
+		tags="$tags arm64tcg"
+	elif [ "${VMASSETS_BUILD:-}" = 1 ]; then
+		exit 1
+	else
+		echo "warning: built without arm64 vm machines (no emulator bundle; VMCHAMP_NO_ARM64=1 leaves it out)" >&2
+	fi
 fi
 if [ "${VMCHAMP_NO_VIEWER:-}" != 1 ]; then
 	if tools/vmassets.sh --viewer get "$goarch"; then

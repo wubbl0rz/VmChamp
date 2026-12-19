@@ -39,8 +39,23 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// ownGuestBinID is engine.GuestBinID, read once: it hashes the binary.
-var ownGuestBinID = sync.OnceValues(engine.GuestBinID)
+// ownGuestBinID is engine.GuestBinID of a GOARCH, read once per arch: it
+// hashes the binary.
+var ownGuestBinID = func(arch string) (string, error) {
+	guestBinIDs.Lock()
+	defer guestBinIDs.Unlock()
+	if f, ok := guestBinIDs.of[arch]; ok {
+		return f()
+	}
+	f := sync.OnceValues(func() (string, error) { return engine.GuestBinID(arch) })
+	guestBinIDs.of[arch] = f
+	return f()
+}
+
+var guestBinIDs = struct {
+	sync.Mutex
+	of map[string]func() (string, error)
+}{of: map[string]func() (string, error){}}
 
 // otherHelper tells whether the running machine m has the guest helper of
 // another vmchamp than this one: a vm that booted with another binary, a
@@ -60,7 +75,7 @@ func otherHelper(m *engine.Machine) bool {
 	if dir == "" {
 		return false
 	}
-	id, err := ownGuestBinID()
+	id, err := ownGuestBinID(engine.MachineArchOf(m))
 	return err == nil && filepath.Base(dir) != id
 }
 
