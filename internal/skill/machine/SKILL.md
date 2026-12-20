@@ -147,6 +147,8 @@ as your user.
 - Wayland programs started with `WAYLAND_DISPLAY` set to KWin's socket
   (`wayland-N` in `$XDG_RUNTIME_DIR`) show up on it.
 - The user sees it on the host with `vmchamp start --desktop`.
+- A machine has this or the feature desktop, never both: here there is
+  no `vmchamp-desktop` and no `DISPLAY=:20`.
 
 ## Network modes
 

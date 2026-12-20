@@ -3,12 +3,17 @@ summary = "KDE Plasma (Wayland) on the machine GPU screen, as CachyOS's KDE: vmc
 # Plasma runs on the vm's virtio-gpu (setting gpu = "native": the host's
 # Radeon through virglrenderer's AMD native context), not in a VNC
 # server: guest Mesa needs amdgpu-virtio (Arch and CachyOS build it),
-# and the desktop is CachyOS's KDE: CachyOS only.
+# and the desktop is CachyOS's KDE: CachyOS only. Not with the feature
+# desktop: start --desktop shows only this one on a GPU machine, the
+# other would be built for nothing.
 [requires]
 kind = ["vm"]
 linux = ["cachyos"]
 hint = "it runs on the GPU screen of a vm (setting gpu), as CachyOS's KDE desktop"
 gpu = "without a GPU: feature desktop"
+unfit = [
+  { features = ["desktop"], why = "they are two desktops; take one, desktop-gpu on a GPU machine" },
+]
 
 # As CachyOS's installer sets up KDE (its netinstall group KDE-Desktop):
 # cachyos-kde-settings (CachyOS's look and feel, Breeze dark, and with it
@@ -19,9 +24,11 @@ gpu = "without a GPU: feature desktop"
 # Breeze's font. xorg-xwayland for X11 programs. mesa and vulkan-radeon
 # are the GPU drivers; mesa-utils (eglinfo, glxinfo), vulkan-tools
 # (vulkaninfo, vkcube), glmark2 and vkmark measure it. polkit for the
-# unit's rule, kbd for chvt. wl-clipboard: the host's paste.
+# unit's rule, kbd for chvt. wl-clipboard: the host's paste. xclip,
+# setxkbmap and xrandr: an X session instead of Plasma (the unit's
+# drop-in) takes the host's paste, keyboard layout and window size.
 [packages]
-arch = ["plasma-desktop", "cachyos-kde-settings", "cachyos-wallpapers", "cachyos-emerald-kde-theme-git", "cachyos-nord-kde-theme-git", "char-white", "konsole", "dolphin", "kate", "ark", "gwenview", "spectacle", "kcalc", "filelight", "haruna", "kinfocenter", "kscreen", "kde-gtk-config", "breeze-gtk", "xsettingsd", "kdeplasma-addons", "plasma-systemmonitor", "plasma-pa", "ffmpegthumbs", "kdegraphics-thumbnailers", "kdialog", "kio-admin", "xdg-desktop-portal-kde", "xorg-xwayland", "noto-fonts", "mesa", "vulkan-radeon", "mesa-utils", "vulkan-tools", "glmark2", "vkmark", "polkit", "kbd", "wl-clipboard"]
+arch = ["plasma-desktop", "cachyos-kde-settings", "cachyos-wallpapers", "cachyos-emerald-kde-theme-git", "cachyos-nord-kde-theme-git", "char-white", "konsole", "dolphin", "kate", "ark", "gwenview", "spectacle", "kcalc", "filelight", "haruna", "kinfocenter", "kscreen", "kde-gtk-config", "breeze-gtk", "xsettingsd", "kdeplasma-addons", "plasma-systemmonitor", "plasma-pa", "ffmpegthumbs", "kdegraphics-thumbnailers", "kdialog", "kio-admin", "xdg-desktop-portal-kde", "xorg-xwayland", "noto-fonts", "mesa", "vulkan-radeon", "mesa-utils", "vulkan-tools", "glmark2", "vkmark", "polkit", "kbd", "wl-clipboard", "xclip", "xorg-setxkbmap", "xorg-xrandr"]
 
 [notHere]
 debian = "it is CachyOS's KDE desktop (with a Mesa that has amdgpu-virtio); take cachyos"

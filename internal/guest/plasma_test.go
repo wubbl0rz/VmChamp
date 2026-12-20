@@ -48,7 +48,7 @@ func TestPlasmaRequires(t *testing.T) {
 	if got := r.Missing(Machine{Kind: KindVM, Distro: "cachyos", GPU: true}, nil); got != "" {
 		t.Errorf("with gpu: %q", got)
 	}
-	if got := r.Text(); got != "vm; cachyos; gpu" {
+	if got := r.Text(); got != "vm; cachyos; gpu; not with desktop" {
 		t.Errorf("Text %q", got)
 	}
 }
@@ -60,7 +60,7 @@ func TestPlasmaResolve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "plasma-desktop cachyos-kde-settings cachyos-wallpapers cachyos-emerald-kde-theme-git cachyos-nord-kde-theme-git char-white konsole dolphin kate ark gwenview spectacle kcalc filelight haruna kinfocenter kscreen kde-gtk-config breeze-gtk xsettingsd kdeplasma-addons plasma-systemmonitor plasma-pa ffmpegthumbs kdegraphics-thumbnailers kdialog kio-admin xdg-desktop-portal-kde xorg-xwayland noto-fonts mesa vulkan-radeon mesa-utils vulkan-tools glmark2 vkmark polkit kbd wl-clipboard"
+	want := "plasma-desktop cachyos-kde-settings cachyos-wallpapers cachyos-emerald-kde-theme-git cachyos-nord-kde-theme-git char-white konsole dolphin kate ark gwenview spectacle kcalc filelight haruna kinfocenter kscreen kde-gtk-config breeze-gtk xsettingsd kdeplasma-addons plasma-systemmonitor plasma-pa ffmpegthumbs kdegraphics-thumbnailers kdialog kio-admin xdg-desktop-portal-kde xorg-xwayland noto-fonts mesa vulkan-radeon mesa-utils vulkan-tools glmark2 vkmark polkit kbd wl-clipboard xclip xorg-setxkbmap xorg-xrandr"
 	for _, tg := range []Target{cachyos} {
 		p, err := Resolve(c, []string{PlasmaFeature}, tg)
 		if err != nil {

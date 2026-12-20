@@ -218,7 +218,7 @@ func TestGPUMemBudget(t *testing.T) {
 		t.Fatalf("set %d", got)
 	}
 	hostMemMiB = func() int { return 0 }
-	if got := GPUMemMiB(0); got != gpuMemMinMiB {
+	if got := GPUMemMiB(0); got != GPUMemMinMiB {
 		t.Fatalf("unknown host %d", got)
 	}
 	for mib, want := range map[int]int{1: 256, 256: 256, 257: 512, 6000: 8192, 7424: 8192, 8192: 8192, 16385: 32768} {

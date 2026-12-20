@@ -10,6 +10,16 @@ section after the version it tags).
 
 - arm64 vm machines on an amd64 Linux host, emulated (`vmchamp setup arch=arm64`, experimental, slow): for testing arm64 builds; the emulator is built in (+19 MB).
 
+- The setup form has a `gpu` row under advanced (`off`/`native`, with
+  `gpu memory` below it while native); locked with the reason where a
+  GPU cannot be.
+
+### Changed
+
+- Features `desktop` and `desktop-gpu` no longer go together (two
+  desktops; `start --desktop` showed only the GPU one): setup refuses the
+  pair, the form locks the other.
+
 ### Fixed
 
 - Saturday's login logo (the cat): its zZ stuck out to the right, so the
