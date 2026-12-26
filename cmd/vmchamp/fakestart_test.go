@@ -42,6 +42,8 @@ type cmdBackend struct {
 	// bootErr fails Boot; boots and stops count the calls.
 	bootErr      error
 	boots, stops int
+	// disks answers DiskSizes.
+	disks map[string]engine.Disk
 }
 
 // fakeBackends swaps both backends for cmdBackends until the test ends.
@@ -145,6 +147,18 @@ func (f *cmdBackend) Exec(context.Context, io.Writer, string, engine.ExecOptions
 }
 
 func (f *cmdBackend) Stats(context.Context, []string) map[string]engine.Usage { return nil }
+
+func (f *cmdBackend) DiskSizes(_ context.Context, names []string) map[string]engine.Disk {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string]engine.Disk{}
+	for _, n := range names {
+		if d, ok := f.disks[n]; ok {
+			out[n] = d
+		}
+	}
+	return out
+}
 
 func (f *cmdBackend) Machines(context.Context) ([]engine.Machine, error) {
 	f.mu.Lock()

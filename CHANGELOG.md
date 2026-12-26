@@ -9,6 +9,8 @@ section after the version it tags).
 ### New
 
 - arm64 vm machines on an amd64 Linux host, emulated (`vmchamp setup arch=arm64`, experimental, slow): for testing arm64 builds; the emulator is built in (+19 MB).
+- `vmchamp ls` has a `disk` column, containers included; `status` a `disk`
+  line with the home on the host. JSON in `unattended ls` and `status`.
 
 ### Fixed
 

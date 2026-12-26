@@ -78,6 +78,8 @@ type unattendedState struct {
 		Config  string   `json:"config"`         // the entry, written by start
 	} `json:"ssh"`
 	Paths map[string]string `json:"paths"` // on the host, there or not (yet)
+	// Disk: what the machine takes on the host; none without a machine.
+	Disk *diskState `json:"disk,omitempty"`
 	// GitRisky: the entries in the project's .git that make git on the host
 	// run a program ("FILE KEY" for config, "FILE" for a hook), as start and
 	// stop check them; without clone the machine can write them.
@@ -140,6 +142,10 @@ func unattendedStatus(ctx context.Context, args []string) error {
 			Message: downEP.Host + " (" + downEP.Source + ") does not answer (" + engine.DownReason(mErr) + ")",
 			Hint:    check.DownHint(downEP, mErr),
 		}
+	}
+	if m != nil {
+		dir, _ := p.HomeDir()
+		st.Disk = diskOf(ctx, *m, dir).state()
 	}
 	st.GitRisky = gitEntryNames(ctx, p)
 	if now := untilStopNow(ctx, m); now != "" && s != nil {
