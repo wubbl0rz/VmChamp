@@ -680,6 +680,15 @@ if [ -z "$no_repo" ]; then
 	# The site as one more release asset: the Pages workflow publishes it.
 	SOURCE_DATE_EPOCH=$epoch tools/repo.sh --pack "$tag"
 	[ -f "$out/vmchamp-repo-$tag.tar.gz" ] || die "no $out/vmchamp-repo-$tag.tar.gz (tools/repo.sh --pack $tag)"
+	# The check the Pages workflow runs, before anything is published:
+	# there it would fail after the release, and the repos stay old.
+	docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+		--tmpfs /tmp:mode=1777,noexec,nosuid,size=1g --user "$(id -u):$(id -g)" -e HOME=/tmp \
+		-v "$(pwd)/build/repo:/repo:ro" -v "$abs:/out:ro" "$image" sh -c '
+			mkdir /tmp/rel && cp -rs /repo/. /tmp/rel/ &&
+			ln -sf "/out/vmchamp-repo-$1.tar.gz" "/tmp/rel/$1/" &&
+			tools/pages-check.sh "$1" /tmp/rel /tmp/site' sh "$tag" ||
+		die "GitHub Pages would refuse the apt and dnf repos (above): nothing is published yet"
 	assets="$assets vmchamp-repo-$tag.tar.gz"
 fi
 

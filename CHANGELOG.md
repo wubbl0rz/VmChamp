@@ -25,6 +25,8 @@ section after the version it tags).
 
 ### Fixed
 
+- The apt and dnf repos get new versions again: they stayed at beta.2, as
+  GitHub's check refused the signature format of GnuPG 2.4.9.
 - Network mode filtered: the group `@mise` has Sigstore's trust root too, so
   mise can check and install signed tools (`codex`, …).
 - Mac desktop window: Option types the Mac's characters (German: Option+7
