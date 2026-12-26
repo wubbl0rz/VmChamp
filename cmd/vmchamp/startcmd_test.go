@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"os"
 	"os/exec"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
+	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
 // The words of start -- COMMAND reach the command as they are, through
@@ -141,6 +143,37 @@ func TestStartRun(t *testing.T) {
 	}
 	if len(runs) != 1 {
 		t.Errorf("runs %q", runs)
+	}
+}
+
+// --desktop with -- COMMAND: the window opens first, then the command runs.
+func TestStartRunDesktop(t *testing.T) {
+	e := fakeProject(t)
+	b, err := os.ReadFile(e.conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.conf, append(b, "features = [\"desktop\"]\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DISPLAY", ":99")
+	oldView, oldOpen, oldExec := desktopViewer, desktopOpen, sessionExec
+	t.Cleanup(func() { desktopViewer, desktopOpen, sessionExec = oldView, oldOpen, oldExec })
+	desktopViewer = func() (string, bool, error) { return "viewer", true, nil }
+	var got []string
+	desktopOpen = func(context.Context, string, *project.Project) error {
+		got = append(got, "desktop")
+		return nil
+	}
+	sessionExec = func(_, _ string, _ bool, run []string) error {
+		got = append(got, strings.Join(run, " "))
+		return nil
+	}
+	if out := e.run(t, start, "-y", "--desktop", "-m", e.p.Dir, "--", "make", "test"); out != "" {
+		t.Errorf("start printed to stdout:\n%s", out)
+	}
+	if !slices.Equal(got, []string{"desktop", "make test"}) {
+		t.Errorf("ran %q", got)
 	}
 }
 
