@@ -872,7 +872,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends gpg gpgv gpgcon
     rm -rf /var/lib/apt/lists/*
 COPY --from=minisig /minisig /usr/local/bin/minisig
 WORKDIR /src
-COPY tools/repo.sh tools/repo-site.sh tools/repo-key.pub.asc tools/
+COPY tools/repo.sh tools/repo-site.sh tools/pages-check.sh tools/repo-key.pub.asc tools/
 
 # release.sh --test: the release tools' tests (tools/, the verifier), in
 # the release's own tools, without network.
