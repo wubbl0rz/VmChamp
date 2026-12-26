@@ -3,7 +3,6 @@ package fork
 import (
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/egress"
@@ -41,9 +40,6 @@ func FuzzGroupsSent(f *testing.F) {
 		f.Add(s, "group @t\n include 192.168.0.0/16\n", "host")
 	}
 	f.Fuzz(func(t *testing.T, file, target, from string) {
-		if strings.ContainsAny(from, "\n\r") {
-			return // os.Hostname
-		}
 		gs, _ := egress.ParseGroups([]byte(file), egress.OriginGlobal)
 		var names []string
 		for _, g := range gs {

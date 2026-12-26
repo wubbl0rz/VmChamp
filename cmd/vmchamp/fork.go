@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wubbl0rz/VmChamp/internal/config"
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/fork"
@@ -30,13 +31,16 @@ import (
 type forkOpts struct {
 	noDir, yes bool
 	vmchamp    string
+	out, from  string
 	machine    *string
 }
 
 func forkFlags() (*forkOpts, *flag.FlagSet) {
 	o := &forkOpts{}
 	fl := newFlags("fork")
-	fl.BoolVar(&o.noDir, "no-dir", false, "do not send the directory; it is on the target already")
+	fl.StringVar(&o.from, "from", "", "set up the project of `FILE` here")
+	fl.BoolVar(&o.noDir, "no-dir", false, "leave the directory out; the target has it already")
+	fl.StringVar(&o.out, "out", "", "write to `FILE` (new, or a directory), not to a host")
 	fl.BoolVar(&o.yes, "yes", false, "do not ask")
 	fl.BoolVar(&o.yes, "y", false, "")
 	fl.StringVar(&o.vmchamp, "vmchamp", "vmchamp", "run vmchamp at `PATH` on the target")
@@ -69,29 +73,67 @@ func splitTarget(s string) (host, dir string, err error) {
 	return host, dir, nil
 }
 
-// forkCmd is "vmchamp fork [options] [-m NAME|DIR] [USER@]HOST:DIR".
+// forkMisuse is why the options given and the words rest are none of
+// fork's three forms (to HOST:DIR, --out FILE, --from FILE [DIR]), "" if
+// they are one.
+func forkMisuse(given map[string]bool, o *forkOpts, rest []string) string {
+	unfit := func(form string, names ...string) string {
+		for _, n := range names {
+			if given[n] || n == "machine" && given["m"] {
+				return "--" + n + " does not go with " + form
+			}
+		}
+		return ""
+	}
+	switch {
+	case given["out"] && given["from"]:
+		return "--out writes a file, --from reads one: only one of them"
+	case given["out"] && o.out == "":
+		return "--out: name the file"
+	case given["from"] && o.from == "":
+		return "--from: name the file"
+	case given["out"] && len(rest) > 0:
+		return "--out writes a file here: leave " + rest[0] + " out"
+	case given["out"]:
+		return unfit("--out", "vmchamp")
+	case given["from"] && len(rest) > 1:
+		return "--from takes one directory at most, after the file"
+	case given["from"]:
+		return unfit("--from", "machine", "no-dir", "vmchamp")
+	case len(rest) != 1:
+		return "say where it goes: [USER@]HOST:DIR, or --out FILE; or --from FILE"
+	}
+	return ""
+}
+
+// forkCmd is "vmchamp fork [options] [-m NAME|DIR] [USER@]HOST:DIR", with
+// --out FILE into a file (forkOut), with --from FILE [DIR] out of one
+// (forkFrom).
 func forkCmd(ctx context.Context, args []string) error {
 	o, fl := forkFlags()
 	rest := parseInterspersed(fl, args)
-	if len(rest) == 2 {
+	given := map[string]bool{}
+	fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if len(rest) == 2 && !given["out"] && !given["from"] {
 		oldMachineArg(ctx, "fork", rest[0], rest[1:])
 	}
-	if len(rest) != 1 {
-		commandError("fork", "say where it goes: [USER@]HOST:DIR")
+	if why := forkMisuse(given, o, rest); why != "" {
+		commandError("fork", "%s", why)
+	}
+	switch {
+	case given["out"]:
+		return forkOut(ctx, o)
+	case given["from"]:
+		return forkFrom(ctx, o.from, strings.Join(rest, ""), o.yes)
 	}
 	arg, to := *o.machine, rest[0]
 	host, dirRaw, err := splitTarget(to)
 	if err != nil {
 		commandError("fork", "%v", err)
 	}
-	p := savedProject(arg) // by its name also without a machine
-	if p == nil || !project.ValidName(arg) {
-		if p, err = target(ctx, arg); err != nil {
-			return err
-		}
-	}
-	if p.Dir != "" && !isDir(p.Dir) {
-		return fmt.Errorf("%s's directory %s is gone: %s", p.Name, tildePath(p.Dir), ui.Cyan("vmchamp move"+machineOpt(p.Name)+" NEWDIR"))
+	p, err := forkProject(ctx, arg)
+	if err != nil {
+		return err
 	}
 	if p.Dir == "" && dirRaw != "" {
 		commandError("fork", "%s is a scratch machine: leave the directory out (%s)", p.Name, host+":")
@@ -169,6 +211,22 @@ func forkCmd(ctx context.Context, args []string) error {
 	return nil
 }
 
+// forkProject is the project arg (-m) that fork copies, by its
+// name also without a machine.
+func forkProject(ctx context.Context, arg string) (*project.Project, error) {
+	p := savedProject(arg)
+	if p == nil || !project.ValidName(arg) {
+		var err error
+		if p, err = target(ctx, arg); err != nil {
+			return nil, err
+		}
+	}
+	if p.Dir != "" && !isDir(p.Dir) {
+		return nil, fmt.Errorf("the directory of %s, %s, is gone: %s", p.Name, tildePath(p.Dir), ui.Cyan("vmchamp move"+machineOpt(p.Name)+" NEWDIR"))
+	}
+	return p, nil
+}
+
 // forkSend streams src to vmchamp on host over one ssh connection
 // (stdin/stdout); ssh's own prompts go to the terminal, its messages to stderr.
 func forkSend(ctx context.Context, host, vmchamp string, p *project.Project, src *forkSrc, start time.Time) (fork.Reply, error) {
@@ -232,7 +290,7 @@ func forkStopped(w io.Writer, p *project.Project, m *engine.Machine, err error) 
 		ui.Warn(w, "cannot tell whether %s runs (%v): stop it first if it does", p.Name, err)
 	}
 	if m != nil && m.Alive() {
-		return fmt.Errorf("%s is %s, its home must not change while it is sent: %s", p.Name, m.State, ui.Cyan("vmchamp stop"+machineOpt(p.Name)))
+		return fmt.Errorf("%s is %s, its home must not change while it is copied: %s", p.Name, m.State, ui.Cyan("vmchamp stop"+machineOpt(p.Name)))
 	}
 	return nil
 }
@@ -272,6 +330,7 @@ type forkSrc struct {
 	groups   []string
 	features []string
 	git      string // gitPending: entries of .git that go along unchecked
+	file     bool   // into a file (--out), not to another host
 }
 
 func (f *forkSrc) bytes() int64 {
@@ -293,7 +352,7 @@ func forkSource(p *project.Project, dirRaw string, noDir bool) (*forkSrc, error)
 	}
 	sb, err := os.ReadFile(sp)
 	if err != nil {
-		return nil, fmt.Errorf("%s has no settings to fork: %s", p.Name, setupCommand(p))
+		return nil, fmt.Errorf("%s has no settings to copy: %s", p.Name, setupCommand(p))
 	}
 	s, err := settings.Parse(sb)
 	if err != nil {
@@ -440,6 +499,8 @@ func (f *forkSrc) show(w io.Writer, to string) {
 	}
 	switch {
 	case f.m.Scratch:
+	case f.m.NoDir && f.file:
+		kv.Add("project", "%s", f.dir+ui.Aside("not in the file (--no-dir)"))
 	case f.m.NoDir:
 		kv.Add("project", "%s", f.dir+ui.Aside("there already (--no-dir), not sent"))
 	default:
@@ -516,14 +577,8 @@ func forkReceive(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	machines := func() ([]engine.Machine, error) {
-		mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
-		defer cancel()
-		ms, err, cerr := installedMachines(mctx)
-		return ms, errors.Join(err, cerr)
-	}
 	err = fork.Receive(os.Stdin, os.Stdout, version.String(), func(m *fork.Manifest) (*fork.Place, error) {
-		return forkPlace(m, home, machines)
+		return forkPlace(m, home, forkMachines(ctx))
 	})
 	if err != nil {
 		os.Exit(1)
@@ -531,10 +586,25 @@ func forkReceive(ctx context.Context, args []string) error {
 	return nil
 }
 
+// forkMachines lists this host's machines, for forkPlace.
+func forkMachines(ctx context.Context) func() ([]engine.Machine, error) {
+	return func() ([]engine.Machine, error) {
+		mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
+		defer cancel()
+		ms, err, cerr := installedMachines(mctx)
+		return ms, errors.Join(err, cerr)
+	}
+}
+
 // forkPlace is where m goes on this host. Messages name this host
 // fork.TargetMark, which the source replaces with the name the user gave.
 func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine, error)) (*fork.Place, error) {
-	host := fork.TargetMark
+	return placeOf(m, fork.TargetMark, "there", home, machines, func(*settings.Settings) {})
+}
+
+// placeOf is where m goes on this host, which the messages name host and
+// there; adapt changes the settings before they are written.
+func placeOf(m *fork.Manifest, host, there, home string, machines func() ([]engine.Machine, error), adapt func(*settings.Settings)) (*fork.Place, error) {
 	if !project.ValidName(m.Name) || project.Reserved(m.Name) {
 		return nil, fmt.Errorf("%q is not a machine name", m.Name)
 	}
@@ -559,6 +629,7 @@ func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine,
 	// The source's host paths and USB ids are not this host's (the
 	// source leaves them out already).
 	s.Mounts, s.Devices = "", ""
+	adapt(s)
 	pl := &fork.Place{Host: host, Dir: p.Dir, Settings: string(s.Format(settingsWhere(p)))}
 	for _, f := range []struct {
 		dst *string
@@ -590,9 +661,10 @@ func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine,
 		pl.Notes = append(pl.Notes, fmt.Sprintf("could not list its machines (%v): start says if one has the name %s", err, m.Name))
 	}
 	slices.Sort(pl.There)
-	if m.User != "" && m.User != p.User {
-		pl.Notes = append(pl.Notes, fmt.Sprintf("its machine user is %s, not %s: paths in the home that name /home/%s stay as they are · vmchamp self config user=%s there changes it for every machine",
-			p.User, m.User, m.User, m.User))
+	// Only a name that can be one: the note has a command to copy.
+	if m.User != p.User && config.ValidUser(m.User) == nil {
+		pl.Notes = append(pl.Notes, fmt.Sprintf("its machine user is %s, not %s: paths in the home that name /home/%s stay as they are · vmchamp self config user=%s %s changes it for every machine",
+			p.User, m.User, m.User, m.User, there))
 	}
 	pl.RulesErrors = func(rules string, add []egress.Group, features map[string]string) []error {
 		return forkRulesErrors(rules, s, pl.GroupsFile, pl.FeaturesDir, add, features)
