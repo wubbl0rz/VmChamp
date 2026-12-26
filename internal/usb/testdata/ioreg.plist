@@ -17,11 +17,6 @@
 		<string>USB2 Hub</string>
 		<key>IORegistryEntryChildren</key>
 		<array>
-<dict>		<key>IOObjectClass</key>
-		<string>IOUSBHostDevice</string>		<key>idVendor</key>
-		<integer>4617</integer>		<key>idProduct</key>
-		<integer>1</integer>		<key>locationID</key>
-		<integer>34668544</integer></dict>
 		</array>
 	</dict>
 	<dict>

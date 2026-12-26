@@ -8,8 +8,9 @@ import (
 )
 
 // Virtual is a Backend in software: the tests' Mac, with a serial port
-// (usbip.ACM) at VirtualLocation and a keyboard (never captured) at
-// VirtualKeyboard. Plug and Unplug change what it has.
+// (usbip.ACM) at VirtualLocation, a keyboard (never captured) at
+// VirtualKeyboard, two sticks (usbip.Stick) and a device whose capture
+// fails. Plug and Unplug change the serial port.
 type Virtual struct {
 	mu      sync.Mutex
 	devs    map[uint32]Dev
@@ -24,13 +25,19 @@ type Virtual struct {
 const (
 	VirtualLocation = 0xfe100000
 	VirtualKeyboard = 0xfe200000
+	VirtualStick    = 0xfe300000 // high speed
+	VirtualStick3   = 0xfe400000 // super speed
+	VirtualBroken   = 0xfe500000
 )
 
-// NewVirtual has the serial port and the keyboard plugged in.
+// NewVirtual has all of them plugged in.
 func NewVirtual() *Virtual {
 	v := &Virtual{devs: map[uint32]Dev{}, gone: map[uint32]chan struct{}{}, watches: map[int]func(Dev){}}
 	v.devs[VirtualLocation] = Dev{Location: VirtualLocation, Address: 1, Vendor: usbip.ACMVendor, Product: usbip.ACMProduct, Serial: "VMCHAMP0001", Speed: usbip.SpeedFull}
 	v.devs[VirtualKeyboard] = Dev{Location: VirtualKeyboard, Address: 2, Vendor: 0x05ac, Product: 0x024f, Speed: usbip.SpeedFull, Input: true}
+	v.devs[VirtualStick] = Dev{Location: VirtualStick, Address: 4, Vendor: usbip.ACMVendor, Product: usbip.StickHigh, Serial: "VMCHAMP0002", Speed: usbip.SpeedHigh}
+	v.devs[VirtualStick3] = Dev{Location: VirtualStick3, Address: 5, Vendor: usbip.ACMVendor, Product: usbip.StickSuper, Serial: "VMCHAMP0002", Speed: usbip.SpeedSuper}
+	v.devs[VirtualBroken] = Dev{Location: VirtualBroken, Address: 6, Vendor: usbip.ACMVendor, Product: 0x0004, Speed: usbip.SpeedFull}
 	return v
 }
 
@@ -49,14 +56,25 @@ func (v *Virtual) Capture(loc uint32) (Captured, error) {
 	defer v.mu.Unlock()
 	v.Captures++
 	d, ok := v.devs[loc]
-	if !ok || loc != VirtualLocation {
+	if !ok {
 		return nil, errors.New("no such device")
+	}
+	var dev usbip.Device
+	switch loc {
+	case VirtualLocation:
+		a := usbip.NewACM()
+		a.BusNum, a.DevNum = loc>>24, uint32(d.Address)
+		dev = a
+	case VirtualStick, VirtualStick3:
+		s := usbip.NewStick(d.Speed)
+		s.BusNum, s.DevNum = loc>>24, uint32(d.Address)
+		dev = s
+	default:
+		return nil, errors.New("macOS does not let go of it (test)")
 	}
 	g := make(chan struct{})
 	v.gone[loc] = g
-	a := usbip.NewACM()
-	a.BusNum, a.DevNum = loc>>24, uint32(d.Address)
-	return &virtualCaptured{ACM: a, gone: g}, nil
+	return &virtualCaptured{Device: dev, gone: g}, nil
 }
 
 func (v *Virtual) Watch(f func(Dev)) (func(), error) {
@@ -94,9 +112,8 @@ func (v *Virtual) Plug() {
 }
 
 type virtualCaptured struct {
-	*usbip.ACM
+	usbip.Device
 	gone chan struct{}
-	once sync.Once
 }
 
 func (c *virtualCaptured) Gone() <-chan struct{} { return c.gone }

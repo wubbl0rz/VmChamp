@@ -1,12 +1,14 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -46,6 +48,8 @@ type usbipHost struct {
 	// guest runs vmchamp internal guest usbip as root in the machine; it
 	// writes "ready" on stdout once it listens.
 	guest func(ctx context.Context, stdout io.Writer) error
+	// unmount has macOS unmount a disk ("disk4") of a device it gives away.
+	unmount func(ctx context.Context, disk string) error
 }
 
 // usbipState is what one machine's bridge has with the helper.
@@ -157,6 +161,13 @@ func usbipAttach(ctx context.Context, h usbipHost, c *usbd.Client, d usb.Device,
 	}
 	ctx, cancel := context.WithTimeout(ctx, usbipWait)
 	defer cancel()
+	// A stick taken from macOS while it is mounted loses what is not
+	// written yet. One in use stays the Mac's.
+	for _, disk := range d.Disks {
+		if err := h.unmount(ctx, disk); err != nil {
+			return 0, err
+		}
+	}
 	ready := make(chan struct{})
 	out := &readyWriter{ready: ready}
 	done := make(chan error, 1)
@@ -250,9 +261,20 @@ func (w *readyWriter) tail() string {
 	return ": " + s
 }
 
+// unmountDisk is usbipHost.unmount: diskutil, as the user.
+func unmountDisk(ctx context.Context, disk string) error {
+	out, err := exec.CommandContext(ctx, "/usr/sbin/diskutil", "unmountDisk", disk).CombinedOutput()
+	if err != nil {
+		l, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+		return cleanErr{msg: ui.Clean(fmt.Sprintf("macOS still uses its %s, eject it in the Finder: %.200s", disk, cmp.Or(l, err.Error()))), err: err}
+	}
+	return nil
+}
+
 // krunUSBHost is usbipHost for the vm name with the runtime dir run.
 func krunUSBHost(name, run string) usbipHost {
 	return usbipHost{
+		unmount:    unmountDisk,
 		dialDaemon: func(ctx context.Context) (*usbd.Client, error) { return usbd.Dial(ctx, usbipDaemon) },
 		dialGuest: func(ctx context.Context) (net.Conn, error) {
 			var d net.Dialer

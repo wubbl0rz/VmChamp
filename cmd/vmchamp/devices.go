@@ -53,11 +53,13 @@ func watchDevices(ctx context.Context, b engine.Backend, p *project.Project, say
 	var failed bool
 	var lastErr string
 	var lastSync time.Time
+	classes := map[string]string{}
 	t := time.NewTicker(devicesEvery)
 	defer t.Stop()
 	for {
 		specs := devicesOf(p)
 		devs, _ := devicesScan()
+		keepClasses(classes, devs)
 		all := usb.Pick(specs, devs)
 		picks := slices.Clone(all)
 		// Only what this user may open, on every backend: a rootful
@@ -106,8 +108,21 @@ var (
 	devicesOf     = projectDevices
 	devicesScan   = usb.Host
 	devicesUsable = usb.Usable
+	devicesLimit  = usb.Limit
 	devicesSync   = engine.SyncUSB
 )
+
+// keepClasses gives each device the class it had when seen says so: one
+// that a machine has shows no interfaces on a Mac any more.
+func keepClasses(seen map[string]string, devs []usb.Device) {
+	for i, d := range devs {
+		k := d.Port + "/" + d.Spec().String()
+		if d.Class != "" {
+			seen[k] = d.Class
+		}
+		devs[i].Class = seen[k]
+	}
+}
 
 // picksKey tells picks apart by what a sync does with them: each entry,
 // its device's node, and why it has none.
@@ -149,6 +164,9 @@ func deviceStates(all, picks []usb.Match, r engine.USBSync, err error) []deviceS
 				st.State = "not attached: " + ui.Clean(err.Error())
 			default:
 				st.State = "attached"
+				if l := devicesLimit(d); l != "" {
+					st.State += " · " + l
+				}
 				if e := r.Failed[d.Node()]; e != nil {
 					st.State = "not attached: " + ui.Clean(e.Error())
 				}

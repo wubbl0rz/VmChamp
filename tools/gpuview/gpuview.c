@@ -1856,6 +1856,16 @@ static unsigned evdev_of(const SDL_KeyboardEvent *k)
 	return k->raw >= 8 ? k->raw - 8u : 0;
 }
 
+/* The right Alt key: on a Mac it is Option, which types the third level
+ * (ISO_Level3_Shift). SDL calls it Alt there whatever the layout, and
+ * Xvnc turns the key back into Alt_L when the keysym says Alt_R, also
+ * with the key's position. */
+#ifdef __APPLE__
+#define KEYSYM_RALT 0xfe03
+#else
+#define KEYSYM_RALT 0xffea
+#endif
+
 /* The X11 keysym of an SDL key code (what the host's layout gives), for
  * VNC servers without QEMU's key events; 0 none. */
 static uint32_t keysym_of(SDL_Keycode k)
@@ -1869,7 +1879,7 @@ static uint32_t keysym_of(SDL_Keycode k)
 		{ SDLK_DOWN, 0xff54 }, { SDLK_HOME, 0xff50 }, { SDLK_END, 0xff57 }, { SDLK_PAGEUP, 0xff55 },
 		{ SDLK_PAGEDOWN, 0xff56 }, { SDLK_INSERT, 0xff63 }, { SDLK_CAPSLOCK, 0xffe5 }, { SDLK_LCTRL, 0xffe3 },
 		{ SDLK_RCTRL, 0xffe4 }, { SDLK_LSHIFT, 0xffe1 }, { SDLK_RSHIFT, 0xffe2 }, { SDLK_LALT, 0xffe9 },
-		{ SDLK_RALT, 0xffea }, { SDLK_LGUI, 0xffeb }, { SDLK_RGUI, 0xffec }, { SDLK_MODE, 0xfe03 },
+		{ SDLK_RALT, KEYSYM_RALT }, { SDLK_LGUI, 0xffeb }, { SDLK_RGUI, 0xffec }, { SDLK_MODE, 0xfe03 },
 		{ SDLK_PRINTSCREEN, 0xff61 }, { SDLK_SCROLLLOCK, 0xff14 }, { SDLK_PAUSE, 0xff13 },
 		{ SDLK_NUMLOCKCLEAR, 0xff7f }, { SDLK_APPLICATION, 0xff67 }, { SDLK_KP_DIVIDE, 0xffaf },
 		{ SDLK_KP_MULTIPLY, 0xffaa }, { SDLK_KP_MINUS, 0xffad }, { SDLK_KP_PLUS, 0xffab }, { SDLK_KP_ENTER, 0xff8d },
