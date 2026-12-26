@@ -159,7 +159,7 @@ func TestStartRunUsage(t *testing.T) {
 	}{
 		{[]string{"start", "-d", "-m", dir, "--", "true"}, 255, "--detach and -- COMMAND: give one of them"},
 		{[]string{"scratch", "-m", "toy", "--detach", "--", "true"}, 255, "--detach and -- COMMAND: give one of them"},
-		{[]string{"start", "--desktop", "-m", dir, "--", "true"}, 255, "--desktop and -- COMMAND: give one of them"},
+		{[]string{"start", "--desktop", "--no-viewer", "-m", dir, "--", "true"}, 255, "--no-viewer and -- COMMAND: give one of them"},
 		{[]string{"start", "-m", dir, "--"}, 255, "no command after --"},
 		{[]string{"start", "-t", "-d", "-m", dir}, 2, "--tty goes with -- COMMAND"},
 		{[]string{"start", "--bogus", "-m", dir, "--", "true"}, 255, "unknown option --bogus"},
