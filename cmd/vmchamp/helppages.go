@@ -226,9 +226,8 @@ and logs. Stop the machine first; the next start rebuilds it.`,
 	},
 	"export": {
 		usage: []string{"export [options]"},
-		about: `EXPERIMENTAL: write the project with its home, settings and rules into
-one file, for vmchamp import on another host. The file is not encrypted
-and holds the ssh keys and tokens of the home. Stop the machine first.`,
+		about: `EXPERIMENTAL: write the project and its home into a file for vmchamp import.
+It is not encrypted and holds ssh keys and tokens. Stop the machine first.`,
 		examples: []string{
 			"vmchamp export",
 			"vmchamp export -m myapp -o /mnt/usb/myapp.vmchamp",
@@ -237,9 +236,8 @@ and holds the ssh keys and tokens of the home. Stop the machine first.`,
 	},
 	"import": {
 		usage: []string{"import [--yes] FILE [DIR]"},
-		about: `EXPERIMENTAL: set up the project of a vmchamp export file here, in the
-new directory DIR (default: its name, here). Show what comes in and ask;
-nothing that is there is replaced. Import only files you trust.`,
+		about: `EXPERIMENTAL: set up the project of an export file in the new directory DIR
+(default: its name). Show what comes in and ask. Import only files you trust.`,
 		examples: []string{
 			"vmchamp import myapp-2027-01-31.vmchamp",
 			"vmchamp import /mnt/usb/myapp.vmchamp ~/src/myapp",

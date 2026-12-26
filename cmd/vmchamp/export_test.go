@@ -46,8 +46,12 @@ func exported(t *testing.T, settings string, args ...string) (file string, te fo
 	if err != nil {
 		t.Fatal(err)
 	}
-	// No engine of the host's: none answers here.
-	b = []byte(strings.Replace(string(b), "unix:///run/docker.sock", os.Getenv("DOCKER_HOST"), 1) + settings)
+	// Without its engine: a saved one is registered for the whole process.
+	text := strings.Replace(string(b), "engine = \"docker\"\nengine_host = \"unix:///run/docker.sock\"\n", "", 1)
+	if setsKey(text, "engine") {
+		t.Fatalf("settings name an engine:\n%s", text)
+	}
+	b = []byte(text + settings)
 	if err := os.WriteFile(conf, b, 0o600); err != nil {
 		t.Fatal(err)
 	}

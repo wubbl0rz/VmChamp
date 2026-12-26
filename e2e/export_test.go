@@ -13,10 +13,11 @@ import (
 )
 
 // TestExportImport is export and import on vm and docker (Debian): a
-// running machine is refused; the file is 0600 and holds the project
-// directory, the home and the rules; a file cut short changes nothing.
-// After rm, the import into another config dir brings all back, and start
-// makes a machine that has it.
+// running machine and the login machine are refused; the file is 0600 and
+// holds the project directory, the home and the rules. After rm, a cut
+// off or changed file changes nothing in a second setup (VMCHAMP_DIR); the
+// whole one brings all back there, start makes a machine that has it, and
+// a second import onto the project is refused.
 func TestExportImport(t *testing.T) {
 	for _, b := range []string{"vm", "docker"} {
 		t.Run(b, func(t *testing.T) {
@@ -45,6 +46,11 @@ func exportStory(t *testing.T, b string) {
 	file := filepath.Join(t.TempDir(), "x.vmchamp")
 	out, err := m.run(t, cmdTimeout, "export", "-o", file)
 	wantRefused(t, "export of a running machine", out, err, "stop")
+	out, err = m.run(t, cmdTimeout, "export", "-m", "vmchamp-auth", "-o", file)
+	wantRefused(t, "export of the login machine", out, err, "vmchamp-auth")
+	if _, err := os.Lstat(file); err == nil {
+		t.Error("a refused export left a file")
+	}
 	m.must(t, cmdTimeout, "stop")
 	m.must(t, startTimeout, "export", "-o", file)
 	fi, err := os.Stat(file)
