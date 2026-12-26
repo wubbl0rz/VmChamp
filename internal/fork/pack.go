@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -278,6 +279,16 @@ func openRegular(root *os.Root, name string) (*os.File, error) {
 // is a sparse file (Pack never sends one; its few bytes can stand for
 // any size).
 func Unpack(r io.Reader, dir string, max int64) (Stats, error) {
+	return unpack(r, dir, max, math.MaxInt)
+}
+
+// maxName bounds an entry's name: Linux takes no longer path, so Pack
+// sends none, and each step of it would be a directory made.
+const maxName = 4096
+
+// unpack is Unpack of maxFiles entries at most: empty files cost the
+// sender nothing, compressed.
+func unpack(r io.Reader, dir string, max int64, maxFiles int) (Stats, error) {
 	var st Stats
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -303,6 +314,12 @@ func Unpack(r io.Reader, dir string, max int64) (Stats, error) {
 		}
 		if hdr.Typeflag == tar.TypeGNUSparse || sparse(hdr) {
 			return st, fmt.Errorf("the stream: %q is a sparse file, which fork never sends", hdr.Name)
+		}
+		if len(hdr.Name) > maxName {
+			return st, fmt.Errorf("the stream: a name of %d bytes", len(hdr.Name))
+		}
+		if st.Files >= maxFiles {
+			return st, fmt.Errorf("the stream: more files than announced (%d at most)", maxFiles)
 		}
 		name := filepath.Clean(filepath.FromSlash(hdr.Name))
 		if !filepath.IsLocal(name) {

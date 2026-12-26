@@ -10,6 +10,8 @@ Commands:
   pull        fetch the branches of a cloned machine into the project
   rm          remove the machine and what vmchamp keeps of the project
   move        move a project directory and its data (experimental)
+  export      write the project with its home into a file (experimental)
+  import      set up the project of an export file here (experimental)
   ls          list all machines
   status      show the machine, its settings and its problems
   self        check the host, change settings, upgrade vmchamp

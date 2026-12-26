@@ -319,7 +319,9 @@ exact command, and let the user run them.
   `NAME-ID/BRANCH` (uncommitted work as `NAME-ID/wip`), merging nothing.
 - `vmchamp rm`: removes the machine, its settings, rules and home.
   `vmchamp move` (the directory of a project; `move --relink` after a plain
-  `mv`) and `vmchamp fork` (to another host) are experimental.
+  `mv`), `vmchamp fork` (to another host over ssh), `vmchamp export` (into a
+  file: it holds the ssh keys and tokens of the home, unencrypted) and
+  `vmchamp import FILE [DIR]` (sets it up again) are experimental.
   `vmchamp self uninstall` removes everything vmchamp keeps on the host,
   `vmchamp self repair` sets up the vmchamp parts again. Never run
   these without the user's explicit OK.

@@ -75,6 +75,7 @@ func TestLoginMachineRefused(t *testing.T) {
 		"auth add":     func() error { return authCmd(e.ctx, []string{"add", "-m", L, "claude"}) },
 		"auth rm":      func() error { return authCmd(e.ctx, []string{"rm", "-m", L, "claude"}) },
 		"fork":         func() error { return forkCmd(e.ctx, []string{"-m", L, "otherhost:"}) },
+		"export":       func() error { return exportCmd(e.ctx, []string{"-m", L}) },
 		"move":         func() error { return moveCmd(e.ctx, []string{"-m", L, filepath.Join(t.TempDir(), "x")}) },
 		"status":       func() error { return status(e.ctx, []string{"-m", L}) },
 		"logs":         func() error { return logs(e.ctx, []string{"-m", L}) },

@@ -278,10 +278,16 @@ func (m *machine) run(t testing.TB, timeout time.Duration, args ...string) (stri
 
 func (m *machine) runEnv(t testing.TB, timeout time.Duration, env []string, args ...string) (string, error) {
 	t.Helper()
+	return m.runIn(t, m.dir, timeout, env, args...)
+}
+
+// runIn is runEnv in another dir than the project's.
+func (m *machine) runIn(t testing.TB, dir string, timeout time.Duration, env []string, args ...string) (string, error) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, live.bin, args...)
-	cmd.Dir = m.dir
+	cmd.Dir = dir
 	cmd.Env = append(append([]string{}, m.env...), env...)
 	cmd.Stdin = nil
 	cmd.WaitDelay = 10 * time.Second // a helper it left holding the pipe

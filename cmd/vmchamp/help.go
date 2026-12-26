@@ -27,6 +27,8 @@ var docs = []doc{
 	{"pull", "fetch the branches of a cloned machine into the project"},
 	{"rm", "remove the machine and what vmchamp keeps of the project"},
 	{"move", "move a project directory and its data (experimental)"},
+	{"export", "write the project with its home into a file (experimental)"},
+	{"import", "set up the project of an export file here (experimental)"},
 	{"ls", "list all machines"},
 	{"status", "show the machine, its settings and its problems"},
 	{"self", "check the host, change settings, upgrade vmchamp"},
@@ -144,7 +146,7 @@ func wrapWords(s string, n int) []string {
 
 // shortFlags are the short option names, "command short": long.
 var shortFlags = map[string]string{
-	"rm y": "yes", "move y": "yes", "fork y": "yes", "self repair y": "yes", "self uninstall y": "yes",
+	"rm y": "yes", "move y": "yes", "fork y": "yes", "import y": "yes", "export o": "output", "self repair y": "yes", "self uninstall y": "yes",
 	"start y": "yes", "start d": "detach", "scratch y": "yes", "scratch d": "detach",
 }
 

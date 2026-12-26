@@ -69,6 +69,8 @@ func main() {
 		"pull":       pull,
 		"rm":         rm,
 		"move":       moveCmd,
+		"export":     exportCmd,
+		"import":     importCmd,
 		"filter":     filter,
 		"features":   features,
 		"mounts":     mountsCmd,
