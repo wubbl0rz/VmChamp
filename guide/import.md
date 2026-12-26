@@ -10,9 +10,8 @@ Set up the project of an export file on this host.
 ```text
 Usage: vmchamp import [--yes] FILE [DIR]
 
-EXPERIMENTAL: set up the project of a vmchamp export file here, in the
-new directory DIR (default: its name, here). Show what comes in and ask;
-nothing that is there is replaced. Import only files you trust.
+EXPERIMENTAL: set up the project of an export file in the new directory DIR
+(default: its name). Show what comes in and ask. Import only files you trust.
 
 Options:
   -y, --yes   do not ask

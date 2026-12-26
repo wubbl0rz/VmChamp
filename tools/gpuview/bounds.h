@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /*
  * bounds.h: the checks of sizes and rects that come from a source (the
  * machine's side: QEMU's D-Bus display, a VNC server), in 64-bit so that

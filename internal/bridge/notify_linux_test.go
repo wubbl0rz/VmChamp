@@ -22,39 +22,60 @@ import (
 // fakeBus is a session bus with or without a notification server.
 type fakeBus struct {
 	has, act bool
+	owner    string // who has it, "": ":1.7"
 	caps     []string
 	err      error // of Notify
+	closeErr error // of CloseNote
+	hang     bool  // CloseNote never answers
 	mu       sync.Mutex
 	shown    []fakeNote
 	next     uint32
 	closed   int
 	ended    []uint32 // CloseNote's ids
+	calls    []string // "notify ID", "close ID", in order
 }
 
 type fakeNote struct {
-	replaces    uint32
 	title, body string
 	urgent      bool
 }
 
-func (b *fakeBus) CloseNote(_ context.Context, id uint32) error {
+func (b *fakeBus) CloseNote(ctx context.Context, id uint32) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.ended = append(b.ended, id)
-	return nil
+	b.calls = append(b.calls, fmt.Sprint("close ", id))
+	if b.hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return b.closeErr
 }
 
-func (b *fakeBus) HasOwner(context.Context) (bool, error)    { return b.has, nil }
+func (b *fakeBus) Owner(context.Context) (string, error) {
+	switch {
+	case !b.has:
+		return "", nil
+	case b.owner == "":
+		return ":1.7", nil
+	}
+	return b.owner, nil
+}
 func (b *fakeBus) Activatable(context.Context) (bool, error) { return b.act, nil }
 func (b *fakeBus) Caps(context.Context) ([]string, error)    { return b.caps, nil }
-func (b *fakeBus) Notify(_ context.Context, replaces uint32, title, body string, urgent bool) (uint32, error) {
+func (b *fakeBus) Notify(ctx context.Context, title, body string, urgent bool) (uint32, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
 	if b.err != nil {
 		return 0, b.err
 	}
-	b.shown = append(b.shown, fakeNote{replaces, title, body, urgent})
+	b.has = true // D-Bus started it, if it did not run
+	b.shown = append(b.shown, fakeNote{title, body, urgent})
 	b.next += 7
+	b.calls = append(b.calls, fmt.Sprint("notify ", b.next))
 	return b.next, nil
 }
 func (b *fakeBus) Close() error { b.closed++; return nil }
@@ -75,7 +96,7 @@ func testDesktop(t *testing.T, bus *fakeBus, env map[string]string) *Desktop {
 }
 
 // D-Bus only with a server that owns the name, or one D-Bus starts
-// where there is a display; each notice replaces the one before; markup
+// where there is a display; each notice closes the one before; markup
 // is escaped where the server reads it.
 func TestDesktopBus(t *testing.T) {
 	addr := map[string]string{"DBUS_SESSION_BUS_ADDRESS": "unix:path=/x/bus"}
@@ -86,13 +107,13 @@ func TestDesktopBus(t *testing.T) {
 			t.Fatalf("owned: %s %s", way, why)
 		}
 	}
-	if len(bus.shown) != 2 || bus.shown[0] != (fakeNote{0, "vmchamp · p", "<b>x</b> & y", false}) || bus.shown[1].replaces != 7 || bus.closed != 2 {
-		t.Errorf("shown %+v, closed %d", bus.shown, bus.closed)
+	if len(bus.shown) != 2 || bus.shown[0] != (fakeNote{"vmchamp · p", "<b>x</b> & y", false}) || fmt.Sprint(bus.ended) != "[7]" || bus.closed != 2 {
+		t.Errorf("shown %+v, ended %v, closed %d", bus.shown, bus.ended, bus.closed)
 	}
 	bus.caps = []string{"body", "body-markup"}
 	d.Notice("t <b>", "<a href='x'>&")
-	if got := bus.shown[2]; got.title != "t &lt;b&gt;" || got.body != "&lt;a href='x'&gt;&amp;" || got.replaces != 14 {
-		t.Errorf("markup: %+v", got)
+	if got := bus.shown[2]; got.title != "t &lt;b&gt;" || got.body != "&lt;a href='x'&gt;&amp;" || fmt.Sprint(bus.ended) != "[7 14]" {
+		t.Errorf("markup: %+v, ended %v", got, bus.ended)
 	}
 
 	// Activatable: only with a display.
@@ -117,10 +138,75 @@ func TestDesktopBus(t *testing.T) {
 	}
 }
 
-// A question is a notification of its own each time: it replaces none
-// (a server may change a replaced one in place without showing it
-// again: the user's second question was never seen, 2026-12-14), no
-// later notice replaces it, it is urgent (stands out, does not expire),
+// Each notice pops up (user, 2026-12-23): the one before is closed, then
+// a new one shown, never one in place of it, which many servers do not
+// show again. Nothing stacks up, in a flood neither. The user may have
+// closed it already (an error, or none), the server may be slow to close
+// or be another one by now, whose ids are other programs' notices.
+func TestDesktopEachPopsUp(t *testing.T) {
+	addr := map[string]string{"DBUS_SESSION_BUS_ADDRESS": "unix:path=/x/bus"}
+	notice := func(d *Desktop) {
+		t.Helper()
+		if way, why := d.Notice("t", "b"); way != NoticeDBus {
+			t.Fatalf("%s %s", way, why)
+		}
+	}
+	calls := func(bus *fakeBus, want string) {
+		t.Helper()
+		if got := strings.Join(bus.calls, ", "); got != want {
+			t.Errorf("calls %s, want %s", got, want)
+		}
+	}
+
+	bus := &fakeBus{has: true}
+	d := testDesktop(t, bus, addr)
+	for range NotifyBurst {
+		notice(d)
+	}
+	calls(bus, "notify 7, close 7, notify 14, close 14, notify 21, close 21, notify 28, close 28, notify 35")
+
+	bus = &fakeBus{has: true, closeErr: errors.New("org.freedesktop.Notifications.Error: no such id")}
+	d = testDesktop(t, bus, addr)
+	notice(d)
+	notice(d)
+	calls(bus, "notify 7, close 7, notify 14")
+
+	defer func(w time.Duration) { closeWait = w }(closeWait)
+	closeWait = 20 * time.Millisecond
+	bus = &fakeBus{has: true, hang: true}
+	d = testDesktop(t, bus, addr)
+	notice(d)
+	notice(d)
+	calls(bus, "notify 7, close 7, notify 14")
+
+	bus = &fakeBus{has: true}
+	d = testDesktop(t, bus, addr)
+	notice(d)
+	bus.owner = ":1.99"
+	notice(d)
+	notice(d)
+	calls(bus, "notify 7, notify 14, close 14, notify 21")
+
+	// One that D-Bus starts for the first notice is the same server for
+	// the second.
+	addr["DISPLAY"] = ":0"
+	bus = &fakeBus{act: true}
+	d = testDesktop(t, bus, addr)
+	notice(d)
+	notice(d)
+	calls(bus, "notify 7, close 7, notify 14")
+
+	// A refused one leaves nothing to close.
+	bus.err = errors.New("refused")
+	d.Notice("t", "b")
+	bus.err = nil
+	notice(d)
+	calls(bus, "notify 7, close 7, notify 14, close 14, notify 21")
+}
+
+// A question is a notification of its own each time: it closes no notice
+// (the user's second question was never seen, 2026-12-14), no
+// later notice closes it, it is urgent (stands out, does not expire),
 // and its end takes it away. Other notices stay as they were.
 func TestDesktopQuestion(t *testing.T) {
 	addr := map[string]string{"DBUS_SESSION_BUS_ADDRESS": "unix:path=/x/bus"}
@@ -136,22 +222,22 @@ func TestDesktopQuestion(t *testing.T) {
 	if len(bus.shown) != 4 {
 		t.Fatalf("shown %+v", bus.shown)
 	}
-	if q := bus.shown[1]; q.replaces != 0 || !q.urgent || q.body != "allow with: vmchamp-confirm cloud-fox" {
+	if q := bus.shown[1]; !q.urgent || q.body != "allow with: vmchamp-confirm cloud-fox" {
 		t.Errorf("first question: %+v", q)
 	}
-	if q := bus.shown[2]; q.replaces != 0 || !q.urgent {
-		t.Errorf("second question replaces one or is not urgent: %+v", q)
+	if q := bus.shown[2]; !q.urgent {
+		t.Errorf("second question is not urgent: %+v", q)
 	}
 	if bus.shown[0].urgent || bus.shown[3].urgent {
 		t.Errorf("a plain notice is urgent: %+v", bus.shown)
 	}
-	if n := bus.shown[3]; n.replaces != 7 {
-		t.Errorf("the notice after replaces %d, want the notice before (7), not a question", n.replaces)
+	if fmt.Sprint(bus.ended) != "[7]" {
+		t.Errorf("ended %v, want the notice before (7), not a question", bus.ended)
 	}
 	end1()
 	end2()
-	if len(bus.ended) != 2 || bus.ended[0] != 14 || bus.ended[1] != 21 {
-		t.Errorf("ended %v, want the questions (14, 21)", bus.ended)
+	if fmt.Sprint(bus.ended) != "[7 14 21]" {
+		t.Errorf("ended %v, want the questions (14, 21) too", bus.ended)
 	}
 	// Nobody to tell: said so, and an end that does nothing.
 	end, way, why := testDesktop(t, nil, map[string]string{}).Question("t", "b")
@@ -407,7 +493,7 @@ func TestDesktopPty(t *testing.T) {
 
 // With a real dbus-daemon and a notification server on it (as in the
 // live check): the notice arrives with the fixed title, plain text, no
-// actions, urgency normal, and replaces the one before.
+// actions, urgency normal, and closes the one before.
 func TestDesktopRealBus(t *testing.T) {
 	if _, err := exec.LookPath("dbus-daemon"); err != nil {
 		t.Skip("no dbus-daemon")
@@ -433,7 +519,8 @@ func TestDesktopRealBus(t *testing.T) {
 	end()
 	b, _ := os.ReadFile(out)
 	want := "app=vmchamp replaces=0 icon= title=\"vmchamp · p\" body=\"first &lt;b&gt;\" actions=0 hints=urgency:1 timeout=-1\n" +
-		"app=vmchamp replaces=1 icon= title=\"vmchamp · p\" body=\"second\" actions=0 hints=urgency:1 timeout=-1\n" +
+		"closed=1\n" +
+		"app=vmchamp replaces=0 icon= title=\"vmchamp · p\" body=\"second\" actions=0 hints=urgency:1 timeout=-1\n" +
 		"app=vmchamp replaces=0 icon=dialog-password title=\"p · sign with k\" body=\"allow with: vmchamp-confirm cloud-fox\" actions=0 hints=urgency:2 timeout=0\n" +
 		"closed=3\n"
 	if string(b) != want {

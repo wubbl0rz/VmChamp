@@ -9,12 +9,12 @@ section after the version it tags).
 ### New
 
 - arm64 vm machines on an amd64 Linux host, emulated (`vmchamp setup arch=arm64`, experimental, slow): for testing arm64 builds; the emulator is built in (+19 MB).
+- `vmchamp start -- COMMAND` (and `scratch`): start the machine if needed and
+  run a command in it instead of the shell, with its exit code. More: `vmchamp start --help`.
 - `vmchamp ls` has a `disk` column, containers included; `status` a `disk`
   line with the home on the host. JSON in `unattended ls` and `status`.
-
 - `vmchamp export` writes a project (directory, home, settings, rules) into a
   file, `vmchamp import FILE [DIR]` sets it up on another host (experimental).
-
 - The setup form has a `gpu` row under advanced (`off`/`native`, with
   `gpu memory` below it while native); locked with the reason where a
   GPU cannot be.
@@ -27,6 +27,8 @@ section after the version it tags).
 
 ### Fixed
 
+- The apt and dnf repos get new versions again: they stayed at beta.2, as
+  GitHub's check refused the signature format of GnuPG 2.4.9.
 - Network mode filtered: the group `@mise` has Sigstore's trust root too, so
   mise can check and install signed tools (`codex`, …).
 - Mac desktop window: Option types the Mac's characters (German: Option+7
@@ -38,8 +40,15 @@ section after the version it tags).
   device that its audio or video does not work in a vm.
 - macOS: a USB stick is unmounted before the machine gets it; `status` says
   `attached` only once the machine has the device, else why not.
+- Linux: each `vmchamp-notify` pops up again; the desktop only changed the
+  text of the last one without showing it.
 - Saturday's login logo (the cat): its zZ stuck out to the right, so the
   week's dots under it were one column off.
+
+### Internal
+
+- vmchamp's own code says GPL-3.0-only everywhere; the viewer's source and
+  licence notice said "or later". The viewer programs are the same bytes.
 
 ## v0.1.0-beta.4 — 2026-12-19
 

@@ -10,9 +10,8 @@ Write the project into a file, for `vmchamp import` on another host.
 ```text
 Usage: vmchamp export [options]
 
-EXPERIMENTAL: write the project with its home, settings and rules into
-one file, for vmchamp import on another host. The file is not encrypted
-and holds the ssh keys and tokens of the home. Stop the machine first.
+EXPERIMENTAL: write the project and its home into a file for vmchamp import.
+It is not encrypted and holds ssh keys and tokens. Stop the machine first.
 
 Options:
   -m, --machine NAME|DIR  the machine, not the one of this directory

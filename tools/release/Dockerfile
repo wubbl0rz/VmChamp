@@ -634,7 +634,7 @@ RUN --network=none set -e; d=/out/${GOARCH}; mkdir -p $d; cp /vmchamp-gpuview $d
       echo; echo "# dpkg, gpuview stage"; cat /dpkg-gpuview.txt; } > $d/VERSIONS; \
     { echo "Licences of what vmchamp-gpuview links in (vmchamp's THIRD-PARTY.md, \"The viewer"; \
       echo "bundle\"; VERSIONS has every version). vmchamp-gpuview itself is vmchamp's"; \
-      echo "(GPL-3.0-or-later). It links SDL3, GLib, libvncclient and Ubuntu's libffi, PCRE2"; \
+      echo "(GPL-3.0-only). It links SDL3, GLib, libvncclient and Ubuntu's libffi, PCRE2"; \
       echo "and zlib statically, only glibc dynamically; libgcc (GCC) is GPL-3.0-or-later"; \
       echo "WITH GCC-exception-3.1, which asks for nothing here. The source of the GPL and LGPL"; \
       echo "parts is in each release's vmchamp-<version>-sources.tar.xz."; \
@@ -872,7 +872,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends gpg gpgv gpgcon
     rm -rf /var/lib/apt/lists/*
 COPY --from=minisig /minisig /usr/local/bin/minisig
 WORKDIR /src
-COPY tools/repo.sh tools/repo-site.sh tools/repo-key.pub.asc tools/
+COPY tools/repo.sh tools/repo-site.sh tools/pages-check.sh tools/repo-key.pub.asc tools/
 
 # release.sh --test: the release tools' tests (tools/, the verifier), in
 # the release's own tools, without network.

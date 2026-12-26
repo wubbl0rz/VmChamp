@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /* The window's icon: vmchamp's cat with the trophy, RGBA (bytes R G B A),
  * 128x128 and 64x64, made from cutekatzer.png (2048x2048):
  *   ffmpeg -i cutekatzer.png -vf crop=980:980:500:440,scale=S:S:flags=lanczos \

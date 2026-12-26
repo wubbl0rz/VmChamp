@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /*
  * vmchamp-gpuview: SDL scancode (the USB HID usage of the key's position)
  * -> Linux evdev key code, as Linux's HID driver maps a USB keyboard. The

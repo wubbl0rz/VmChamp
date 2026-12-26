@@ -8,6 +8,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -282,6 +283,42 @@ cp "$FAKE_GH_FROM/$tag/$p" "$dir/" 2>/dev/null || { echo "release asset not foun
 	o, err = s.check(t, env, "--gh", "wubbl0rz/VmChamp", "v1.0.0-beta.1", filepath.Join(s.b.dir, "empty2"), filepath.Join(s.b.dir, "site3"))
 	mustFail(t, o, err, "cannot download vmchamp-repo-v1.0.0-beta.1.tar.gz of the release v1.0.0-beta.1 (wubbl0rz/VmChamp)")
 	gone(t, filepath.Join(s.b.dir, "site3"))
+}
+
+// An InRelease of GnuPG 2.4.9 (its text is Release and one more "\n")
+// passes, as in repo.sh (beta.3 and beta.4 failed here and the repos
+// stayed at beta.2); with two more it does not.
+func TestPagesCheckExtraNewline(t *testing.T) {
+	s := newPagesSite(t)
+	uenv := append(s.b.userEnv(), "GNUPGHOME="+filepath.Join(s.b.user, ".vmchamp-repo-gnupg"))
+	for extra := 1; extra <= 2; extra++ {
+		es := s.siteEntries(t)
+		var rel string
+		for _, e := range es {
+			if e.name == "deb/Release" {
+				rel = string(e.data)
+			}
+		}
+		in := clearsignTail(t, s.b.dir, uenv, rel, extra)
+		done := false
+		for i := range es {
+			if es[i].name == "deb/InRelease" {
+				es[i].data, done = []byte(in), true
+			}
+		}
+		if rel == "" || !done {
+			t.Fatalf("no Release or InRelease in the site: %d entries", len(es))
+		}
+		dir := filepath.Join(s.b.dir, fmt.Sprintf("rel-nl%d", extra))
+		s.releases(t, dir, mkTarball(t, es))
+		o, err := s.check(t, nil, "v1.0.0", dir, filepath.Join(s.b.dir, fmt.Sprintf("site-nl%d", extra)))
+		if extra == 1 && err != nil {
+			t.Errorf("one more newline: %v\n%s", err, o)
+		}
+		if extra == 2 {
+			mustFail(t, o, err, "deb/InRelease does not sign deb/Release's text")
+		}
+	}
 }
 
 // What the check refuses: each change of the good tarball.

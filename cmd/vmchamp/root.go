@@ -30,7 +30,7 @@ func selfConfigArgs(cmd string, args []string) bool {
 // would belong to root, and QEMU, virtiofsd and netd should not run as
 // root either. Help pages are fine.
 func notAsRoot(cmd string, args []string) error {
-	if geteuid() != 0 || rootOK[cmd] || selfUpgradeArgs(cmd, args) || slices.ContainsFunc(args, isHelp) {
+	if geteuid() != 0 || rootOK[cmd] || selfUpgradeArgs(cmd, args) || slices.ContainsFunc(beforeDash(args), isHelp) {
 		return nil
 	}
 	msg := "not as root: the files of the machine in /work and its home would belong to root; run vmchamp as your own user (in group kvm for vm machines, docker for containers)"
