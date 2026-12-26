@@ -259,6 +259,9 @@ func startComplete(scratch bool) func(ctx context.Context, w io.Writer, words []
 	}
 	return func(ctx context.Context, w io.Writer, words []string) {
 		cur := words[len(words)-1]
+		if slices.Contains(words[:len(words)-1], "--") {
+			return // the command of the machine: vmchamp knows none of its words
+		}
 		if len(words) > 1 && isMachineOpt(words[len(words)-2]) || machineValueWord(cur) != cur {
 			machinesComplete(ctx, w, words, scratch)
 			return

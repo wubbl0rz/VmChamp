@@ -5,13 +5,14 @@ Start the project machine, building it if needed, and connect with ssh.
 ## Usage
 
 ```text
-Usage: vmchamp start [options] [KEY=VALUE...]
+Usage: vmchamp start [options] [KEY=VALUE...] [-- COMMAND [ARG...]]
 
-Start the project machine and connect with ssh, in /work. A new
-one asks its settings, or takes them as the KEY=VALUE of setup.
+Start the project machine and connect with ssh in /work, or run COMMAND
+there. A new one asks its settings, or takes the KEY=VALUE of setup.
 
 Options:
   -d, --detach            start it, no ssh session (needed without a terminal)
+  -t, --tty               with -- COMMAND: give it a terminal (an editor, top)
   -y, --yes               do not ask; a new machine takes the proposed settings
   --no                    answer no to each question: keep the machine as it is
   --recreate              rebuild the machine on the newest base; keep the home
@@ -22,7 +23,7 @@ Options:
   -h, --help              show this help
 
 Examples:
-  vmchamp start -m ~/src/app
+  vmchamp start -m ~/src/app -- go test ./...
   vmchamp start -d network=filtered features=docker
   vmchamp start --desktop
 ```
@@ -91,11 +92,47 @@ start offers a rebuild: `y` now, `n` next time, `w` in 7 days.
 ### Without a terminal
 
 What start does never depends on a terminal: without one it needs `--detach`
-(start the machine, print the ready line, no ssh session) and `--yes` where it
+(start the machine, print the ready line, no ssh session) or a command
+([`-- COMMAND`](#run-a-command)) and `--yes` where it
 would ask (a new machine: `--yes` or `KEY=VALUE` for its settings); otherwise
 it fails and names the flag. `--no` answers no to each
 question instead: the machine stays as it is (an old base, a newer one, an
 outdated machine), and start prints the command that would change it.
+
+### Run a command
+
+`vmchamp start -- COMMAND [ARG...]` starts the machine as start does (building
+it if needed), then runs COMMAND in `/work` instead of the interactive shell,
+and exits with its exit code:
+
+```sh
+vmchamp start -- make test
+vmchamp start -m ~/src/app -- go test ./...
+vmchamp start network=filtered -- npm ci   # a new machine: KEY=VALUE before --
+echo hi | vmchamp start -- cat
+```
+
+- Everything after `--` is the command, word by word: vmchamp quotes each word
+  for the shell in the machine, so spaces, quotes, `$` and `*` arrive as you
+  typed them. For shell syntax in the machine (pipes, `&&`, `$VAR`), run a
+  shell: `vmchamp start -- sh -c 'make && make install'`.
+- It runs through your login shell (`bash -lc`): the `PATH` and environment of
+  a session, without the greeting.
+- stdin, stdout and stderr are the command's. What vmchamp prints while it
+  starts the machine (progress, questions, the ready line) goes to stderr, so
+  `vmchamp start -- cat file > out` writes only the command's output.
+- The command gets no terminal, whether or not there is one here: its output
+  stays plain bytes. `-t` (`--tty`) gives it one, for an editor or `top`.
+- It needs no terminal: without one, a question start would ask fails and
+  names the flag (`-y`, `--no`). With `--desktop` the desktop's window opens
+  too and stays when the command ends; `--no-viewer` does not go with `--`.
+- The machine keeps running after the command, with or without `-d`. To get
+  your prompt back at once, use your shell: `vmchamp start -- make &`.
+- Exit codes: the command's; 255 when vmchamp fails before the command runs
+  (a usage error too), when ssh fails, or when the command is killed by a
+  signal (as ssh reports it); 130 on Ctrl+C while the machine starts.
+- `vmchamp scratch -m NAME -- COMMAND` does the same in a scratch machine, in
+  its home.
 
 ### The desktop
 
