@@ -513,6 +513,7 @@ func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time, host bool
 	})
 	if host {
 		st.check("vsockd-cage", func(t *testing.T) { vsockCage(t, c) })
+		st.check("netd-cage", func(t *testing.T) { netdCage(t, f.pidOf("netd.pid"), f.runtimeDir()) })
 	}
 	if cfg.full {
 		st.check("vsock-probes", func(t *testing.T) { vsockProbes(t, f, c) })

@@ -111,6 +111,9 @@ type suite struct {
 }
 
 func TestMain(m *testing.M) {
+	if dir := os.Getenv(netdCageEnv); dir != "" {
+		os.Exit(netdCageProbe(dir))
+	}
 	if run := os.Getenv(cageEnv); run != "" {
 		os.Exit(cageProbe(run)) // this binary in vsockd's cage (vsockCage)
 	}

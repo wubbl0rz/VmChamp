@@ -343,7 +343,8 @@ func kernelItem(r string) Item {
 }
 
 // landlockLacks is what Landlock below each ABI leaves out of
-// vmchamp internal confine (vhost-device-vsock, virtiofsd_sandbox=confine).
+// vmchamp internal confine (netd, vhost-device-vsock,
+// virtiofsd_sandbox=confine).
 var landlockLacks = []string{
 	2: "renames and links across dirs are refused",
 	3: "truncate is not limited",
@@ -358,7 +359,7 @@ func landlockItem(abi int) Item {
 	it := Item{Status: Info, Label: "landlock"}
 	if abi <= 0 {
 		it.Brief = "no Landlock"
-		it.Detail = "no Landlock in this kernel (5.13 or newer, in lsm=): vhost-device-vsock runs without a file limit, virtiofsd_sandbox=confine is refused"
+		it.Detail = "no Landlock in this kernel (5.13 or newer, in lsm=): netd and vhost-device-vsock run without a file limit, virtiofsd_sandbox=confine is refused"
 		return it
 	}
 	it.Brief = "ABI " + strconv.Itoa(abi)
