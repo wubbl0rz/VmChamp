@@ -45,11 +45,14 @@ func startCommand(t *testing.T, m *machine) {
 	if out, errOut, code := run("", "test", "-t", "0"); code != 1 || out != "" {
 		t.Errorf("a terminal without --tty: exit %d, stdout %q:\n%s", code, out, indent(errOut))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
+	// -d changes nothing for a command: it runs, and its exit code counts.
+	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, live.bin, "start", "--detach", "--", "true")
+	cmd := exec.CommandContext(ctx, live.bin, "start", "--detach", "--", "sh", "-c", "echo ran; exit 5")
 	cmd.Dir, cmd.Env = m.dir, m.env
-	if out, err := cmd.CombinedOutput(); exitCode(err) != 255 || !hasTag(clean(string(out)), "error") {
-		t.Errorf("--detach with --: exit %d, want 255 and error::\n%s", exitCode(err), indent(clean(string(out))))
+	var o, e bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &o, &e
+	if err := cmd.Run(); exitCode(err) != 5 || o.String() != "ran\n" {
+		t.Errorf("--detach with --: exit %d, stdout %q, want 5 and \"ran\\n\":\n%s", exitCode(err), o.String(), indent(clean(e.String())))
 	}
 }
