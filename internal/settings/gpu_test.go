@@ -6,6 +6,7 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 func TestGPUKey(t *testing.T) {
@@ -138,5 +139,160 @@ func TestDesktopGPUNeedsGPU(t *testing.T) {
 	}
 	if err := s.SaveMisfit(h); err == nil || err.Error() != want {
 		t.Errorf("gpu turned off: %v", err)
+	}
+}
+
+// gpuHost is a vm host of 32 GiB with desktop and desktop-gpu as shipped.
+func gpuHost(t *testing.T) Host {
+	t.Helper()
+	cat, err := guest.Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Host{CPUs: 8, MemMiB: 32768, VMs: true, Engine: true}
+	for _, n := range []string{"desktop", guest.PlasmaFeature} {
+		h.Features = append(h.Features, FeatureChoice{Name: n, Summary: n, Requires: cat[n].Requires})
+	}
+	return h
+}
+
+// The form's gpu row: off ↔ native; off takes out desktop-gpu and the
+// GPU memory budget; gpu memory shows only while native.
+func TestGPURow(t *testing.T) {
+	h := gpuHost(t)
+	s := Settings{Backend: engine.BackendVM, Distro: "cachyos", CPUs: 2, MemMiB: 2048}
+	r, mem := gpuRow(&s, h), gpuMemRow(&s, h)
+	if r.Value() != "off" || r.Locked() != "" || r.Unusable() != "" || r.Hidden() || !mem.Hidden() {
+		t.Fatalf("off: %q %q %q %v %v", r.Value(), r.Locked(), r.Unusable(), r.Hidden(), mem.Hidden())
+	}
+	if first, last := r.Ends(); !first || last {
+		t.Errorf("off ends: %v %v", first, last)
+	}
+	r.Move(1)
+	if s.GPU != engine.GPUNative || r.Value() != "native" || !strings.Contains(r.Note(), "AMD GPU") || mem.Hidden() {
+		t.Fatalf("native: %q %q %v", s.GPU, r.Note(), mem.Hidden())
+	}
+	s.Features, s.GPUMemMiB = guest.PlasmaFeature, 4096
+	r.Move(-1)
+	if s.GPU != "" || s.GPUMemMiB != 0 || s.Features != "" {
+		t.Errorf("off: gpu %q, memory %d, features %q", s.GPU, s.GPUMemMiB, s.Features)
+	}
+	r.Move(0) // space: the other
+	if s.GPU != engine.GPUNative {
+		t.Errorf("space: %q", s.GPU)
+	}
+}
+
+// gpu memory: the default (a quarter of the host's) saved as none, GiB
+// steps from it, 512 MiB at the least.
+func TestGPUMemRow(t *testing.T) {
+	h := gpuHost(t)
+	s := Settings{Backend: engine.BackendVM, GPU: engine.GPUNative}
+	r := gpuMemRow(&s, h)
+	if r.Value() != "default" || r.Note() != "8 GiB, a quarter of the host's" {
+		t.Fatalf("default: %q %q", r.Value(), r.Note())
+	}
+	if r.Move(1); s.GPUMemMiB != 9*1024 || r.Note() != "the most the GPU may take" {
+		t.Errorf("→: %d %q", s.GPUMemMiB, r.Note())
+	}
+	if r.Move(-1); s.GPUMemMiB != 0 {
+		t.Errorf("back to the default: %d", s.GPUMemMiB)
+	}
+	for range 20 {
+		r.Move(-1)
+	}
+	if first, _ := r.Ends(); s.GPUMemMiB != 512 || !first {
+		t.Errorf("least: %d %v", s.GPUMemMiB, first)
+	}
+	for range 100 {
+		r.Move(1)
+	}
+	if _, last := r.Ends(); s.GPUMemMiB != MemCap(h) || !last {
+		t.Errorf("most: %d, want %d", s.GPUMemMiB, MemCap(h))
+	}
+}
+
+// Where native cannot be, the row is locked off with the reason; set
+// before (a settings file), it cannot be saved. On a container it is
+// hidden as arch, unless set.
+func TestGPURowLocked(t *testing.T) {
+	emulates(t, "")
+	h := gpuHost(t)
+	const why = "no AMD GPU (amdgpu), this host has renderD128 i915"
+	h.NoGPU = why
+	s := Settings{Backend: engine.BackendVM, CPUs: 2, MemMiB: 2048}
+	r := gpuRow(&s, h)
+	if r.Locked() != why {
+		t.Errorf("no GPU: locked %q", r.Locked())
+	}
+	s.GPU = engine.GPUNative
+	if r.Locked() != "" || r.Unusable() != "gpu native: "+why+" (take gpu off)" {
+		t.Errorf("no GPU, set: %q %q", r.Locked(), r.Unusable())
+	}
+	h.NoGPU, s.GPU, s.Arch = "", "", "arm64"
+	r = gpuRow(&s, h)
+	if r.Locked() != "no GPU in an emulated arm64 machine" {
+		t.Errorf("arm64: locked %q", r.Locked())
+	}
+	s.Arch, s.Backend = "", engine.BackendContainer
+	if !r.Hidden() {
+		t.Error("container: shown")
+	}
+	s.GPU = engine.GPUNative
+	if r.Hidden() || !strings.Contains(r.Unusable(), "only with backend vm") {
+		t.Errorf("container, set: %v %q", r.Hidden(), r.Unusable())
+	}
+}
+
+// advanced names gpu and gpu memory when set.
+func TestAdvancedSummaryGPU(t *testing.T) {
+	h := gpuHost(t)
+	s := Proposal(Defaults(h), h)
+	s.Backend = engine.BackendVM
+	adv := rowNamed(Rows(&s, h), "advanced")
+	s.GPU, s.GPUMemMiB = engine.GPUNative, 6144
+	if v := adv.Value(); v != "2 changed · gpu native, gpu memory 6 GiB" {
+		t.Errorf("%q", v)
+	}
+}
+
+// desktop and desktop-gpu are two desktops: setup (save, KEY=VALUE) and
+// start refuse the pair, the form locks the other with the reason.
+func TestDesktopsExclusive(t *testing.T) {
+	h := gpuHost(t)
+	const why = "they are two desktops; take one, desktop-gpu on a GPU machine"
+	s := Settings{Backend: engine.BackendVM, Distro: "cachyos", CPUs: 2, MemMiB: 2048, GPU: engine.GPUNative, Features: "desktop,desktop-gpu"}
+	want := "feature desktop-gpu does not go with desktop: " + why
+	if err := s.SaveMisfit(h); err == nil || err.Error() != want {
+		t.Errorf("save: %v, want %q", err, want)
+	}
+	if err := s.FeatureMisfit(h.RequiresOf); err == nil || err.Error() != want {
+		t.Errorf("start: %v", err)
+	}
+	s.Features = ""
+	if err := s.Set(h, "features", "desktop desktop-gpu"); err == nil || !strings.Contains(err.Error(), why) {
+		t.Errorf("features=desktop desktop-gpu: %v", err)
+	}
+	for _, one := range []string{"desktop", "desktop-gpu"} {
+		if err := s.Set(h, "features", one); err != nil {
+			t.Errorf("%s alone: %v", one, err)
+		}
+	}
+	var desktop, gpu ui.Row
+	for _, r := range rowNamed(Rows(&s, h), "features").Sub {
+		switch r.Label {
+		case "desktop":
+			desktop = r
+		case guest.PlasmaFeature:
+			gpu = r
+		}
+	}
+	s.Features = "desktop-gpu"
+	if got := desktop.Locked(); got != "not with desktop-gpu: "+why {
+		t.Errorf("desktop beside desktop-gpu: %q", got)
+	}
+	s.Features = "desktop"
+	if got := gpu.Locked(); got != "not with desktop: "+why {
+		t.Errorf("desktop-gpu beside desktop: %q", got)
 	}
 }

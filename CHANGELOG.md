@@ -12,6 +12,16 @@ section after the version it tags).
 - `vmchamp ls` has a `disk` column, containers included; `status` a `disk`
   line with the home on the host. JSON in `unattended ls` and `status`.
 
+- The setup form has a `gpu` row under advanced (`off`/`native`, with
+  `gpu memory` below it while native); locked with the reason where a
+  GPU cannot be.
+
+### Changed
+
+- Features `desktop` and `desktop-gpu` no longer go together (two
+  desktops; `start --desktop` showed only the GPU one): setup refuses the
+  pair, the form locks the other.
+
 ### Fixed
 
 - Network mode filtered: the group `@mise` has Sigstore's trust root too, so

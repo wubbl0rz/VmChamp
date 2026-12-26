@@ -51,8 +51,8 @@ const (
 	// gpuMemDefaultDiv: without the setting gpu_memory, a quarter of the
 	// host's memory.
 	gpuMemDefaultDiv = 4
-	// gpuMemMinMiB is the least budget (a desktop needs a few hundred MiB).
-	gpuMemMinMiB = 512
+	// GPUMemMinMiB is the least budget (a desktop needs a few hundred MiB).
+	GPUMemMinMiB = 512
 )
 
 // GPUMemMiB is the GPU memory budget of a machine whose setting
@@ -61,7 +61,14 @@ func GPUMemMiB(set int) int {
 	if set > 0 {
 		return set
 	}
-	return max(gpuMemMinMiB, hostMemMiB()/gpuMemDefaultDiv)
+	return GPUMemDefaultMiB(hostMemMiB())
+}
+
+// GPUMemDefaultMiB is the GPU memory budget without the setting
+// gpu_memory on a host of hostMiB memory: a quarter, at least
+// GPUMemMinMiB.
+func GPUMemDefaultMiB(hostMiB int) int {
+	return max(GPUMemMinMiB, hostMiB/gpuMemDefaultDiv)
 }
 
 // gpuHostmemMiB is the size of the virtio-gpu's host-visible window (blob
