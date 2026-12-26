@@ -8,6 +8,9 @@ type ConfineProfile struct {
 	RO []string
 	// NoConnect: it connects no socket (seccomp).
 	NoConnect bool
+	// Inet: it uses the internet, and no unix socket but those it inherits
+	// (seccomp): sockets of IPv4, IPv6 (stream, datagram) and rtnetlink.
+	Inet bool
 	// NeedLandlock: refuse to run without Landlock (else Confine warns and
 	// goes on without the file limit).
 	NeedLandlock bool
@@ -18,6 +21,9 @@ func (p ConfineProfile) Flags() []string {
 	var a []string
 	if p.NoConnect {
 		a = append(a, "--no-connect")
+	}
+	if p.Inet {
+		a = append(a, "--inet")
 	}
 	if p.NeedLandlock {
 		a = append(a, "--need-landlock")

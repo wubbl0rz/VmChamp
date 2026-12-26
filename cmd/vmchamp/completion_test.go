@@ -31,7 +31,8 @@ func TestMain(m *testing.M) {
 	if path := os.Getenv(signalsEnv); path != "" {
 		awaitSignal(path)
 	}
-	if os.Getenv("VMCHAMP_TEST_MAIN") == "1" {
+	// netd's keeper runs its caged half without this test's environment.
+	if os.Getenv("VMCHAMP_TEST_MAIN") == "1" || len(os.Args) > 2 && os.Args[1] == "internal" && confined[os.Args[2]] {
 		if os.Getenv(fakeSectionsEnv) == "1" {
 			fakeSections()
 		}

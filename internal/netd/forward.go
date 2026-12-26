@@ -72,10 +72,36 @@ func (f *forward) close() error {
 // AddForward starts listening for f.
 func (n *Net) AddForward(f Forward) error {
 	n.mu.Lock()
-	defer n.mu.Unlock()
-	if _, ok := n.forwards[f.Local]; ok {
+	_, ok := n.forwards[f.Local]
+	n.mu.Unlock()
+	if ok {
 		return fmt.Errorf("%s is forwarded already", f.Local)
 	}
+	ln, release, err := ListenForward(f, n.cfg.Ports)
+	if err != nil {
+		return err
+	}
+	return n.AddForwardListener(f, ln, release)
+}
+
+// AddForwardListener forwards what connects to ln, f's listener, which is
+// taken over; release (nil: none) gives up its port's claim.
+func (n *Net) AddForwardListener(f Forward, ln net.Listener, release func()) error {
+	fw := &forward{f, ln, release}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, ok := n.forwards[f.Local]; ok {
+		fw.close()
+		return fmt.Errorf("%s is forwarded already", f.Local)
+	}
+	n.forwards[f.Local] = fw
+	go n.accept(f, ln)
+	return nil
+}
+
+// ListenForward listens for f, a TCP port claimed in p (nil: none) until
+// release (nil: no claim).
+func ListenForward(f Forward, p *Ports) (ln net.Listener, release func(), err error) {
 	network := "tcp"
 	if f.unix() {
 		network = "unix"
@@ -83,37 +109,29 @@ func (n *Net) AddForward(f Forward) error {
 	}
 	// Claimed before it listens: no moment where the host alias of
 	// another machine could reach it unclaimed.
-	var release func()
 	port := uint16(0)
 	if ap, err := netip.ParseAddrPort(f.Local); err == nil && !f.unix() {
 		port = ap.Port()
 	}
-	if n.cfg.Ports != nil && port != 0 {
-		r, err := n.cfg.Ports.Claim(port)
-		if err != nil {
-			return fmt.Errorf("forward %s: %w", f, err)
+	if p != nil && port != 0 {
+		if release, err = p.Claim(port); err != nil {
+			return nil, nil, fmt.Errorf("forward %s: %w", f, err)
 		}
-		release = r
 	}
-	ln, err := net.Listen(network, f.Local)
-	if err != nil {
+	if ln, err = net.Listen(network, f.Local); err != nil {
 		if release != nil {
 			release()
 		}
-		return err
+		return nil, nil, err
 	}
-	if n.cfg.Ports != nil && !f.unix() && port == 0 {
+	if p != nil && !f.unix() && port == 0 {
 		// Port 0: the kernel's choice, only known now.
-		r, err := n.cfg.Ports.Claim(uint16(ln.Addr().(*net.TCPAddr).Port))
-		if err != nil {
+		if release, err = p.Claim(uint16(ln.Addr().(*net.TCPAddr).Port)); err != nil {
 			ln.Close()
-			return fmt.Errorf("forward %s: %w", f, err)
+			return nil, nil, fmt.Errorf("forward %s: %w", f, err)
 		}
-		release = r
 	}
-	n.forwards[f.Local] = &forward{f, ln, release}
-	go n.accept(f, ln)
-	return nil
+	return ln, release, nil
 }
 
 // accept serves ln until it is closed.
@@ -199,6 +217,12 @@ func (n *Net) ServeControl(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	n.ServeControlOn(ctx, ln)
+	return nil
+}
+
+// ServeControlOn is ServeControl on ln, a unix socket's listener.
+func (n *Net) ServeControlOn(ctx context.Context, ln net.Listener) {
 	context.AfterFunc(ctx, func() { ln.Close() })
 	go func() {
 		for {
@@ -209,7 +233,6 @@ func (n *Net) ServeControl(ctx context.Context, path string) error {
 			go n.control(ctx, c)
 		}
 	}()
-	return nil
 }
 
 func (n *Net) control(ctx context.Context, c net.Conn) {

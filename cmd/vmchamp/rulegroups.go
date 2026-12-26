@@ -164,10 +164,10 @@ func ruleSources(p *project.Project) []egress.GroupSource {
 	return hostGroupSources(projectDistro(p))
 }
 
-// rulesSourcesOf are the group levels for netd's --rules file, from the
-// settings and the user's files beside it.
-func rulesSourcesOf(rulesPath string) []egress.GroupSource {
-	return groupSources(settingsDistro(project.SettingsOfRules(rulesPath)),
+// rulesSourcesOf are the group levels for netd's rules file (its copy) of a
+// machine of distro d, from the user's files beside it.
+func rulesSourcesOf(rulesPath string, d *plan.Distro) []egress.GroupSource {
+	return groupSources(d,
 		project.GroupsFileOfRules(rulesPath), project.FeaturesDirOfRules(rulesPath))
 }
 

@@ -116,7 +116,7 @@ func main() {
 	// read the config. Skipped for help, completion, skill, --help, guest commands,
 	// manpages (a package build's), self upgrade (may run as root) and self
 	// config (edit must be able to fix a config that does not parse).
-	if args[0] != "help" && args[0] != "completion" && args[0] != "complete" && args[0] != "skill" && args[0] != "manpages" && !selfConfigArgs(args[0], args[1:]) && !inGuest[args[0]] && !selfUpgradeArgs(args[0], args[1:]) && !slices.ContainsFunc(args[1:], isHelp) {
+	if args[0] != "help" && args[0] != "completion" && args[0] != "complete" && args[0] != "skill" && args[0] != "manpages" && !selfConfigArgs(args[0], args[1:]) && !inGuest[args[0]] && !confined[args[0]] && !selfUpgradeArgs(args[0], args[1:]) && !slices.ContainsFunc(args[1:], isHelp) {
 		if err := engine.CheckEngineEnv(); err != nil {
 			ui.Problem(os.Stderr, ui.KindError, err.Error(), "unset "+engine.EngineEnv+" · or export "+engine.EngineEnv+"="+engine.EngineEnvVM)
 			os.Exit(1)
@@ -153,6 +153,10 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+// confined are the internal commands that run with next to no environment
+// and in reach of no config (runConfine, runNetdCaged).
+var confined = map[string]bool{"confine": true, "netd-caged": true}
 
 // loadConfig reads vmchamp's config (project.ConfigFile) for host commands.
 func loadConfig() error {

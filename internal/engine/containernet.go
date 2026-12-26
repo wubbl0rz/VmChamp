@@ -15,7 +15,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net"
 	"net/netip"
@@ -153,71 +152,32 @@ func tapCommand(w netd.Network, mtu int) []string {
 }
 
 // execTap runs the tap client as uid 0 by number (the machine's passwd may
-// name another root) and returns its stdio as the frame stream.
-func execTap(ctx context.Context, cli *docker.Client, name string, w netd.Network, mtu int) (net.Conn, error) {
+// name another root), its stdio on conn, the caged netd's; wait returns why
+// it ended (once), stop ends it.
+func execTap(ctx context.Context, cli *docker.Client, name string, w netd.Network, mtu int, conn net.Conn) (wait func() error, stop func(), err error) {
 	x, err := cli.CreateExec(docker.CreateExecOptions{
 		Container: name, Cmd: tapCommand(w, mtu), User: "0:0",
 		AttachStdin: true, AttachStdout: true, AttachStderr: true, Context: ctx,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("tap in %s: %w", name, execError(err))
+		return nil, nil, fmt.Errorf("tap in %s: %w", name, execError(err))
 	}
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	c := &tapConn{in: inW, out: outR}
+	var stderr HeadBuffer
 	cw, err := cli.StartExecNonBlocking(x.ID, docker.StartExecOptions{
-		InputStream: inR, OutputStream: outW, ErrorStream: &c.stderr, Context: ctx,
+		InputStream: conn, OutputStream: conn, ErrorStream: &stderr, Context: ctx,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("tap in %s: %w", name, execError(err))
+		return nil, nil, fmt.Errorf("tap in %s: %w", name, execError(err))
 	}
-	c.cw = cw
-	go func() {
+	wait = func() error {
 		err := cw.Wait()
-		if err == nil {
-			err = io.EOF
-			if why := c.stderr.firstLine(); why != "" {
-				err = fmt.Errorf("tap: %s", why)
-			}
+		if why := stderr.firstLine(); err == nil && why != "" {
+			err = fmt.Errorf("tap: %s", why)
 		}
-		outW.CloseWithError(err)
-	}()
-	return c, nil
+		return err
+	}
+	return wait, sync.OnceFunc(func() { cw.Close(); conn.Close() }), nil
 }
-
-// tapConn is the tap client's stdio as the net.Conn netd.Serve takes.
-type tapConn struct {
-	in     *io.PipeWriter
-	out    *io.PipeReader
-	cw     docker.CloseWaiter
-	stderr HeadBuffer
-	once   sync.Once
-}
-
-func (c *tapConn) Read(p []byte) (int, error)  { return c.out.Read(p) }
-func (c *tapConn) Write(p []byte) (int, error) { return c.in.Write(p) }
-
-// Close is once-only: netd's link, Serve and ServeContainer all close it,
-// and the CloseWaiter must not be closed twice.
-func (c *tapConn) Close() error {
-	c.once.Do(func() {
-		c.in.Close()
-		c.cw.Close()
-		c.out.Close()
-	})
-	return nil
-}
-
-func (c *tapConn) LocalAddr() net.Addr                { return tapAddr{} }
-func (c *tapConn) RemoteAddr() net.Addr               { return tapAddr{} }
-func (c *tapConn) SetDeadline(t time.Time) error      { return nil }
-func (c *tapConn) SetReadDeadline(t time.Time) error  { return nil }
-func (c *tapConn) SetWriteDeadline(t time.Time) error { return nil }
-
-type tapAddr struct{}
-
-func (tapAddr) Network() string { return "exec" }
-func (tapAddr) String() string  { return "tap" }
 
 // containerRunning reports false for a missing container.
 func containerRunning(ctx context.Context, cli *docker.Client, name string) (bool, error) {
@@ -232,9 +192,11 @@ func containerRunning(ctx context.Context, cli *docker.Client, name string) (boo
 	return c.State.Running, nil
 }
 
-// ServeContainer runs the tap client for n until the container stops or ctx
-// ends, restarting it with a backoff while it keeps ending quickly.
-func ServeContainer(ctx context.Context, n *netd.Net, name string, w netd.Network, mtu int, log func(string)) error {
+// ServeContainer runs the tap client until the container stops or ctx ends,
+// restarting it with a backoff while it keeps ending quickly. Its frames go
+// to a connection dial makes to the caged netd, a new one each time; this
+// side copies them and looks at none.
+func ServeContainer(ctx context.Context, dial func() (net.Conn, error), name string, w netd.Network, mtu int, log func(string)) error {
 	cli, err := dockerClient(ctx)
 	if err != nil {
 		return err
@@ -242,15 +204,24 @@ func ServeContainer(ctx context.Context, n *netd.Net, name string, w netd.Networ
 	backoff := time.Duration(0)
 	for ctx.Err() == nil {
 		t0 := time.Now()
-		c, err := execTap(ctx, cli, name, w, mtu)
-		if err == nil {
-			log("tap client started")
-			err = n.Serve(ctx, c)
-			c.Close()
-			if err == nil {
-				err = errors.New("the stream ended")
+		err := func() error {
+			conn, err := dial()
+			if err != nil {
+				return err
 			}
-		}
+			defer conn.Close()
+			wait, stop, err := execTap(ctx, cli, name, w, mtu, conn)
+			if err != nil {
+				return err
+			}
+			defer stop()
+			log("tap client started")
+			defer context.AfterFunc(ctx, stop)()
+			if err := wait(); err != nil {
+				return err
+			}
+			return errors.New("the stream ended")
+		}()
 		if ctx.Err() != nil {
 			return nil
 		}

@@ -24,7 +24,10 @@ import (
 //     VV-2). Landlock (up to ABI 6) cannot restrict connect()/sendto() on
 //     path unix sockets, so without this the process reaches every socket of
 //     the user (QEMU's QMP, ssh agent, D-Bus). QemuConfine has no NoConnect
-//     yet: a GPU machine's QEMU still reaches them.
+//     yet: a GPU machine's QEMU still reaches them;
+//   - p.Inet (netd, NetdConfine) instead: IPv4, IPv6 and rtnetlink sockets
+//     only, connect() allowed, no TCP bind (ABI 4+). No unix socket can be
+//     made, so none can be connected; those it needs it inherits listening.
 //
 // Without Landlock it warns on stderr and goes on, unless p.NeedLandlock.
 // vhost-device-vsock (VsockdConfine) and virtiofsd with
@@ -36,12 +39,12 @@ func Confine(p ConfineProfile, bin string, args []string) error {
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 		return fmt.Errorf("confine: no_new_privs: %w", err)
 	}
-	if err := landlock(p.RW, p.RO, bin); errors.Is(err, errNoLandlock) && !p.NeedLandlock {
+	if err := landlock(p, bin); errors.Is(err, errNoLandlock) && !p.NeedLandlock {
 		fmt.Fprintf(os.Stderr, "confine: %v: %s can open any file of this user\n", err, bin)
 	} else if err != nil {
 		return fmt.Errorf("confine: %w", err)
 	}
-	if err := seccompDeny(p.NoConnect); err != nil {
+	if err := seccompDeny(p); err != nil {
 		return fmt.Errorf("confine: seccomp: %w", err)
 	}
 	return fmt.Errorf("confine: exec %s: %w", bin, unix.Exec(bin, args, os.Environ()))
@@ -52,9 +55,9 @@ var errNoLandlock = errors.New("no Landlock in this kernel")
 // landlockLibDirs are read (and the loader run) by a dynamic bin.
 var landlockLibDirs = []string{"/lib", "/lib64", "/usr/lib", "/usr/lib64", "/etc/ld.so.cache"}
 
-// landlock restricts this thread (and what it execs) to rw, reading ro,
+// landlock restricts this thread (and what it execs) to p.RW, reading p.RO,
 // bin and landlockLibDirs.
-func landlock(rw, ro []string, bin string) error {
+func landlock(p ConfineProfile, bin string) error {
 	abi, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, unix.LANDLOCK_CREATE_RULESET_VERSION)
 	if e != 0 {
 		if e == unix.ENOSYS || e == unix.EOPNOTSUPP {
@@ -75,7 +78,10 @@ func landlock(rw, ro []string, bin string) error {
 	}
 	attr := unix.LandlockRulesetAttr{Handled_access_fs: fs}
 	if abi >= 4 {
-		attr.Handled_access_net = unix.LANDLOCK_ACCESS_NET_BIND_TCP | unix.LANDLOCK_ACCESS_NET_CONNECT_TCP
+		attr.Handled_access_net = unix.LANDLOCK_ACCESS_NET_BIND_TCP
+		if !p.Inet {
+			attr.Handled_access_net |= unix.LANDLOCK_ACCESS_NET_CONNECT_TCP
+		}
 	}
 	if abi >= 6 {
 		attr.Scoped = unix.LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET | unix.LANDLOCK_SCOPE_SIGNAL
@@ -112,12 +118,12 @@ func landlock(rw, ro []string, bin string) error {
 		}
 		return nil
 	}
-	for _, d := range rw {
+	for _, d := range p.RW {
 		if err := allow(d, fs&^unix.LANDLOCK_ACCESS_FS_EXECUTE, true); err != nil {
 			return err
 		}
 	}
-	for _, d := range ro {
+	for _, d := range p.RO {
 		if err := allow(d, unix.LANDLOCK_ACCESS_FS_READ_FILE|unix.LANDLOCK_ACCESS_FS_READ_DIR, true); err != nil {
 			return err
 		}
@@ -184,14 +190,17 @@ const (
 	seccompAr = 4   // .arch
 	seccompA0 = 16  // .args[0], its low 32 bits (little endian)
 	seccompA1 = 24  // .args[1], its low 32 bits
+	seccompA2 = 32  // .args[2], its low 32 bits
 	sockType  = 0xf // SOCK_TYPE_MASK: socket's type without SOCK_CLOEXEC, SOCK_NONBLOCK
 )
 
 // seccompFilter is Confine's filter: another arch is killed; x32 calls,
 // confineDenied and clone with cloneNamespaces get EPERM; clone3 ENOSYS (so
 // libc falls back to clone, whose flags BPF can see); non-AF_UNIX socket
-// EAFNOSUPPORT; with noConnect, connect and non-stream unix sockets EPERM.
-func seccompFilter(arch uint32, noConnect bool) []unix.SockFilter {
+// EAFNOSUPPORT; with cp.NoConnect, connect and non-stream unix sockets EPERM;
+// with cp.Inet, any socket but stream and datagram ones of IPv4 and IPv6 and
+// rtnetlink EPERM, socketpair too (a datagram pair's sendto reaches any path).
+func seccompFilter(arch uint32, cp ConfineProfile) []unix.SockFilter {
 	type ins struct {
 		f      unix.SockFilter
 		jt, jf string // labels, "" the next
@@ -213,8 +222,11 @@ func seccompFilter(arch uint32, noConnect bool) []unix.SockFilter {
 	for _, nr := range confineDenied {
 		add(bpfJeq, uint32(nr), "eperm", "")
 	}
-	if noConnect {
+	if cp.NoConnect {
 		add(bpfJeq, unix.SYS_CONNECT, "eperm", "")
+	}
+	if cp.Inet {
+		add(bpfJeq, unix.SYS_SOCKETPAIR, "eperm", "")
 	}
 	add(bpfJeq, unix.SYS_SOCKET, "socket", "")
 	add(bpfJeq, unix.SYS_CLONE, "clone", "")
@@ -222,12 +234,24 @@ func seccompFilter(arch uint32, noConnect bool) []unix.SockFilter {
 	add(bpfRet, unix.SECCOMP_RET_ALLOW, "", "")
 	label("socket")
 	add(bpfLdAbs, seccompA0, "", "")
-	if noConnect {
+	switch {
+	case cp.Inet:
+		add(bpfJeq, unix.AF_INET, "inet", "")
+		add(bpfJeq, unix.AF_INET6, "inet", "")
+		add(bpfJeq, unix.AF_NETLINK, "", "eperm")
+		add(bpfLdAbs, seccompA2, "", "")
+		add(bpfJeq, unix.NETLINK_ROUTE, "allow", "eperm")
+		label("inet")
+		add(bpfLdAbs, seccompA1, "", "")
+		add(bpfAnd, sockType, "", "")
+		add(bpfJeq, unix.SOCK_STREAM, "allow", "")
+		add(bpfJeq, unix.SOCK_DGRAM, "allow", "eperm")
+	case cp.NoConnect:
 		add(bpfJeq, unix.AF_UNIX, "", "eafnosupport")
 		add(bpfLdAbs, seccompA1, "", "")
 		add(bpfAnd, sockType, "", "")
 		add(bpfJeq, unix.SOCK_STREAM, "allow", "eperm")
-	} else {
+	default:
 		add(bpfJeq, unix.AF_UNIX, "allow", "eafnosupport")
 	}
 	label("clone")
@@ -260,12 +284,40 @@ func seccompFilter(arch uint32, noConnect bool) []unix.SockFilter {
 }
 
 // seccompDeny installs seccompFilter on this thread (no_new_privs set).
-func seccompDeny(noConnect bool) error {
+func seccompDeny(p ConfineProfile) error {
 	arch, err := seccompArch()
 	if err != nil {
 		return err
 	}
-	f := seccompFilter(arch, noConnect)
+	f := seccompFilter(arch, p)
 	prog := unix.SockFprog{Len: uint16(len(f)), Filter: &f[0]}
 	return unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&prog)), 0, 0)
+}
+
+// noExecDenied are the calls NoExec takes from a program that runs already:
+// Confine's own filter cannot, its exec comes after it. The signals: Landlock
+// below ABI 6 does not limit them (the Go runtime uses tgkill on itself).
+var noExecDenied = []uint32{
+	unix.SYS_EXECVE, unix.SYS_EXECVEAT,
+	unix.SYS_KILL, unix.SYS_TKILL, unix.SYS_PIDFD_SEND_SIGNAL, unix.SYS_RT_SIGQUEUEINFO, unix.SYS_RT_TGSIGQUEUEINFO,
+}
+
+// NoExec takes exec and signals to other processes from this process, all
+// its threads, for good (a second seccomp filter; Confine set no_new_privs).
+func NoExec() error {
+	f := []unix.SockFilter{{Code: bpfLdAbs, K: seccompNr}}
+	for i, nr := range noExecDenied {
+		f = append(f, unix.SockFilter{Code: bpfJeq, K: nr, Jt: uint8(len(noExecDenied) - i)})
+	}
+	f = append(f, unix.SockFilter{Code: bpfRet, K: unix.SECCOMP_RET_ALLOW},
+		unix.SockFilter{Code: bpfRet, K: unix.SECCOMP_RET_ERRNO | uint32(unix.EPERM)})
+	prog := unix.SockFprog{Len: uint16(len(f)), Filter: &f[0]}
+	r, _, e := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, unix.SECCOMP_FILTER_FLAG_TSYNC, uintptr(unsafe.Pointer(&prog)))
+	if e != 0 {
+		return fmt.Errorf("seccomp: no exec: %w", e)
+	}
+	if r != 0 {
+		return fmt.Errorf("seccomp: no exec: thread %d has another filter", r)
+	}
+	return nil
 }
