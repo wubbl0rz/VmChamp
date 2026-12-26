@@ -159,14 +159,21 @@ it a USB device again (`lsusb`, `/dev/ttyACM0`, …).
   shows it; `self repair` removes it when no project has devices, or
   puts in the one of a newer vmchamp; `self uninstall` prints the
   commands that remove it.
+- **Choose the devices** in `vmchamp setup`, row `devices`: with the helper
+  alone a machine gets none. Those behind a hub are listed too.
+  `vmchamp status` says what the machine has of each, or why not.
 - **While the machine runs** its devices are its own: macOS sees them
-  again when it stops, or when you take the entry out.
+  again when it stops, or when you take the entry out. The disks of a
+  stick are unmounted first; one that a program on the Mac uses stays
+  there.
 - **A board that re-enumerates** (into its bootloader, DFU) is taken again
   at once if its new ids are in `devices` too, before macOS drivers grab
   it.
 - **Never:** the Mac's keyboards, mice and other pointing devices, and
   hubs; setup does not list them.
-- **Limits:** no isochronous transfers (webcams, audio); a vm only (a
+- **Limits:** no isochronous transfers: a microphone, headset or webcam
+  shows up in the machine, but without sound or picture (setup says so at
+  the device); a vm only (a
   container machine's engine VM has no USB). The machine boots with the
   helper's port only when `devices` was set before its start.
 
@@ -179,6 +186,12 @@ machines run it in Xvnc, which the same window shows over VNC. Either way
 the window's size becomes the desktop's and the guest gets the Mac's
 keyboard layout. Closing the window leaves the desktop running;
 `start --desktop` opens it again.
+
+The right Option key types the characters it types on the Mac (German:
+Option+7 is `|`, Option+L `@`, Option+N and a space `~`), where Linux knows
+the Mac's layout; Belgian, Spanish, Polish, Brazilian and Czech have the
+PC's characters there. The left Option key is Alt, for the shortcuts of
+Linux programs.
 
 The clipboard (setting `clipboard`; `no` turns both ways off):
 
