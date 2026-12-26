@@ -68,12 +68,12 @@ var acmConfig = func() []byte {
 
 var acmStrings = []string{"", "vmchamp", "vmchamp test serial", acmSerial}
 
-// stringDesc is string descriptor i (0: the languages).
-func stringDesc(i int) []byte {
+// stringDesc is string descriptor i of ss (0: the languages).
+func stringDesc(ss []string, i int) []byte {
 	if i == 0 {
 		return []byte{4, 3, 0x09, 0x04}
 	}
-	u := utf16.Encode([]rune(acmStrings[i]))
+	u := utf16.Encode([]rune(ss[i]))
 	b := []byte{byte(2 + 2*len(u)), 3}
 	for _, c := range u {
 		b = binary.LittleEndian.AppendUint16(b, c)
@@ -142,7 +142,7 @@ func (a *ACM) control(t Transfer) ([]byte, int, error) {
 			return cut(acmConfig)
 		case 3:
 			if i := int(val & 0xff); i < len(acmStrings) {
-				return cut(stringDesc(i))
+				return cut(stringDesc(acmStrings, i))
 			}
 		}
 	case typ == 0x00 && req == 9: // SET_CONFIGURATION

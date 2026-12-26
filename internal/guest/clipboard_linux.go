@@ -66,7 +66,7 @@ type clipKey struct {
 }
 
 // clipServer is the X side of vmchamp-desktop clipboard: it owns the
-// CLIPBOARD with the host's text after a ClipPaste, and fetches what
+// CLIPBOARD (and PRIMARY) with the host's text after a ClipPaste, and fetches what
 // another program puts there (XFixes tells) as UTF8_STRING for the host.
 type clipServer struct {
 	c   *xgb.Conn
@@ -74,8 +74,9 @@ type clipServer struct {
 	out io.Writer
 	a   map[string]xproto.Atom
 
-	text  []byte // the host's paste while we own the CLIPBOARD
-	sends map[clipKey]*clipSend
+	text    []byte // the host's paste while we own the CLIPBOARD
+	primary []byte // and while we own PRIMARY: some terminals paste that with Shift+Insert
+	sends   map[clipKey]*clipSend
 
 	fetching, refetch, incr, discard bool
 	got                              []byte
@@ -181,6 +182,8 @@ func (s *clipServer) frame(f ClipFrame) error {
 		s.text = nil
 		return s.reply(ClipFrame{Kind: ClipErr, ID: f.ID, Data: []byte("the X server did not give the clipboard")})
 	}
+	s.primary = f.Data
+	xproto.SetSelectionOwner(s.c, s.win, xproto.AtomPrimary, xproto.TimeCurrentTime)
 	return s.reply(ClipFrame{Kind: ClipOK, ID: f.ID})
 }
 
@@ -236,8 +239,11 @@ func (s *clipServer) event(ev xgb.Event) error {
 	case xproto.SelectionRequestEvent:
 		s.request(e)
 	case xproto.SelectionClearEvent:
-		if e.Selection == s.a["CLIPBOARD"] {
+		switch e.Selection {
+		case s.a["CLIPBOARD"]:
 			s.text = nil
+		case xproto.AtomPrimary:
+			s.primary = nil
 		}
 	}
 	return nil
@@ -295,7 +301,14 @@ func (s *clipServer) request(e xproto.SelectionRequestEvent) {
 		prop = e.Target // an old client
 	}
 	n := xproto.SelectionNotifyEvent{Time: e.Time, Requestor: e.Requestor, Selection: e.Selection, Target: e.Target, Property: prop}
-	ok := e.Selection == s.a["CLIPBOARD"] && s.text != nil
+	var text []byte
+	switch e.Selection {
+	case s.a["CLIPBOARD"]:
+		text = s.text
+	case xproto.AtomPrimary:
+		text = s.primary
+	}
+	ok := text != nil
 	if ok {
 		switch e.Target {
 		case s.a["TARGETS"]:
@@ -310,9 +323,9 @@ func (s *clipServer) request(e xproto.SelectionRequestEvent) {
 			if typ == s.a["TEXT"] {
 				typ = s.a["UTF8_STRING"]
 			}
-			s.give(e.Requestor, prop, typ, s.text)
+			s.give(e.Requestor, prop, typ, text)
 		case xproto.AtomString:
-			s.give(e.Requestor, prop, xproto.AtomString, latin1(s.text))
+			s.give(e.Requestor, prop, xproto.AtomString, latin1(text))
 		default:
 			ok = false
 		}

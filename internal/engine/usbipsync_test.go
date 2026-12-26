@@ -129,6 +129,34 @@ func TestUSBIPSync(t *testing.T) {
 	}
 }
 
+// The disks of a stick are unmounted before the machine gets it; one in
+// use stays the Mac's.
+func TestUSBIPUnmount(t *testing.T) {
+	f, _ := newFakeUSBIP(t)
+	h := f.host()
+	var asked []string
+	var refuse error
+	h.unmount = func(_ context.Context, disk string) error {
+		if len(f.got) > 0 {
+			t.Error("unmounted after the machine had it")
+		}
+		asked = append(asked, disk)
+		return refuse
+	}
+	picks := virtualPick(t)
+	picks[0].Device.Disks = []string{"disk4", "disk5"}
+	st := &usbipState{ids: map[string]int{}}
+	refuse = errors.New("macOS still uses its disk4")
+	r, err := usbipSync(context.Background(), h, st, picks)
+	if err != nil || len(r.Added) != 0 || !strings.Contains(fmtErrs(r.Failed), "still uses") || len(f.got) != 0 {
+		t.Fatalf("in use: %+v %v", r, err)
+	}
+	asked, refuse = nil, nil
+	if r, err = usbipSync(context.Background(), h, st, picks); err != nil || len(r.Added) != 1 || strings.Join(asked, " ") != "disk4 disk5" {
+		t.Fatalf("%+v %v, unmounted %q", r, err, asked)
+	}
+}
+
 func TestUSBIPSyncFailures(t *testing.T) {
 	f, _ := newFakeUSBIP(t)
 	ctx := context.Background()

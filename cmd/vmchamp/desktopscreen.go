@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -96,18 +95,14 @@ func screenViewerArgs(sock, title string, clip []string) []string {
 // setDesktopLayout gives the machine's desktop (display :20, its screen
 // or Xvnc) the host's keyboard layout (macOS only so far): the viewer
 // sends keys by position, the guest's layout reads them, the host's as on
-// the host. A machine without setxkbmap keeps its own; any other failure
-// is a warning.
+// the host (layoutCommand). A failure is a warning.
 func setDesktopLayout(ctx context.Context, conf, alias string) {
-	l := hostKeyboardLayout()
-	if l == "" {
+	kb := hostKeyboardLayout()
+	cmd := layoutCommand(kb)
+	if cmd == "" {
 		return
 	}
-	cmd := "command -v setxkbmap >/dev/null || exit 0; DISPLAY=:" + fmt.Sprint(guest.DesktopDisplay) + " setxkbmap " + l
 	if err := sshMachine(ctx, conf, alias, cmd, nil, os.Stderr); err != nil {
-		fmt.Fprintf(os.Stderr, "%s the keyboard layout %s: %v\n", ui.Yellow("warning:"), l, err)
+		fmt.Fprintf(os.Stderr, "%s the keyboard layout %s: %v\n", ui.Yellow("warning:"), kb, err)
 	}
 }
-
-// xkbLayoutRE is what may go to setxkbmap.
-var xkbLayoutRE = regexp.MustCompile(`^[a-z]{2,3}$`)

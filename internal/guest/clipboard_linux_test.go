@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/xproto"
 )
 
 // clipXvfb starts an Xvfb for the test and returns its display; skipped
@@ -120,6 +123,40 @@ func (p *clipPeer) none(t *testing.T) {
 	}
 }
 
+// primaryText is PRIMARY as a program on the display gets it.
+func primaryText(t *testing.T, display string) string {
+	t.Helper()
+	c, err := xgb.NewConnDisplay(display)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	win, _ := xproto.NewWindowId(c)
+	xproto.CreateWindow(c, 0, win, xproto.Setup(c).DefaultScreen(c).Root, 0, 0, 1, 1, 0, xproto.WindowClassInputOnly, 0, 0, nil)
+	utf8, err := xproto.InternAtom(c, false, 11, "UTF8_STRING").Reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	xproto.ConvertSelection(c, win, xproto.AtomPrimary, utf8.Atom, utf8.Atom, xproto.TimeCurrentTime)
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		ev, _ := c.PollForEvent()
+		n, ok := ev.(xproto.SelectionNotifyEvent)
+		if !ok {
+			continue
+		}
+		if n.Property == 0 {
+			return ""
+		}
+		r, err := xproto.GetProperty(c, true, win, utf8.Atom, xproto.GetPropertyTypeAny, 0, 1<<16).Reply()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(r.Value)
+	}
+	t.Fatal("no answer for PRIMARY within 5s")
+	return ""
+}
+
 // A paste from the host owns the CLIPBOARD; another program's copy comes
 // out as ClipCopy, small and large (INCR both ways), and never our own.
 func TestClipServe(t *testing.T) {
@@ -142,6 +179,11 @@ func TestClipServe(t *testing.T) {
 	a.want(t, ClipOK, 7, "")
 	b.want(t, ClipCopy, 0, text)
 	a.none(t)
+
+	// Shift+Insert in some terminals pastes PRIMARY: the paste is there too.
+	if got := primaryText(t, d); got != text {
+		t.Fatalf("PRIMARY: %q, want %q", got, text)
+	}
 
 	// Refused: not UTF-8, a NUL.
 	for _, bad := range []string{"\xff\xfe", "a\x00b"} {

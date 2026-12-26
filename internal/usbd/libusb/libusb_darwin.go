@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"runtime/cgo"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/wubbl0rz/VmChamp/internal/usbd"
@@ -64,17 +65,7 @@ func list() ([]string, error) {
 	defer C.libusb_free_device_list(l, 1)
 	var out []string
 	for _, x := range unsafe.Slice(l, int(n)) {
-		var desc C.struct_libusb_device_descriptor
-		C.libusb_get_device_descriptor(x, &desc)
-		var ports [8]C.uint8_t
-		np := max(C.libusb_get_port_numbers(x, &ports[0], C.int(len(ports))), 0)
-		ps := make([]uint8, np)
-		for i := range ps {
-			ps[i] = uint8(ports[i])
-		}
-		bus := uint8(C.libusb_get_bus_number(x))
-		out = append(out, fmt.Sprintf("%d-%d %04x:%04x at %s", bus, uint8(C.libusb_get_device_address(x)),
-			uint16(desc.idVendor), uint16(desc.idProduct), usbd.LocationString(locationOf(bus, ps))))
+		out = append(out, devOf(x).String())
 	}
 	return out, nil
 }
@@ -141,44 +132,21 @@ func Capture(d usbd.Dev) (usbd.Captured, error) {
 	}
 	defer C.libusb_free_device_list(list, 1)
 	var dev *C.libusb_device
+	var seen []usbDev
 	for _, x := range unsafe.Slice(list, int(n)) {
-		if uint32(C.libusb_get_bus_number(x)) != d.Location>>24 || uint8(C.libusb_get_device_address(x)) != d.Address {
-			continue
+		u := devOf(x)
+		if u.is(d) {
+			dev = x
+			break
 		}
-		var ports [8]C.uint8_t
-		np := C.libusb_get_port_numbers(x, &ports[0], C.int(len(ports)))
-		if np < 0 {
-			continue
-		}
-		ps := make([]uint8, np)
-		for i := range ps {
-			ps[i] = uint8(ports[i])
-		}
-		if locationOf(uint8(C.libusb_get_bus_number(x)), ps) != d.Location {
-			continue
-		}
-		var desc C.struct_libusb_device_descriptor
-		if r := C.libusb_get_device_descriptor(x, &desc); r < 0 {
-			return nil, libusbErr("device descriptor", r)
-		}
-		if uint16(desc.idVendor) != d.Vendor || uint16(desc.idProduct) != d.Product {
-			return nil, fmt.Errorf("usbd: the device at %s is %04x:%04x, not %04x:%04x",
-				usbd.LocationString(d.Location), uint16(desc.idVendor), uint16(desc.idProduct), d.Vendor, d.Product)
-		}
-		dev = x
-		break
+		seen = append(seen, u)
 	}
 	if dev == nil {
-		return nil, fmt.Errorf("usbd: libusb has no USB device at %s", usbd.LocationString(d.Location))
+		return nil, notSeen(d, seen)
 	}
-	var h *C.libusb_device_handle
-	if r := C.libusb_open(dev, &h); r < 0 {
-		return nil, libusbErr("open", r)
-	}
-	// darwin: the whole device is captured (once), whatever the interface.
-	if r := C.libusb_detach_kernel_driver(h, 0); r < 0 && r != C.LIBUSB_ERROR_NOT_FOUND {
-		C.libusb_close(h)
-		return nil, libusbErr("capture (detach kernel driver)", r)
+	h, err := take(dev)
+	if err != nil {
+		return nil, err
 	}
 	c := &captured{
 		h: h, dev: C.libusb_get_device(h), gone: make(chan struct{}),
@@ -197,6 +165,46 @@ func Capture(d usbd.Dev) (usbd.Captured, error) {
 		c.hpOK = C.vuHotplug(ctx, C.int(d.Vendor), C.int(d.Product), C.uintptr_t(c.id), &c.hp) == C.LIBUSB_SUCCESS
 	}
 	return c, nil
+}
+
+// take opens dev and takes it from macOS: darwin captures the whole
+// device, once, whatever the interface. Any error is one, NOT_FOUND too:
+// macOS let go of the device, but it did not open again. It may only need
+// a moment then.
+func take(dev *C.libusb_device) (*C.libusb_device_handle, error) {
+	var err error
+	for try := range 3 {
+		if try > 0 {
+			time.Sleep(500 * time.Millisecond)
+		}
+		var h *C.libusb_device_handle
+		if r := C.libusb_open(dev, &h); r < 0 {
+			err = libusbErr("open", r)
+			continue
+		}
+		r := C.libusb_detach_kernel_driver(h, 0)
+		if r == 0 {
+			return h, nil
+		}
+		C.libusb_close(h)
+		err = libusbErr("capture (detach kernel driver)", r)
+	}
+	return nil, err
+}
+
+// devOf is what libusb knows of x.
+func devOf(x *C.libusb_device) usbDev {
+	var desc C.struct_libusb_device_descriptor
+	C.libusb_get_device_descriptor(x, &desc)
+	var ports [8]C.uint8_t
+	np := max(C.libusb_get_port_numbers(x, &ports[0], C.int(len(ports))), 0)
+	ps := make([]uint8, np)
+	for i := range ps {
+		ps[i] = uint8(ports[i])
+	}
+	bus := uint8(C.libusb_get_bus_number(x))
+	return usbDev{Bus: bus, Address: uint8(C.libusb_get_device_address(x)), Location: locationOf(bus, ps),
+		Vendor: uint16(desc.idVendor), Product: uint16(desc.idProduct)}
 }
 
 func (c *captured) readInfo(d usbd.Dev) usbip.DeviceInfo {

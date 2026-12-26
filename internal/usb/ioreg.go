@@ -6,13 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 )
 
 // The Mac's USB devices come from ioreg -a -r -c IOUSBHostDevice -l: a plist
-// with one dict per device and its subtree (interfaces, HID devices). No cgo:
+// with one dict per device at the top of its tree and its subtree
+// (interfaces, HID devices, disks). -r lists no match below another match
+// again: the devices behind a hub are only in the hub's subtree. No cgo:
 // vmchamp has none on a Mac.
 
 // IORegArgs are ioreg's arguments for ParseIOReg.
@@ -34,18 +38,38 @@ func ParseIOReg(r io.Reader) ([]Device, error) {
 		return nil, errors.New("ioreg: not an array")
 	}
 	var devs []Device
-	for _, e := range arr {
-		m, ok := e.(map[string]any)
-		if !ok {
-			continue
-		}
-		d, ok := ioregDevice(m)
-		if ok {
-			devs = append(devs, d)
+	var walk func(nodes []any)
+	walk = func(nodes []any) {
+		for _, e := range nodes {
+			m, ok := e.(map[string]any)
+			if !ok {
+				continue
+			}
+			if ioregIsDevice(m) {
+				d, ok := ioregDevice(m)
+				if ok && !slices.ContainsFunc(devs, func(o Device) bool { return o.Port == d.Port }) {
+					devs = append(devs, d)
+				}
+			}
+			kids, _ := m["IORegistryEntryChildren"].([]any)
+			walk(kids)
 		}
 	}
+	walk(arr)
 	slices.SortFunc(devs, func(a, b Device) int { return strings.Compare(a.Port, b.Port) })
 	return devs, nil
+}
+
+// ioregIsDevice tells a device (a hub too) from what is below it: its
+// interfaces have its ids and location as well.
+func ioregIsDevice(m map[string]any) bool {
+	if plistStr(m, "IOObjectClass") == "IOUSBHostDevice" {
+		return true
+	}
+	_, id := plistInt(m, "idVendor")
+	_, cls := plistInt(m, "bDeviceClass")
+	_, ifc := plistInt(m, "bInterfaceClass")
+	return id && cls && !ifc
 }
 
 func ioregDevice(m map[string]any) (Device, bool) {
@@ -59,12 +83,16 @@ func ioregDevice(m map[string]any) (Device, bool) {
 	if cls == 9 {
 		return Device{}, false // a hub
 	}
-	ifs, input := ioregBelow(m)
+	ifs, disks, input := ioregBelow(m)
 	if input {
 		return Device{}, false
 	}
-	addr, _ := plistInt(m, "USB Address")
+	addr, ok := plistInt(m, "USB Address")
+	if !ok {
+		addr, _ = plistInt(m, "kUSBAddress")
+	}
 	d := Device{
+		Disks:  disks,
 		Port:   fmt.Sprintf("%08x", loc),
 		Bus:    max(1, int(loc>>24)),
 		Addr:   max(1, int(addr)),
@@ -79,9 +107,11 @@ func ioregDevice(m map[string]any) (Device, bool) {
 	return d, true
 }
 
+var diskRE = regexp.MustCompile(`^disk[0-9]+$`)
+
 // ioregBelow walks m's subtree, not into another device: the interface
-// classes, and whether it is a keyboard or pointing device.
-func ioregBelow(m map[string]any) (ifClasses []int, input bool) {
+// classes, the whole disks, and whether it is a keyboard or pointing device.
+func ioregBelow(m map[string]any) (ifClasses []int, disks []string, input bool) {
 	var walk func(n map[string]any)
 	walk = func(n map[string]any) {
 		kids, _ := n["IORegistryEntryChildren"].([]any)
@@ -90,8 +120,11 @@ func ioregBelow(m map[string]any) (ifClasses []int, input bool) {
 			if !ok {
 				continue
 			}
-			if plistStr(c, "IOObjectClass") == "IOUSBHostDevice" {
-				continue // behind a hub: its own entry
+			if ioregIsDevice(c) {
+				continue // behind a hub: ParseIOReg's walk has it
+			}
+			if b := plistStr(c, "BSD Name"); c["Whole"] == true && diskRE.MatchString(b) {
+				disks = append(disks, b)
 			}
 			if ic, ok := plistInt(c, "bInterfaceClass"); ok {
 				ifClasses = append(ifClasses, int(ic))
@@ -106,7 +139,7 @@ func ioregBelow(m map[string]any) (ifClasses []int, input bool) {
 		}
 	}
 	walk(m)
-	return ifClasses, input
+	return ifClasses, disks, input
 }
 
 // hidInput: a HID usage of the generic desktop page for a pointer, mouse,
@@ -144,6 +177,32 @@ func macClass(dev int, ifs []int) string {
 		}
 	}
 	return strings.Join(cs, "+")
+}
+
+// Limit says what of d does not work in a vm on this host, "" for nothing:
+// on a Mac the audio and video of a device, whose isochronous transfers
+// the USB helper does not serve.
+func Limit(d Device) string {
+	if runtime.GOOS != "darwin" {
+		return ""
+	}
+	return isoLimit(d.Class)
+}
+
+func isoLimit(class string) string {
+	var w []string
+	for _, c := range strings.Split(class, "+") {
+		if c == "audio" || c == "video" {
+			w = append(w, c)
+		}
+	}
+	switch len(w) {
+	case 0:
+		return ""
+	case 1:
+		return w[0] + " does not work in a vm on a Mac"
+	}
+	return strings.Join(w, " and ") + " do not work in a vm on a Mac"
 }
 
 func plistInt(m map[string]any, k string) (int64, bool) {

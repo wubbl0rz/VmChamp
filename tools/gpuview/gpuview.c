@@ -100,6 +100,7 @@
 #include "cliptext.h"
 #ifdef __APPLE__
 void mac_menu_keys(void); /* gpuview_mac.m */
+uint32_t mac_char(int raw, bool shift, bool caps, bool option, bool *dead);
 #include "scancode.h"
 #endif
 #include "wlshm.h"
@@ -315,6 +316,7 @@ static struct {
 	double acc_x, acc_y, acc_scroll;
 	int last_abs_x, last_abs_y;
 	uint8_t keys[1024 / 8];
+	uint32_t syms[1024]; /* the keysym each key down was sent with */
 	bool buttons[BTN_N];
 
 	/* window size and monitor, as sent */
@@ -1814,10 +1816,11 @@ static void key(unsigned evdev, uint32_t keysym, bool down)
 	if (!down && !was)
 		return;
 	if (down)
-		V.keys[evdev / 8] |= 1 << (evdev % 8);
+		V.keys[evdev / 8] |= 1 << (evdev % 8), V.syms[evdev] = keysym;
 	else
 		V.keys[evdev / 8] &= ~(1 << (evdev % 8));
-	src->key(evdev, keysym, down);
+	/* released as what it was pressed as, whatever Shift does meanwhile */
+	src->key(evdev, V.syms[evdev], down);
 }
 
 static void button(int b, bool down)
@@ -1856,6 +1859,14 @@ static unsigned evdev_of(const SDL_KeyboardEvent *k)
 	return k->raw >= 8 ? k->raw - 8u : 0;
 }
 
+/* The right Alt key: on a Mac it is Option, which types the third level
+ * (ISO_Level3_Shift); SDL calls it Alt there whatever the layout. */
+#ifdef __APPLE__
+#define KEYSYM_RALT 0xfe03
+#else
+#define KEYSYM_RALT 0xffea
+#endif
+
 /* The X11 keysym of an SDL key code (what the host's layout gives), for
  * VNC servers without QEMU's key events; 0 none. */
 static uint32_t keysym_of(SDL_Keycode k)
@@ -1869,7 +1880,7 @@ static uint32_t keysym_of(SDL_Keycode k)
 		{ SDLK_DOWN, 0xff54 }, { SDLK_HOME, 0xff50 }, { SDLK_END, 0xff57 }, { SDLK_PAGEUP, 0xff55 },
 		{ SDLK_PAGEDOWN, 0xff56 }, { SDLK_INSERT, 0xff63 }, { SDLK_CAPSLOCK, 0xffe5 }, { SDLK_LCTRL, 0xffe3 },
 		{ SDLK_RCTRL, 0xffe4 }, { SDLK_LSHIFT, 0xffe1 }, { SDLK_RSHIFT, 0xffe2 }, { SDLK_LALT, 0xffe9 },
-		{ SDLK_RALT, 0xffea }, { SDLK_LGUI, 0xffeb }, { SDLK_RGUI, 0xffec }, { SDLK_MODE, 0xfe03 },
+		{ SDLK_RALT, KEYSYM_RALT }, { SDLK_LGUI, 0xffeb }, { SDLK_RGUI, 0xffec }, { SDLK_MODE, 0xfe03 },
 		{ SDLK_PRINTSCREEN, 0xff61 }, { SDLK_SCROLLLOCK, 0xff14 }, { SDLK_PAUSE, 0xff13 },
 		{ SDLK_NUMLOCKCLEAR, 0xff7f }, { SDLK_APPLICATION, 0xff67 }, { SDLK_KP_DIVIDE, 0xffaf },
 		{ SDLK_KP_MULTIPLY, 0xffaa }, { SDLK_KP_MINUS, 0xffad }, { SDLK_KP_PLUS, 0xffab }, { SDLK_KP_ENTER, 0xff8d },
@@ -1892,6 +1903,28 @@ static uint32_t keysym_of(SDL_Keycode k)
 	if (k > 0xff && k <= 0x10ffff)
 		return 0x01000000 | k;
 	return 0;
+}
+
+/* The keysym of a key event with the modifiers that are down: Shift+7 is
+ * "/" on a German host. Xvnc goes by it, not by the key's position: a "7"
+ * with Shift down gives a 7 (it lifts Shift for it). Ctrl, Alt and Cmd
+ * change nothing; on a Mac only the right Option key picks a character. */
+static uint32_t keysym_event(const SDL_KeyboardEvent *k)
+{
+	uint32_t s = keysym_of(k->key), m = 0;
+	if (s >= 0xfe00 && s <= 0xffff)
+		return s; /* no character */
+#ifdef __APPLE__
+	bool dead = false;
+	uint32_t ch = mac_char(k->raw, k->mod & SDL_KMOD_SHIFT, k->mod & SDL_KMOD_CAPS, k->mod & SDL_KMOD_RALT, &dead);
+	m = dead ? ck_dead(ch) : 0;
+	if (!m)
+		m = keysym_of(ch);
+#else
+	m = keysym_of(SDL_GetKeyFromScancode(k->scancode,
+		k->mod & (SDL_KMOD_SHIFT | SDL_KMOD_CAPS | SDL_KMOD_MODE | SDL_KMOD_LEVEL5), false));
+#endif
+	return m ? m : s;
 }
 
 /* window pixels of an SDL position */
@@ -2191,14 +2224,14 @@ static void paste_queue(unsigned evdev, uint32_t keysym, bool down)
 static bool is_paste_key(const SDL_KeyboardEvent *k)
 {
 	SDL_Keymod m = k->mod & (SDL_KMOD_CTRL | SDL_KMOD_SHIFT | SDL_KMOD_ALT | SDL_KMOD_GUI);
-	bool ctrl = (m & SDL_KMOD_CTRL) && !(m & ~(SDL_KMOD_CTRL | SDL_KMOD_SHIFT));
+	bool ctrl = ck_only(m & ~SDL_KMOD_SHIFT, SDL_KMOD_CTRL);
 	if (k->key == SDLK_V && ctrl)
 		return true;
 #ifdef __APPLE__
-	if (k->key == SDLK_V && m == SDL_KMOD_GUI) /* Cmd+V */
+	if (k->key == SDLK_V && ck_only(m, SDL_KMOD_GUI)) /* Cmd+V */
 		return true;
 #endif
-	bool shift = (m & SDL_KMOD_SHIFT) && !(m & ~SDL_KMOD_SHIFT);
+	bool shift = ck_only(m, SDL_KMOD_SHIFT);
 	return (k->key == SDLK_INSERT || (k->key == SDLK_KP_0 && !(k->mod & SDL_KMOD_NUM))) && shift;
 }
 
@@ -2478,7 +2511,7 @@ static void on_key(const SDL_KeyboardEvent *k)
 	if (k->repeat)
 		return; /* the guest repeats itself */
 	unsigned ev = evdev_of(k);
-	uint32_t sym = keysym_of(k->key);
+	uint32_t sym = keysym_event(k);
 	/* A paste key: the host's text first, the keys wait for it. */
 	bool start = k->down && !paste_gen && !V.no_clip && (paste_argv || clip_on || src->clipboard) &&
 		is_paste_key(k);

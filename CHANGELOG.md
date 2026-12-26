@@ -14,6 +14,15 @@ section after the version it tags).
 
 - Network mode filtered: the group `@mise` has Sigstore's trust root too, so
   mise can check and install signed tools (`codex`, …).
+- Mac desktop window: Option types the Mac's characters (German: Option+7
+  `|`, Option+L `@`, Option+N `~`), with the right Option key; the left one
+  is Alt. Cmd+C and Cmd+V work in the desktop's terminal.
+- The VNC desktop's window (Linux and macOS): Shift and AltGr type their
+  characters again; capitals came out small, AltGr+Q as `q`.
+- macOS: `vmchamp setup` lists USB devices behind a hub too, and says at a
+  device that its audio or video does not work in a vm.
+- macOS: a USB stick is unmounted before the machine gets it; `status` says
+  `attached` only once the machine has the device, else why not.
 - Saturday's login logo (the cat): its zZ stuck out to the right, so the
   week's dots under it were one column off.
 
