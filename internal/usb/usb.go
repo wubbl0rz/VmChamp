@@ -30,6 +30,9 @@ type Device struct {
 	Serial          string // "" none (or one Spec cannot hold)
 	Maker, Name     string // manufacturer, product strings; "" none
 	Class           string // what it is, from its interfaces: "serial", "hid", …
+	// Disks are the disks macOS has of it ("disk4"): unmounted before a
+	// machine gets the device. Always none on Linux.
+	Disks []string
 }
 
 // Node is d's device node.

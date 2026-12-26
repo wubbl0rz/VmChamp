@@ -2,6 +2,7 @@ package usb
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -29,6 +30,44 @@ func TestParseIOReg(t *testing.T) {
 	dfu := devs[1]
 	if dfu.ID() != "0483:df11" || dfu.Serial != "" || dfu.Class != "dfu" {
 		t.Fatalf("dfu board: %+v", dfu)
+	}
+}
+
+// Devices behind hubs are only in the hub's subtree (ioreg -r lists no
+// match below a match again, macOS 27.2): a USB-C hub is a USB 2 and a
+// USB 3 hub, here each with another hub behind it.
+func TestParseIORegHubs(t *testing.T) {
+	f, err := os.Open("testdata/ioreg-hubs.plist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	devs, err := ParseIOReg(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range devs {
+		got = append(got, strings.Join([]string{d.Port, d.Spec().String(), d.Title(), d.Class, strings.Join(d.Disks, ",")}, "|"))
+	}
+	want := []string{
+		"01112000|0403:6001|FTDI FT232R USB UART|vendor|",
+		"01211000|0781:5581:4C530001|SanDisk Ultra|storage|disk4",
+		"02100000|17a0:0310|Samson Meteor Mic|audio+hid|",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestIsoLimit(t *testing.T) {
+	for c, want := range map[string]string{
+		"": "", "storage+hid": "", "audio+hid": "audio does not work in a vm on a Mac",
+		"video+audio": "video and audio do not work in a vm on a Mac",
+	} {
+		if got := isoLimit(c); got != want {
+			t.Errorf("%s: %q, want %q", c, got, want)
+		}
 	}
 }
 

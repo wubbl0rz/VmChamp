@@ -87,6 +87,18 @@ int main(void)
 	expect("c after reset", K_C, 'c', 1, "46+");
 	expect("c up", K_C, 'c', 0, "46-");
 
+	/* a paste key with one Cmd key, left (0x400) or right (0x800), as a
+	 * person presses it; not with another modifier (Shift 0x1) */
+	if (!ck_only(0x400, 0xc00) || !ck_only(0x800, 0xc00) || !ck_only(0xc00, 0xc00) || ck_only(0x401, 0xc00) ||
+		ck_only(0, 0xc00)) {
+		printf("ck_only\n");
+		fails++;
+	}
+	if (ck_dead('~') != 0xfe53 || ck_dead('^') != 0xfe52 || ck_dead(0xb4) != 0xfe51 || ck_dead('n')) {
+		printf("ck_dead\n");
+		fails++;
+	}
+
 	if (fails)
 		return 1;
 	printf("ok\n");

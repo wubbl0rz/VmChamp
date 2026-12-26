@@ -90,12 +90,16 @@ func deviceRow(s *Settings, d usb.Device, cw int) ui.Row {
 	if d.Serial != "" {
 		note += " s/n " + d.Serial
 	}
+	note = strings.TrimRight(note, " ")
+	if l := usb.Limit(d); l != "" {
+		note += " · " + l
+	}
 	return ui.Row{
 		Label:  d.Title(),
 		Value:  func() string { return yesNo(on()) },
 		Values: yesNoValues,
 		Lead:   true,
-		Note:   func() string { return strings.TrimRight(note, " ") },
+		Note:   func() string { return note },
 		Move: func(int) {
 			specs := s.DeviceSpecs()
 			if on() {

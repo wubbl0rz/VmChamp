@@ -110,6 +110,13 @@ func TestFilterGroups(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Errorf("groups %q", names)
 	}
+	// mise checks aqua tools' cosign signatures against Sigstore's trust
+	// root: without it an install (codex) fails at DNS in filtered.
+	for _, g := range FilterGroups(b) {
+		if g.Name == "@mise" && !slices.Contains(g.Include, "tuf-repo-cdn.sigstore.dev") {
+			t.Errorf("@mise lacks Sigstore's trust root: %q", g.Include)
+		}
+	}
 	for _, g := range FilterGroups(b) {
 		if !g.BuiltIn {
 			t.Errorf("%s of %s: not BuiltIn", g.Name, g.Origin)

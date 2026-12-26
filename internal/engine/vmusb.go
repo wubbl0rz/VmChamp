@@ -38,7 +38,7 @@ type USBSync struct {
 var ErrNoUSBController = errors.New("the machine has no USB controller yet: the devices come with its next start")
 
 // usbSyncWait is how long one VMSyncUSB may take.
-const usbSyncWait = 10 * time.Second
+const usbSyncWait = 45 * time.Second
 
 // VMSyncUSB makes the usb-host devices of the running vm name those of
 // picks that picked a device (usb.Pick), and only those: it unplugs

@@ -114,7 +114,7 @@ func TestImportAndDescriptors(t *testing.T) {
 		t.Fatalf("config head: %d % x", st, data)
 	}
 	g.submit(0, true, setupPkt(0x80, 6, 0x0303, 0x0409, 255), nil, 255)
-	if _, st, data = g.ret(true); st != 0 || !bytes.Equal(data, stringDesc(3)) {
+	if _, st, data = g.ret(true); st != 0 || !bytes.Equal(data, stringDesc(acmStrings, 3)) {
 		t.Fatalf("serial: %d % x", st, data)
 	}
 	// An unknown request stalls.

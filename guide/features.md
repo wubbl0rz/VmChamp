@@ -213,7 +213,8 @@ hint = "take podman"
   (`DISPLAY=:20` puts a program on it); it runs until stopped or the machine
   stops. Xvnc listens only on a Unix socket (0600) in your runtime dir, never on
   TCP, and asks no password: only you reach it, over ssh. Nothing goes into the
-  home. Not on alma10 (no X server, no IceWM).
+  home. Not on alma10 (no X server, no IceWM), not together with
+  `desktop-gpu` (take one: `desktop-gpu` on a GPU machine).
 - `docker`: vm only (dockerd needs CAP_SYS_ADMIN). Its networks in the
   machine use the first of `10.123.0.0/16` … `10.127.0.0/16` free of the host's
   networks, chosen when the machine boots and kept while free (Docker restarts
@@ -240,7 +241,8 @@ hint = "take podman"
   logind session on seat0 without a display manager (unit
   `vmchamp-plasma@USER`, its log in `$XDG_RUNTIME_DIR/vmchamp-plasma.log`);
   `eglinfo`, `vulkaninfo`, `glmark2` and `vkmark` measure the GPU. The
-  screen does not lock by itself and the machine does not sleep.
+  screen does not lock by itself and the machine does not sleep. Not
+  together with `desktop`.
 - `podman`: rootless, on vm and container. Docker API clients find it at
   `$XDG_RUNTIME_DIR/podman/podman.sock`. Not on alma8 in a container machine,
   and not together with docker on alma8.

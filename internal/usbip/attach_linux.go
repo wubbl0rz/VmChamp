@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"syscall"
+	"time"
 )
 
 // VHCIDir is vhci-hcd's first controller in sysfs.
@@ -34,33 +36,58 @@ func Attach(fd int, d DeviceInfo) (int, error) {
 	if err := LoadVHCI(); err != nil {
 		return 0, err
 	}
-	files, _ := filepath.Glob(filepath.Join(VHCIDir, "status*"))
-	var ports []vhciPort
-	for _, f := range files {
-		r, err := os.Open(f)
-		if err != nil {
-			return 0, err
-		}
-		ps, err := parseVHCIStatus(r)
-		r.Close()
-		if err != nil {
-			return 0, err
-		}
-		ports = append(ports, ps...)
+	ports, err := vhciPorts()
+	if err != nil {
+		return 0, err
 	}
 	free := freePorts(ports, d.Speed)
 	if len(free) == 0 {
 		return 0, errors.New("vhci-hcd: no free port")
 	}
-	var err error
 	for _, p := range free {
 		err = os.WriteFile(filepath.Join(VHCIDir, "attach"), []byte(attachLine(p, fd, d)), 0)
+		if err == nil {
+			return p, nil
+		}
 		if !errors.Is(err, syscall.EBUSY) {
 			break
 		}
 	}
-	if err != nil {
-		return 0, fmt.Errorf("vhci-hcd: attach: %w", err)
+	return 0, fmt.Errorf("vhci-hcd: attach: %w", err)
+}
+
+// vhciPorts are the ports of all controllers.
+func vhciPorts() ([]vhciPort, error) {
+	files, _ := filepath.Glob(filepath.Join(VHCIDir, "status*"))
+	var ports []vhciPort
+	for _, f := range files {
+		r, err := os.Open(f)
+		if err != nil {
+			return nil, err
+		}
+		ps, err := parseVHCIStatus(r)
+		r.Close()
+		if err != nil {
+			return nil, err
+		}
+		ports = append(ports, ps...)
 	}
-	return free[0], nil
+	return ports, nil
+}
+
+// waitUsed waits until the kernel read the device on port and gave it an
+// address: before that lsusb does not have it, attached or not.
+func waitUsed(port int, wait time.Duration) error {
+	for end := time.Now().Add(wait); ; time.Sleep(100 * time.Millisecond) {
+		ports, err := vhciPorts()
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(ports, func(p vhciPort) bool { return p.Port == port && p.Used }) {
+			return nil
+		}
+		if time.Now().After(end) {
+			return errors.New("the kernel cannot read the device (journalctl -k in the machine says more)")
+		}
+	}
 }

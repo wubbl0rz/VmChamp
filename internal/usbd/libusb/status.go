@@ -1,6 +1,13 @@
 package libusb
 
-import "github.com/wubbl0rz/VmChamp/internal/usbip"
+import (
+	"cmp"
+	"fmt"
+	"strings"
+
+	"github.com/wubbl0rz/VmChamp/internal/usbd"
+	"github.com/wubbl0rz/VmChamp/internal/usbip"
+)
 
 // libusb_transfer_status.
 const (
@@ -97,6 +104,41 @@ func errorStatus(r int) error {
 		return usbip.Status(errnoEOVERFLOW)
 	}
 	return usbip.Status(errnoEPROTO)
+}
+
+// usbDev is a device as libusb lists it. Location comes from its port
+// numbers, which depend on what macOS calls the ports' properties (it
+// changed with macOS 26).
+type usbDev struct {
+	Bus, Address    uint8
+	Location        uint32
+	Vendor, Product uint16
+}
+
+func (u usbDev) String() string {
+	return fmt.Sprintf("%d-%d %04x:%04x at %s", u.Bus, u.Address, u.Vendor, u.Product, usbd.LocationString(u.Location))
+}
+
+// is tells whether u is IOKit's device d: the same ids and bus, and the
+// address, which is one device's on its bus; without one, the location.
+func (u usbDev) is(d usbd.Dev) bool {
+	if u.Vendor != d.Vendor || u.Product != d.Product || uint32(u.Bus) != d.Location>>24 {
+		return false
+	}
+	if d.Address != 0 {
+		return u.Address == d.Address
+	}
+	return u.Location == d.Location
+}
+
+// notSeen is the error of a device d that is not among what libusb lists.
+func notSeen(d usbd.Dev, seen []usbDev) error {
+	var l []string
+	for _, u := range seen {
+		l = append(l, u.String())
+	}
+	return fmt.Errorf("libusb has no %04x:%04x at %s with address %d, only: %s", d.Vendor, d.Product,
+		usbd.LocationString(d.Location), d.Address, cmp.Or(strings.Join(l, ", "), "none"))
 }
 
 // locationOf is IOKit's locationID of a device from libusb's bus number

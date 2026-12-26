@@ -36,10 +36,15 @@ type vhciPort struct {
 	Port  int
 	Super bool // on the SuperSpeed hub
 	Free  bool
+	Used  bool // the kernel gave its device an address
 }
 
-// vdevStNull is a free port's state (VDEV_ST_NULL).
-const vdevStNull = 4
+// States of a port: free (VDEV_ST_NULL), its device has an address
+// (VDEV_ST_USED).
+const (
+	vdevStNull = 4
+	vdevStUsed = 6
+)
 
 // parseVHCIStatus reads a vhci-hcd status file:
 //
@@ -61,7 +66,7 @@ func parseVHCIStatus(r io.Reader) ([]vhciPort, error) {
 		if e1 != nil || e2 != nil {
 			return nil, fmt.Errorf("vhci status: %q", sc.Text())
 		}
-		ps = append(ps, vhciPort{Port: port, Super: f[0] == "ss", Free: sta == vdevStNull})
+		ps = append(ps, vhciPort{Port: port, Super: f[0] == "ss", Free: sta == vdevStNull, Used: sta == vdevStUsed})
 	}
 	return ps, sc.Err()
 }

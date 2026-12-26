@@ -35,6 +35,8 @@ type Host struct {
 	// NoEmulation is why no machine of another arch runs here (arch.go),
 	// "" if one does.
 	NoEmulation string
+	// NoGPU is what the host lacks for gpu native (noGPU), "" if nothing.
+	NoGPU string
 	// Engine: the host has a container engine (engine.HasEngine), for
 	// containers and to build images in.
 	Engine bool
@@ -116,6 +118,7 @@ func DetectHost() Host {
 		h.NoVMs = engine.NoVMsReason()
 	}
 	h.NoEmulation = noEmulation()
+	h.NoGPU = noGPU()
 	h.GitName = gitConfig("user.name")
 	h.GitEmail = gitConfig("user.email")
 	h.Features, _ = FeatureChoices()

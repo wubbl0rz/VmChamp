@@ -21,19 +21,6 @@ func vmMachineDir(name string) (string, error) {
 	return filepath.Join(dir, name), nil
 }
 
-// vmDiskUse is the space the machine's own disk overlay uses (base and
-// feature layers below it are shared) and its virtual size.
-func vmDiskUse(name string) (used, size int64, ok bool) {
-	dir, err := vmMachineDir(name)
-	if err != nil {
-		return 0, 0, false
-	}
-	if chain, err := engine.DiskChain(filepath.Join(dir, "root.qcow2")); len(chain) > 0 && err == nil {
-		return chain[0].Allocated, chain[0].Size, true
-	}
-	return 0, 0, false
-}
-
 // diskText formats disk use, e.g. "1.2 GiB of 20.0 GiB".
 func diskText(used, size int64, sep string) string {
 	return ui.Bytes(used) + sep + ui.Bytes(size)
@@ -49,14 +36,6 @@ func vmStatusLines(w io.Writer, m *engine.Machine) {
 			fmt.Fprintln(w, "    "+ui.Plain(l))
 		}
 	}
-}
-
-// vmDiskNote is ls's disk use note, "" without a disk.
-func vmDiskNote(name string) string {
-	if used, size, ok := vmDiskUse(name); ok {
-		return " · disk " + diskText(used, size, " of ")
-	}
-	return ""
 }
 
 const consoleTailLines = 15

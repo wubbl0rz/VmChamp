@@ -81,6 +81,10 @@ The project machine, seen from the host.
   `NAME.ID.vmchamp`, `open.NAME.ID.vmchamp`), `user`, `port` (the
   forward on 127.0.0.1, if any), `config` (the entry)
 - `paths`: its files on the host
+- `disk` (only with a machine): `used_bytes` (a vm its own layer on the
+  base disk, a container its writable layer), `size_bytes` (a vm disk's
+  size), `home_bytes` (the home on the host); a part that could not be
+  measured in time is left out
 - `made_by_newer`: only for a machine made by a newer vmchamp: `by`, `kind`
   (`machine` or `container`), `rev`, `this_rev`, `fix`. This vmchamp neither
   starts nor replaces it: run `vmchamp self upgrade` first.
@@ -122,6 +126,8 @@ Examples:
 - `state`: `running` or `stopped`, or what halts it (`paused`, `io-error`, …)
 - `backend`: `vm` or `container`
 - `other_user`: true for a project you cannot read
+- `disk_bytes`: what its own disk takes on the host (as `disk` in ls);
+  missing if the engine did not say in time
 
 Exit status: 0 if every machine was listed. If an engine does not answer, its
 containers are missing, `error` names `engine`, `message` and `hint`, and it

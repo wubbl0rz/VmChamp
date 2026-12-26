@@ -110,6 +110,8 @@ Under advanced (Enter opens it):
 |---|---|
 | `cpus`, `memory` | vm only: a custom size |
 | `arch` | vm only, amd64 Linux hosts: `amd64` (the host's, default) or `arm64`, emulated (below; experimental) |
+| `gpu` | vm only, Linux hosts with an AMD GPU: `off` (default) or `native`, the host's GPU ([gpu](#gpu)); locked with the reason where it cannot be. Off takes `desktop-gpu` out |
+| `gpu memory` | with gpu `native`: the most GPU memory the machine may take; `default` is a quarter of the host's memory |
 | `disk` | vm only: 10 to 2048 GiB, default 100, for the image, packages and Docker's data; the host holds only what is written. A disk only grows: a smaller one is a new machine |
 | `git` | take over the host's git identity; default yes |
 | `nested` | vm only: VMs inside the machine (nested KVM); the user joins group `kvm`. On a Mac from M3 and macOS 15 on |
@@ -335,7 +337,9 @@ shows in vmchamp's viewer ([start --desktop](start.md#the-desktop-of-a-gpu-machi
   render node. It can still reach your sockets (session bus, ssh agent).
   Without Landlock `start` warns and QEMU runs with seccomp only.
 - **Machine:** CachyOS (its Mesa has `amdgpu-virtio`); the feature
-  `desktop-gpu` brings the desktop, CachyOS's KDE.
+  `desktop-gpu` brings the desktop, CachyOS's KDE. Not together with the
+  feature `desktop`: they are two desktops, and `start --desktop` shows
+  only the GPU one on a GPU machine.
 - **Trust:** the machine's programs send command buffers to the host's GPU
   driver. A guest that hangs the GPU can reset it for the whole host. Give
   it to machines you trust.

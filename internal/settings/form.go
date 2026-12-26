@@ -199,7 +199,7 @@ func advancedRow(s *Settings, h Host) ui.Row {
 }
 
 // advancedRows are the rows of the form's advanced Sub: the size by
-// hand, the disk, git, ssh agent, nested, clone, clipboard and notify; a vm's
+// hand, the disk, arch, gpu, git, ssh agent, nested, clone, clipboard and notify; a vm's
 // hidden on container.
 func advancedRows(s *Settings, h Host) []ui.Row {
 	rows := []ui.Row{
@@ -253,6 +253,8 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 			Hidden: lacks(s, engine.SizeDisk),
 		},
 		archRow(s, h),
+		gpuRow(s, h),
+		gpuMemRow(s, h),
 	}
 	if h.GitName != "" && h.GitEmail != "" {
 		rows = append(rows, ui.Row{
@@ -328,6 +330,7 @@ func advancedChanges(s *Settings, h Host) []string {
 	add(sz.Has(engine.SizeMemory) && custom && s.MemMiB != d.MemMiB, "memory", FormatMem(s.MemMiB))
 	add(sz.Has(engine.SizeDisk) && s.DiskGiB != d.DiskGiB, "disk", strconv.Itoa(s.DiskGiB)+" GiB")
 	add(s.Emulated(), "arch", s.MachineArch())
+	cs = append(cs, gpuChanges(s)...)
 	if h.GitName != "" && h.GitEmail != "" {
 		add((s.GitName != "") != (d.GitName != ""), "git", yesNo(s.GitName != ""))
 	}

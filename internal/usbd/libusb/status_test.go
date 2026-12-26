@@ -1,8 +1,10 @@
 package libusb
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/wubbl0rz/VmChamp/internal/usbd"
 	"github.com/wubbl0rz/VmChamp/internal/usbip"
 )
 
@@ -61,6 +63,27 @@ func TestLocationOf(t *testing.T) {
 		if got := locationOf(c.bus, c.ports); got != c.want {
 			t.Errorf("locationOf(%d, %v) = %08x, want %08x", c.bus, c.ports, got, c.want)
 		}
+	}
+}
+
+// The bus address names the device, also when libusb's ports do not give
+// IOKit's location; never a device with other ids.
+func TestUSBDevIs(t *testing.T) {
+	d := usbd.Dev{Location: 0x01211000, Address: 4, Vendor: 0x0781, Product: 0x5581}
+	u := usbDev{Bus: 1, Address: 4, Location: 0x01000000, Vendor: 0x0781, Product: 0x5581}
+	other, ids, bus := u, u, u
+	other.Address, other.Location = 5, d.Location
+	ids.Product++
+	bus.Bus = 2
+	if !u.is(d) || other.is(d) || ids.is(d) || bus.is(d) {
+		t.Errorf("%t %t %t %t", u.is(d), other.is(d), ids.is(d), bus.is(d))
+	}
+	d.Address = 0
+	if u.is(d) || !other.is(d) {
+		t.Error("without an address: not by the location")
+	}
+	if err := notSeen(d, []usbDev{u}); !strings.Contains(err.Error(), "1-4 0781:5581 at 01000000") {
+		t.Error(err)
 	}
 }
 

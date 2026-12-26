@@ -62,8 +62,9 @@ func GuestAccept(w io.Writer, wait time.Duration) error {
 	}
 	f := os.NewFile(uintptr(fd), "usbip")
 	defer f.Close()
-	// The handshake may not hang; the kernel's receive must not time out.
-	tv := unix.NsecToTimeval(int64(10 * time.Second))
+	// The handshake may not hang (the host takes the device from macOS
+	// first); the kernel's receive must not time out.
+	tv := unix.NsecToTimeval(int64(25 * time.Second))
 	unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv)
 	unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_SNDTIMEO, &tv)
 	d, err := Import(fdRW(fd))
@@ -75,6 +76,9 @@ func GuestAccept(w io.Writer, wait time.Duration) error {
 	unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_SNDTIMEO, &zero)
 	port, err := Attach(fd, d)
 	if err != nil {
+		return err
+	}
+	if err := waitUsed(port, 8*time.Second); err != nil {
 		return err
 	}
 	fmt.Fprintf(w, "attached %04x:%04x on port %d\n", d.Vendor, d.Product, port)

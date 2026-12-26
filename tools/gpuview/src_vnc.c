@@ -9,8 +9,9 @@
  * Its thread owns the connection: it reads the server's messages and
  * writes everything, the core's input too (queued by the ops, a pipe
  * wakes the thread), so there is one writer. Keys go as QEMU extended key
- * events (the key's position; Xvnc's layout decides, as with vm machines)
- * with the keysym for servers without them. The window size goes as
+ * events: Xvnc goes by the keysym, the character the host's layout gives
+ * with the modifiers that are down (keysym_event); the key's position only
+ * tells it which key it is. The window size goes as
  * SetDesktopSize: Xvnc follows the window. The clipboard: the core's
  * paste sends the host's text (ClientCutText) right before the paste key;
  * the server's cut text sets the host's clipboard (not PRIMARY).
