@@ -169,6 +169,62 @@ func TestUSBIPLive(t *testing.T) {
 	st.c.Close()
 }
 
+// TestUSBIPLiveSticks hands the machine two software sticks (high and super
+// speed) and a device the Mac does not let go of, from a helper in this
+// process: a file system on each stick, and why the third is not there.
+func TestUSBIPLiveSticks(t *testing.T) {
+	name := os.Getenv("VMCHAMP_USBIP_MACHINE")
+	if name == "" {
+		t.Skip("VMCHAMP_USBIP_MACHINE not set")
+	}
+	t.Setenv("VMCHAMP_DIR", os.Getenv("VMCHAMP_USBIP_DIR"))
+	old := hyper
+	hyper = krunHV{}
+	defer func() { hyper = old }()
+	run, err := vmRuntimeDirRead(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp("/tmp", "usbd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(dir, "s"), Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	s := &usbd.Server{B: usbd.NewVirtual(), UID: os.Getuid(), Version: "live", Log: t.Logf}
+	go s.Serve(l)
+	h := krunUSBHost(name, run)
+	h.dialDaemon = func(ctx context.Context) (*usbd.Client, error) { return usbd.Dial(ctx, l.Addr().String()) }
+	var specs []usb.Spec
+	var devs []usb.Device
+	for i, loc := range []uint32{usbd.VirtualStick, usbd.VirtualStick3, usbd.VirtualBroken} {
+		d := usb.Device{Port: usbd.LocationString(loc), Bus: 0xfe, Addr: 4 + i, Vendor: usbip.ACMVendor, Product: uint16(2 + i)}
+		specs, devs = append(specs, d.Spec()), append(devs, d)
+	}
+	st := &usbipState{ids: map[string]int{}}
+	start := time.Now()
+	r, err := usbipSync(context.Background(), h, st, usb.Pick(specs, devs))
+	t.Logf("took %s: %+v", time.Since(start), r)
+	if err != nil || len(r.Added) != 2 || len(r.Failed) != 1 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	defer st.c.Close()
+	time.Sleep(3 * time.Second)
+	guestSh(t, name, "grep -H . /sys/bus/usb/devices/*/product /sys/bus/usb/devices/*/speed; lsblk -S; lsblk")
+	out := guestSh(t, name, `for d in $(lsblk -dno NAME,TRAN | awk '$2 == "usb" {print $1}'); do
+sudo mkfs.ext4 -q /dev/$d && sudo mount /dev/$d /mnt && sudo dd if=/dev/urandom of=/mnt/f bs=1M count=8 status=none && a=$(sudo sha256sum </mnt/f) &&
+sudo umount /mnt && echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null && sudo mount /dev/$d /mnt && [ "$a" = "$(sudo sha256sum </mnt/f)" ] && sudo umount /mnt && echo "$d SAME"
+done`)
+	if strings.Count(out, "SAME") != 2 {
+		t.Fatalf("the sticks: %q", out)
+	}
+	guestTry(t, name, "sudo dmesg | grep -iE 'usb|vhci|sd [0-9]' | tail -40")
+}
+
 // traceBackend logs every URB of its devices.
 type traceBackend struct {
 	usbd.Backend
