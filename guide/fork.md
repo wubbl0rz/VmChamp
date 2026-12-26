@@ -91,12 +91,11 @@ it was, so run fork again. Files belong to the target's user.
 ### Into a file: --out
 
 > [!WARNING]
-> The file is not encrypted. It holds the home: ssh keys, tokens (`gh`, `npm`,
-> cloud tools) and shell history.
+> The file is not encrypted. It holds the home: ssh keys, tokens, logins (`gh`,
+> `npm`, cloud tools) and shell history.
 
 The file is made with mode 0600: only you can read it here. A USB stick with
-FAT or exFAT keeps no modes; fork says so. To encrypt it, use a tool of your
-own, such as `gpg -c FILE`, and delete the plain file.
+FAT or exFAT keeps no modes; fork says so.
 
 If FILE is a directory, the file in it is `NAME-DATE.vmchamp`. A file is never
 replaced, and it cannot go into the project directory or the home: the machine
