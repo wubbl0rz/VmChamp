@@ -571,8 +571,12 @@ func noSettingsError(p *project.Project) error {
 	if p.Dir == "" {
 		line = "vmchamp scratch" + machineOpt(p.Name)
 	}
+	fix := line + " -d -y"
+	if runArgv != nil {
+		fix = line + " -y -- " + shownCommand(runArgv)
+	}
 	return fmt.Errorf("%s has no settings yet and no terminal to ask them: %s, or KEY=VALUE (%s lists them)",
-		p.Name, ui.Cyan(line+" -d -y"), ui.Cyan("vmchamp setup --help"))
+		p.Name, ui.Cyan(fix), ui.Cyan("vmchamp setup --help"))
 }
 
 // outOfRange warns that p's saved sizes do not fit this host and start

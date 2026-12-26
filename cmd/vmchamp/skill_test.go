@@ -81,7 +81,8 @@ func TestSkillCommandLines(t *testing.T) {
 					short[m[1]] = true
 				}
 			}
-			for _, w := range words[n:] {
+			// After a bare --: the words of a command (start -- COMMAND).
+			for _, w := range beforeDash(words[n:]) {
 				for _, part := range strings.Split(strings.Trim(w, "[]().…,"), "|") {
 					switch {
 					case strings.HasPrefix(part, "--"):

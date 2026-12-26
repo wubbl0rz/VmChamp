@@ -9,9 +9,10 @@ section after the version it tags).
 ### New
 
 - arm64 vm machines on an amd64 Linux host, emulated (`vmchamp setup arch=arm64`, experimental, slow): for testing arm64 builds; the emulator is built in (+19 MB).
+- `vmchamp start -- COMMAND` (and `scratch`): start the machine if needed and
+  run a command in it instead of the shell, with its exit code. More: `vmchamp start --help`.
 - `vmchamp ls` has a `disk` column, containers included; `status` a `disk`
   line with the home on the host. JSON in `unattended ls` and `status`.
-
 - The setup form has a `gpu` row under advanced (`off`/`native`, with
   `gpu memory` below it while native); locked with the reason where a
   GPU cannot be.

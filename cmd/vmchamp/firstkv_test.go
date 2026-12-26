@@ -141,6 +141,12 @@ func TestStartCompleteKV(t *testing.T) {
 	if got := comp(true, "--"); !strings.Contains(got, "--detach") || !strings.Contains(got, "--yes") || strings.Contains(got, "network=") {
 		t.Errorf("scratch, options: %q", got)
 	}
+	// After --: the command of the machine, nothing of vmchamp.
+	for _, words := range [][]string{{"--", ""}, {"--", "-"}, {"-m", "fresh", "--", "make", "-m", ""}, {"--", "net"}} {
+		if got := comp(false, words...); got != "" {
+			t.Errorf("start %q: %q", words, got)
+		}
+	}
 	// Saved settings: no keys (setup changes them).
 	path, _ := p.SettingsFile()
 	if err := (&settings.Settings{Backend: engine.BackendContainer, Network: engine.NetAll}).Save(path, p.Dir); err != nil {

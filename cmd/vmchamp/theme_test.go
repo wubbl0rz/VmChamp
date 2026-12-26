@@ -29,7 +29,7 @@ func TestSetupOfTheme(t *testing.T) {
 // before the shell starts (plan.RememberTheme).
 func TestSSHArgsTheme(t *testing.T) {
 	env := []string{"HOME=/h", "VMCHAMP_THEME=dark", "TERM=xterm"}
-	argv, got := sshArgs("/c", "app", "exec sh", "light", env)
+	argv, got := sshArgs("/c", "app", "-t", "exec sh", "light", env)
 	if want := []string{"ssh", "-F", "/c", "-t", "-o", "SendEnv=VMCHAMP_THEME", "app", plan.RememberTheme("light") + "exec sh"}; !slices.Equal(argv, want) {
 		t.Errorf("argv %q, want %q", argv, want)
 	}
@@ -42,7 +42,7 @@ func TestSSHArgsTheme(t *testing.T) {
 	if !strings.Contains(argv[len(argv)-1], plan.ThemeFile) {
 		t.Errorf("not remembered: %q", argv[len(argv)-1])
 	}
-	argv, got = sshArgs("/c", "app", "exec sh", "", env)
+	argv, got = sshArgs("/c", "app", "-t", "exec sh", "", env)
 	if strings.Contains(strings.Join(argv, " "), "SendEnv") || argv[len(argv)-1] != "exec sh" || !slices.Equal(got, env) {
 		t.Errorf("unknown theme: %q %q", argv, got)
 	}
