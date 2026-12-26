@@ -9,7 +9,7 @@ Copy a project to another host over ssh, or into a file: export it with
 ## Usage
 
 ```text
-Usage: vmchamp fork [-m NAME|DIR] [--no-dir] [options] [USER@]HOST:DIR
+Usage: vmchamp fork [options] [USER@]HOST:DIR
        vmchamp fork [-m NAME|DIR] [--no-dir] --out FILE
        vmchamp fork [--yes] --from FILE [DIR]
 
@@ -19,7 +19,7 @@ host over ssh, or export it to a file (--out) and import that (--from).
 Options:
   --from FILE             set up the project of FILE here
   -m, --machine NAME|DIR  the machine, not the one of this directory
-  --no-dir                leave the directory out; the target must have it already
+  --no-dir                leave the directory out; the target has it already
   --out FILE              write to FILE (new, or a directory), not to a host
   --vmchamp PATH          run vmchamp at PATH on the target
   -y, --yes               do not ask
