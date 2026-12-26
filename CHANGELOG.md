@@ -12,6 +12,8 @@ section after the version it tags).
 
 ### Fixed
 
+- Network mode filtered: the group `@mise` has Sigstore's trust root too, so
+  mise can check and install signed tools (`codex`, …).
 - Saturday's login logo (the cat): its zZ stuck out to the right, so the
   week's dots under it were one column off.
 

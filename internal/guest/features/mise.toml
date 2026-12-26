@@ -36,9 +36,11 @@ mkdir -p /etc/vmchamp/bash.d
 printf '%s\n' 'command -v mise >/dev/null && eval "$(mise activate bash)"' > /etc/vmchamp/bash.d/50-mise.sh
 '''
 
-# Network mode filtered: mise itself (its packages, version lists),
-# not the downloads of the tools it installs (GitHub, the tools' own
-# hosts: vmchamp filter shows them).
+# Network mode filtered: mise itself (its packages, version lists) and
+# Sigstore's trust root, which mise fetches to check the cosign
+# signatures of aqua tools (codex …; without it every such install
+# fails at DNS); not the downloads of the tools it installs (GitHub, the
+# tools' own hosts: vmchamp filter shows them).
 [filter]
-groups = { mise = ["mise.jdx.dev", "mise-versions.jdx.dev"] }
+groups = { mise = ["mise.jdx.dev", "mise-versions.jdx.dev", "tuf-repo-cdn.sigstore.dev"] }
 suggest = ["allow name/https @mise:@https  # mise's package updates and version lists"]
