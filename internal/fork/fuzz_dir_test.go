@@ -66,7 +66,7 @@ func FuzzGroupsSent(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := AppendGroups(target, p.Add, from, "fork")
+		out := AppendGroups(target, p.Add, from)
 		after, errs := egress.ParseGroups([]byte(out), egress.OriginGlobal)
 		if len(errs) > 0 {
 			t.Fatalf("AppendGroups(%q, %q) = %q: %v", target, sent, out, errs)

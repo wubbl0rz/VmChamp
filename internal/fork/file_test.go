@@ -20,7 +20,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// exportOf is an export file of the sample tree as directory and home.
+// exportOf is a file of the sample tree as directory and home.
 func exportOf(t *testing.T) (path, src string) {
 	t.Helper()
 	src = sampleTree(t)
@@ -56,7 +56,7 @@ func importTo(t *testing.T, path, dir string, change func(*Place)) error {
 	}
 	return e.Receive("v1", func(m *Manifest) (*Place, error) {
 		pl := place(dir)
-		pl.Host, pl.Import = "this host", true
+		pl.Host, pl.FromFile = "this host", true
 		if m.Scratch {
 			pl.Dir = ""
 		}
@@ -113,14 +113,14 @@ func TestExportFile(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(pl.HomeDir, ".ssh/id_ed25519")); string(b) != "secret" {
 		t.Error("the home")
 	}
-	if b, _ := os.ReadFile(pl.GroupsFile); !strings.HasPrefix(string(b), "# from laptop (vmchamp import)\n") {
+	if b, _ := os.ReadFile(pl.GroupsFile); !strings.HasPrefix(string(b), "# from laptop (vmchamp fork)\n") {
 		t.Errorf("groups %q", b)
 	}
 	if left := temps(t, dst); len(left) > 0 {
 		t.Errorf("left behind: %v", left)
 	}
-	// Again: there already, in import's words.
-	if err := importTo(t, path, dst, nil); err == nil || !strings.Contains(err.Error(), "is there already, and import never writes into it") {
+	// Again: there already, in words for a file.
+	if err := importTo(t, path, dst, nil); err == nil || !strings.Contains(err.Error(), "is there already, and fork never writes into it") {
 		t.Errorf("again: %v", err)
 	}
 }
@@ -180,12 +180,12 @@ func TestExportFileDamaged(t *testing.T) {
 func TestOpenFileKinds(t *testing.T) {
 	dir := t.TempDir()
 	for name, c := range map[string]struct{ text, want string }{
-		"other":   {"PK\x03\x04", "is not a vmchamp export file"},
-		"stream":  {"vmchamp-fork 1\n{}\n", "is not a vmchamp export file"},
-		"no line": {"vmchamp-export 1", "is not a vmchamp export file"},
-		"word":    {"vmchamp-export x\n", "is not a vmchamp export file"},
-		"minus":   {"vmchamp-export -1\n", "is not a vmchamp export file"},
-		"newer":   {fmt.Sprintf("vmchamp-export %d\n", Proto+1), "is from a newer vmchamp"},
+		"other":   {"PK\x03\x04", "is not a file of vmchamp fork"},
+		"stream":  {"vmchamp-fork 1\n{}\n", "is not a file of vmchamp fork"},
+		"no line": {"vmchamp-fork-file 1", "is not a file of vmchamp fork"},
+		"word":    {"vmchamp-fork-file x\n", "is not a file of vmchamp fork"},
+		"minus":   {"vmchamp-fork-file -1\n", "is not a file of vmchamp fork"},
+		"newer":   {fmt.Sprintf("vmchamp-fork-file %d\n", Proto+1), "is from a newer vmchamp"},
 	} {
 		p := filepath.Join(dir, name)
 		os.WriteFile(p, []byte(c.text), 0o600)
@@ -204,7 +204,7 @@ func TestOpenFileKinds(t *testing.T) {
 	}
 }
 
-// forged is an export file with a right sum around any stream, as someone
+// forged is a file with a right sum around any stream, as someone
 // who means harm makes it.
 func forged(t testing.TB, stream []byte) string {
 	t.Helper()
@@ -318,7 +318,7 @@ func TestAppendGroupsFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := AppendGroups("", p.Add, "x\ngroup @github\n  include evil.example\n#", "import")
+	got := AppendGroups("", p.Add, "x\ngroup @github\n  include evil.example\n#")
 	if q, err := PlanGroups(got, ""); err != nil || len(q.Add) != 1 {
 		t.Errorf("groups %+v, %v in:\n%s", q.Add, err, got)
 	}
@@ -336,7 +336,7 @@ func TestCheckBuiltinFeature(t *testing.T) {
 
 // FuzzFileHead: a first line is read as this version's, or refused.
 func FuzzFileHead(f *testing.F) {
-	for _, s := range []string{"vmchamp-export 1\n", "vmchamp-export 2\n", "vmchamp-export 01\nx", "vmchamp-export", "", "vmchamp-fork 1\n"} {
+	for _, s := range []string{"vmchamp-fork-file 1\n", "vmchamp-fork-file 2\n", "vmchamp-fork-file 01\nx", "vmchamp-fork-file", "", "vmchamp-fork 1\n"} {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
@@ -350,7 +350,7 @@ func FuzzFileHead(f *testing.F) {
 // FuzzExportFile: any file, also one with a right sum around any stream,
 // writes only under its place and leaves nothing on an error.
 func FuzzExportFile(f *testing.F) {
-	f.Add([]byte("vmchamp-export 1\n"), false)
+	f.Add([]byte("vmchamp-fork-file 1\n"), false)
 	f.Add(scratchStream(f, 1, 0, tar.Header{Name: "a", Typeflag: tar.TypeReg}), true)
 	f.Add(scratchStream(f, 1, 0, tar.Header{Name: "../a", Typeflag: tar.TypeReg}), true)
 	f.Fuzz(func(t *testing.T, data []byte, wrap bool) {

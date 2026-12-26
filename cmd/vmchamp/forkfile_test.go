@@ -2,12 +2,11 @@ package main
 
 import (
 	"bufio"
-	"context"
 	"errors"
+	"flag"
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,9 +26,9 @@ func typeAnswer(t *testing.T, text string) {
 	t.Cleanup(func() { stdin = old })
 }
 
-// exported is a project's export file, made by the command, and a target
+// forkedFile is a file of a project, made by fork --out, and a target
 // environment in use.
-func exported(t *testing.T, settings string, args ...string) (file string, te forkEnv) {
+func forkedFile(t *testing.T, settings string, args ...string) (file string, te forkEnv) {
 	t.Helper()
 	e := fakeProject(t)
 	old := ui.SetColor(false)
@@ -56,12 +55,12 @@ func exported(t *testing.T, settings string, args ...string) (file string, te fo
 		t.Fatal(err)
 	}
 	file = filepath.Join(t.TempDir(), "x.vmchamp")
-	out, err := plainOut(t, func() error { return exportCmd(t.Context(), append([]string{"-m", p.Dir, "-o", file}, args...)) })
+	out, err := plainOut(t, func() error { return forkCmd(t.Context(), append([]string{"-m", p.Dir, "--out", file}, args...)) })
 	if err != nil {
-		t.Fatalf("export: %v\n%s", err, out)
+		t.Fatalf("--out: %v\n%s", err, out)
 	}
-	wantSaid(t, "export", out, "exported app to "+file, "warning: the file is not encrypted, with the ssh keys, tokens and shell history of the home: only you can read it here",
-		"vmchamp import x.vmchamp")
+	wantSaid(t, "--out", out, "forked app into "+file, "warning: the file is not encrypted, with the ssh keys, tokens and shell history of the home: only you can read it here",
+		"vmchamp fork --from x.vmchamp")
 	te = newForkEnv(t, "target")
 	te.use(t)
 	t.Setenv("HOME", te.home)
@@ -69,22 +68,22 @@ func exported(t *testing.T, settings string, args ...string) (file string, te fo
 	return file, te
 }
 
-func TestExportImport(t *testing.T) {
-	file, te := exported(t, "auth = [\"claude\", \"ssh\"]\nssh_keys = [\"gh\"]\nmounts = [\"/srv\"]\n")
+func TestForkFile(t *testing.T) {
+	file, te := forkedFile(t, "auth = [\"claude\", \"ssh\"]\nssh_keys = [\"gh\"]\nmounts = [\"/srv\"]\n")
 	run := func(args ...string) (string, error) {
-		return plainOut(t, func() error { return importCmd(t.Context(), args) })
+		return plainOut(t, func() error { return forkCmd(t.Context(), args) })
 	}
 	dir := filepath.Join(te.home, "src/app")
 	p := project.At(dir)
 	conf, _ := p.SettingsFile()
 
 	// No terminal: an error that names --yes; no: nothing changes.
-	if _, err := run(file); err == nil || !strings.Contains(err.Error(), "no terminal to ask: vmchamp import --yes "+file) {
+	if _, err := run("--from", file); err == nil || !strings.Contains(err.Error(), "no terminal to ask: vmchamp fork --yes --from "+file) {
 		t.Errorf("no terminal: %v", err)
 	}
 	typeAnswer(t, "n\n")
-	out, err := run(file)
-	if err != nil || !strings.Contains(out, "nothing imported") {
+	out, err := run("--from", file)
+	if err != nil || !strings.Contains(out, "nothing forked") {
 		t.Errorf("no: %v\n%s", err, out)
 	}
 	wantSaid(t, "the question", out, "app from "+file+" · made on ", "project     ~/src/app · ", "settings    container · debian · network filtered",
@@ -94,11 +93,11 @@ func TestExportImport(t *testing.T) {
 		t.Fatal("no, and yet something is there")
 	}
 
-	out, err = run("--yes", file)
+	out, err = run("--yes", "--from", file)
 	if err != nil {
 		t.Fatalf("--yes: %v\n%s", err, out)
 	}
-	wantSaid(t, "import", out, "imported app to ~/src/app · ", "vmchamp start -m "+dir+" builds the machine", "the logins (claude, ssh) are not set up here")
+	wantSaid(t, "--from", out, "forked app to ~/src/app · ", "vmchamp start -m "+dir+" builds the machine", "the logins (claude, ssh) are not set up here")
 	b, _ := os.ReadFile(conf)
 	for _, k := range []string{"auth", "ssh_keys", "mounts", "engine"} {
 		if setsKey(string(b), k) {
@@ -114,20 +113,20 @@ func TestExportImport(t *testing.T) {
 	}
 
 	// Again, elsewhere: the name is taken.
-	if _, err := run("--yes", file, filepath.Join(te.home, "src/two")); err == nil || !strings.Contains(err.Error(), "another project named app") {
+	if _, err := run("--yes", "--from", file, filepath.Join(te.home, "src/two")); err == nil || !strings.Contains(err.Error(), "another project named app") {
 		t.Errorf("again: %v", err)
 	}
 }
 
 // A file without the directory needs DIR, which must be there; DIR is
 // checked as start checks it.
-func TestImportDir(t *testing.T) {
-	file, te := exported(t, "", "--no-dir")
+func TestForkFromDir(t *testing.T) {
+	file, te := forkedFile(t, "", "--no-dir")
 	run := func(args ...string) error {
-		_, err := plainOut(t, func() error { return importCmd(t.Context(), append([]string{"--yes"}, args...)) })
+		_, err := plainOut(t, func() error { return forkCmd(t.Context(), append([]string{"--yes", "--from"}, args...)) })
 		return err
 	}
-	if err := run(file); err == nil || !strings.Contains(err.Error(), "vmchamp import "+file+" DIR") {
+	if err := run(file); err == nil || !strings.Contains(err.Error(), "vmchamp fork --from "+file+" DIR") {
 		t.Errorf("without DIR: %v", err)
 	}
 	mine := filepath.Join(te.home, "src/mine")
@@ -155,7 +154,7 @@ func planOf(src *forkSrc, pl *fork.Place) (*fork.Plan, error) {
 
 // What opens the host is said before the question: network all, a group in
 // the place of one of vmchamp, git hooks after.
-func TestImportWarns(t *testing.T) {
+func TestForkFromWarns(t *testing.T) {
 	se, te := newForkEnv(t, "source"), newForkEnv(t, "target")
 	isolatedProject(t)
 	old := ui.SetColor(false)
@@ -174,8 +173,8 @@ func TestImportWarns(t *testing.T) {
 	}
 	te.use(t)
 	t.Setenv("HOME", te.home)
-	im := &importSrc{file: "/x/app.vmchamp", dir: filepath.Join(te.home, "src/app"), machines: func() ([]engine.Machine, error) { return nil, nil },
-		confirm: func() error { return errNotImported }}
+	im := &forkFileSrc{file: "/x/app.vmchamp", dir: filepath.Join(te.home, "src/app"), machines: func() ([]engine.Machine, error) { return nil, nil },
+		confirm: func() error { return errNotForked }}
 	pl, err := im.place(src.m)
 	if err != nil {
 		t.Fatal(err)
@@ -195,7 +194,7 @@ func TestImportWarns(t *testing.T) {
 	}
 }
 
-func TestExportPath(t *testing.T) {
+func TestForkFilePath(t *testing.T) {
 	se := newForkEnv(t, "source")
 	se.use(t)
 	t.Setenv("HOME", se.home)
@@ -210,9 +209,8 @@ func TestExportPath(t *testing.T) {
 	other := t.TempDir()
 	mkfiles(t, other, map[string]string{"there": ""})
 	for _, c := range []struct{ cwd, out, want, err string }{
-		{other, "", filepath.Join(other, name), ""},
-		{p.Dir, "", filepath.Join(filepath.Dir(p.Dir), name), ""},
-		{sub, "", filepath.Join(filepath.Dir(p.Dir), name), ""},
+		{sub, "../..", filepath.Join(filepath.Dir(p.Dir), name), ""},
+		{sub, "..", "", "where the machine reads and writes"},
 		{p.Dir, other, filepath.Join(other, name), ""},
 		{other, "x", filepath.Join(other, "x"), ""},
 		{p.Dir, "x", "", "where the machine reads and writes"},
@@ -223,48 +221,57 @@ func TestExportPath(t *testing.T) {
 		{other, "gone/", "", "no directory"},
 	} {
 		t.Chdir(c.cwd)
-		got, err := exportPath(p, c.out, now)
+		got, err := forkFilePath(p, c.out, now)
 		if got != c.want || (c.err == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), c.err) {
-			t.Errorf("in %s, -o %q: %q, %v; want %q, %q", c.cwd, c.out, got, err, c.want, c.err)
+			t.Errorf("in %s, --out %q: %q, %v; want %q, %q", c.cwd, c.out, got, err, c.want, c.err)
 		}
 	}
 }
 
 // A running machine and the login machine are refused.
-func TestExportRefused(t *testing.T) {
+func TestForkOutRefused(t *testing.T) {
 	e := fakeProject(t)
 	file := filepath.Join(t.TempDir(), "x")
-	_, err := plainOut(t, func() error { return exportCmd(e.ctx, []string{"-m", e.p.Dir, "-o", file}) })
+	_, err := plainOut(t, func() error { return forkCmd(e.ctx, []string{"-m", e.p.Dir, "--out", file}) })
 	if err == nil || !strings.Contains(err.Error(), "vmchamp stop -m") || exists(file) {
 		t.Errorf("running: %v", err)
 	}
-	if err := exportCmd(e.ctx, []string{"-m", project.LoginName}); !errors.Is(err, errLoginManaged) {
+	if err := forkCmd(e.ctx, []string{"-m", project.LoginName, "--out", file}); !errors.Is(err, errLoginManaged) {
 		t.Errorf("login machine: %v", err)
 	}
 }
 
-func TestExportImportComplete(t *testing.T) {
-	isolatedProject(t)
-	words := func(f func(context.Context, io.Writer, []string), ws ...string) []string {
-		var b strings.Builder
-		f(t.Context(), &b, ws)
-		return strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n")
-	}
-	if got := words(exportComplete, "-"); !slices.Contains(got, "--output\twrite to FILE, or into that directory") || !slices.Contains(got, "--no-dir\tleave the project directory out") {
-		t.Errorf("export -: %q", got)
-	}
-	for _, c := range []struct {
-		got  []string
-		want string
-	}{
-		{words(exportComplete, "-o", ""), "\tkeyfiles"},
-		{words(exportComplete, ""), ""},
-		{words(importComplete, ""), "\tkeyfiles"},
-		{words(importComplete, "--yes", "a.vmchamp", ""), "\tdirs"},
-		{words(importComplete, "a", "b", ""), ""},
+// Exactly one of the three forms, and only options that fit it.
+func TestForkMisuse(t *testing.T) {
+	for _, c := range []struct{ args, want string }{
+		{"host:dir", ""},
+		{"--no-dir --vmchamp /x -m app host:dir", ""},
+		{"--out f", ""},
+		{"-m app --no-dir --yes --out f", ""},
+		{"--from f", ""},
+		{"--from f dir -y", ""},
+		{"", "say where it goes"},
+		{"a:b c:d", "say where it goes"},
+		{"--out f --from g", "only one of them"},
+		{"--out f host:dir", "leave host:dir out"},
+		{"--out=", "--out: name the file"},
+		{"--from=", "--from: name the file"},
+		{"--out f --vmchamp x", "--vmchamp does not go with --out"},
+		{"--from f --vmchamp x", "--vmchamp does not go with --from"},
+		{"--from f -m app", "--machine does not go with --from"},
+		{"--from f --machine app", "--machine does not go with --from"},
+		{"--from f --no-dir", "--no-dir does not go with --from"},
+		{"--from f a b", "one directory at most"},
 	} {
-		if len(c.got) != 1 || c.got[0] != c.want {
-			t.Errorf("%q, want %q", c.got, c.want)
+		o, fl := forkFlags()
+		rest := parseInterspersed(fl, strings.Fields(c.args))
+		given := map[string]bool{}
+		fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
+		if got := forkMisuse(given, o, rest); (got == "") != (c.want == "") || !strings.Contains(got, c.want) {
+			t.Errorf("fork %s: %q, want %q", c.args, got, c.want)
 		}
+	}
+	if _, stderr, code := runMain(t, "fork", "--out", "f", "--from", "g"); code != 2 || !strings.Contains(stderr, "vmchamp fork --help") {
+		t.Errorf("exit %d: %s", code, stderr)
 	}
 }

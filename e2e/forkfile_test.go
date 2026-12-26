@@ -14,7 +14,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestExportImport is export and import on vm and docker (Debian): a
+// TestForkFile is fork --out and --from on vm and docker (Debian): a
 // running machine and the login machine are refused; the file is 0600 and
 // holds the project directory, the home, the settings and the rules.
 // After rm, a cut off or changed file changes nothing in a second setup;
@@ -22,7 +22,7 @@ import (
 // and a second import onto the project is refused. The second setup is
 // docker's a VMCHAMP_DIR, vm's a config and data dir of its own: with the
 // run's cache, else it would build a builder and a base disk again.
-func TestExportImport(t *testing.T) {
+func TestForkFile(t *testing.T) {
 	for _, b := range []string{"vm", "docker"} {
 		t.Run(b, func(t *testing.T) {
 			if b == "docker" {
@@ -31,13 +31,13 @@ func TestExportImport(t *testing.T) {
 				t.Skipf("%s is not in %s", b, envBackends)
 			}
 			t.Parallel()
-			exportStory(t, b)
+			forkFileStory(t, b)
 		})
 	}
 }
 
-func exportStory(t *testing.T, b string) {
-	m := newMachine(t, machineOpts{backend: b, distro: plan.Debian, role: "ex", network: "filtered"})
+func forkFileStory(t *testing.T, b string) {
+	m := newMachine(t, machineOpts{backend: b, distro: plan.Debian, role: "ff", network: "filtered"})
 	const rule = "allow name/https example.com:@https"
 	if err := os.WriteFile(m.rulesFile(), []byte(rule+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -45,15 +45,15 @@ func exportStory(t *testing.T, b string) {
 	m.start(t, buildTimeout)
 	m.sh(t, "echo work > /work/w && echo home > ~/h && chmod 600 ~/h && ln -s h ~/l && sudo touch /etc/only-in-machine")
 	file := filepath.Join(t.TempDir(), "x.vmchamp")
-	out, err := m.run(t, cmdTimeout, "export", "-o", file)
-	wantRefused(t, "export of a running machine", out, err, "stop")
-	out, err = m.run(t, cmdTimeout, "export", "-m", "vmchamp-auth", "-o", file)
-	wantRefused(t, "export of the login machine", out, err, "vmchamp-auth")
+	out, err := m.run(t, cmdTimeout, "fork", "--out", file)
+	wantRefused(t, "--out of a running machine", out, err, "stop")
+	out, err = m.run(t, cmdTimeout, "fork", "-m", "vmchamp-auth", "--out", file)
+	wantRefused(t, "--out of the login machine", out, err, "vmchamp-auth")
 	if _, err := os.Lstat(file); err == nil {
-		t.Error("a refused export left a file")
+		t.Error("a refused fork left a file")
 	}
 	m.must(t, cmdTimeout, "stop")
-	m.must(t, startTimeout, "export", "-o", file)
+	m.must(t, startTimeout, "fork", "--out", file)
 	fi, err := os.Stat(file)
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func exportStory(t *testing.T, b string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(m.dir + ".old") })
-	root := filepath.Join(live.root, "import-"+m.name)
+	root := filepath.Join(live.root, "from-"+m.name)
 	data := filepath.Join(root, "data")
 	if b == "docker" {
 		m.setEnv("VMCHAMP_DIR", root)
@@ -81,7 +81,7 @@ func exportStory(t *testing.T, b string) {
 	}
 	home, conf := filepath.Join(data, "home", m.key), filepath.Join(m.confDir, "projects", m.key+".toml")
 	imp := func(file string) (string, error) {
-		return m.runIn(t, filepath.Dir(m.dir), startTimeout, nil, "import", "--yes", file, m.dir)
+		return m.runIn(t, filepath.Dir(m.dir), startTimeout, nil, "fork", "--yes", "--from", file, m.dir)
 	}
 	whole, err := os.ReadFile(file)
 	if err != nil {
@@ -95,7 +95,7 @@ func exportStory(t *testing.T, b string) {
 			t.Fatal(err)
 		}
 		out, err := imp(bad)
-		wantRefused(t, "import of a "+what+" file", out, err)
+		wantRefused(t, "--from a "+what+" file", out, err)
 		for _, p := range []string{m.dir, home, conf} {
 			if _, err := os.Lstat(p); err == nil {
 				t.Errorf("a %s file made %s", what, p)
@@ -103,15 +103,15 @@ func exportStory(t *testing.T, b string) {
 		}
 	}
 	if out, err := imp(file); err != nil {
-		t.Fatalf("import: %v\n%s", err, indent(out))
+		t.Fatalf("--from: %v\n%s", err, indent(out))
 	}
 	for _, p := range []string{m.dir, home, conf} {
 		if _, err := os.Lstat(p); err != nil {
-			t.Errorf("after the import: %v", err)
+			t.Errorf("after --from: %v", err)
 		}
 	}
 	if f := m.filterJSON(t); !slices.Contains(f.ruleTexts(), rule) {
-		t.Errorf("rules after the import: %q", f.ruleTexts())
+		t.Errorf("rules after --from: %q", f.ruleTexts())
 	}
 	m.start(t, buildTimeout)
 	if st := m.statusJSON(t); st.Paths["settings"] != conf {
@@ -122,7 +122,7 @@ func exportStory(t *testing.T, b string) {
 		t.Errorf("in the new machine: %q", got)
 	}
 	out, err = imp(file)
-	wantRefused(t, "import onto the project", out, err, "already")
+	wantRefused(t, "--from onto the project", out, err, "already")
 	if out, err := rmTerminal(m, 3*time.Minute, "rm"); err != nil {
 		t.Fatalf("rm: %v\n%s", err, indent(out))
 	}

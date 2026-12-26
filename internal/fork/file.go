@@ -1,10 +1,10 @@
 package fork
 
-// An export file (vmchamp export, import) is what the source sends to a
-// target, kept: no second format. Its first line is "vmchamp-export
+// A file of a fork (vmchamp fork --out, --from) is what the source sends
+// to a target, kept: no second format. Its first line is "vmchamp-fork-file
 // <Proto>", then comes the stream (hello, Manifest, parts) as zstd, then
 // the footer, the sha256 of all before it. A file cut off or changed is
-// refused by the footer before any of it is read (Export.Verify). The sum
+// refused by the footer before any of it is read (File.Verify). The sum
 // is no signature: who makes a file makes its sum, so what is in it stays
 // untrusted, and the receive's own limits hold.
 
@@ -24,10 +24,10 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// FileMagic starts an export file, followed by a space, Proto and a newline.
-const FileMagic = "vmchamp-export"
+// FileMagic starts a file, followed by a space, Proto and a newline.
+const FileMagic = "vmchamp-fork-file"
 
-// FileExt is the extension of an export file.
+// FileExt is the extension of a file.
 const FileExt = ".vmchamp"
 
 // footerStart comes before the sum in hex and a newline, at the file's end.
@@ -51,7 +51,7 @@ func WriteFile(ctx context.Context, path string, m *Manifest, trees map[string]s
 	}
 	defer os.Remove(tmp) // renamed: gone already
 	defer f.Close()
-	if err := writeExport(ctxWriter{ctx, f}, m, trees, progress); err != nil {
+	if err := writeStream(ctxWriter{ctx, f}, m, trees, progress); err != nil {
 		return 0, err
 	}
 	if err := f.Sync(); err != nil {
@@ -67,8 +67,8 @@ func WriteFile(ctx context.Context, path string, m *Manifest, trees map[string]s
 	return fi.Size(), renameNoReplace(tmp, path)
 }
 
-// writeExport writes an export file to w.
-func writeExport(w io.Writer, m *Manifest, trees map[string]string, progress func(int64)) error {
+// writeStream writes a file's content to w.
+func writeStream(w io.Writer, m *Manifest, trees map[string]string, progress func(int64)) error {
 	m.Proto = Proto
 	h := sha256.New()
 	hw := io.MultiWriter(w, h)
@@ -106,16 +106,16 @@ func writeExport(w io.Writer, m *Manifest, trees map[string]string, progress fun
 	return err
 }
 
-// Export is an export file open for reading.
-type Export struct {
+// File is a file of a fork open for reading.
+type File struct {
 	f    *os.File
 	head int64 // the first line's length
 	size int64
 }
 
-// OpenFile opens the export file path and reads its first line. A file of
+// OpenFile opens the file path and reads its first line. A file of
 // another kind or another version is an error; Verify checks the rest.
-func OpenFile(path string) (*Export, error) {
+func OpenFile(path string) (*File, error) {
 	// O_NONBLOCK: a fifo must not hang the open.
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -135,12 +135,12 @@ func OpenFile(path string) (*Export, error) {
 		f.Close()
 		return nil, err
 	}
-	return &Export{f: f, head: head, size: fi.Size()}, nil
+	return &File{f: f, head: head, size: fi.Size()}, nil
 }
 
-var errNotExport = errors.New("is not a vmchamp export file")
+var errNotFile = errors.New("is not a file of vmchamp fork")
 
-// readFileHead reads an export file's first line: its length. The errors
+// readFileHead reads a file's first line: its length. The errors
 // go on after the file's name.
 func readFileHead(r io.ReaderAt) (int64, error) {
 	b := make([]byte, len(FileMagic)+16)
@@ -151,55 +151,55 @@ func readFileHead(r io.ReaderAt) (int64, error) {
 	line, _, ok := strings.Cut(string(b[:n]), "\n")
 	v, magic := strings.CutPrefix(line, FileMagic+" ")
 	if !ok || !magic {
-		return 0, errNotExport
+		return 0, errNotFile
 	}
 	proto, err := strconv.Atoi(v)
 	switch {
 	case err != nil || proto < 1:
-		return 0, errNotExport
+		return 0, errNotFile
 	case proto > Proto:
-		return 0, fmt.Errorf("is from a newer vmchamp (export %d, this one reads %d): vmchamp self upgrade", proto, Proto)
+		return 0, fmt.Errorf("is from a newer vmchamp (fork %d, this one reads %d): vmchamp self upgrade", proto, Proto)
 	case proto < Proto:
-		return 0, fmt.Errorf("is from an older vmchamp (export %d, this one reads %d): export it again with this version", proto, Proto)
+		return 0, fmt.Errorf("is from an older vmchamp (fork %d, this one reads %d): make it again with this version", proto, Proto)
 	}
 	return int64(len(line)) + 1, nil
 }
 
 // Size is the file's size.
-func (e *Export) Size() int64 { return e.size }
+func (e *File) Size() int64 { return e.size }
 
 // Close closes the file.
-func (e *Export) Close() error { return e.f.Close() }
+func (e *File) Close() error { return e.f.Close() }
 
 // Verify reads the whole file and checks its sum: a file cut off or
 // changed is an error. progress, if not nil, gets the bytes read so far.
-func (e *Export) Verify(ctx context.Context, progress func(int64)) error {
+func (e *File) Verify(ctx context.Context, progress func(int64)) error {
 	end := e.size - int64(footerLen)
 	foot := make([]byte, footerLen)
 	if end < e.head {
-		return errors.New("is not complete: it ends early, copy or export it again")
+		return errors.New("is not complete: it ends early, copy it or make it again")
 	}
 	if _, err := e.f.ReadAt(foot, end); err != nil {
 		return fmt.Errorf("cannot be read: %w", err)
 	}
 	sum, ok := strings.CutPrefix(string(foot), footerStart)
 	if !ok || sum[len(sum)-1] != '\n' {
-		return errors.New("is not complete: it ends early, copy or export it again")
+		return errors.New("is not complete: it ends early, copy it or make it again")
 	}
 	h := sha256.New()
 	if _, err := io.Copy(h, ctxReader{ctx, counted(io.NewSectionReader(e.f, 0, end), progress)}); err != nil {
 		return fmt.Errorf("cannot be read: %w", err)
 	}
 	if hex.EncodeToString(h.Sum(nil)) != sum[:len(sum)-1] {
-		return errors.New("is damaged: its content does not match its sum, copy or export it again")
+		return errors.New("is damaged: its content does not match its sum, copy it or make it again")
 	}
 	return nil
 }
 
 // Receive puts the project of the file in place, as Receive does with a
-// source's stream (place's Place has Import set). progress, if not nil,
+// source's stream (place's Place has FromFile set). progress, if not nil,
 // gets the bytes of the file read so far, of Size.
-func (e *Export) Receive(version string, place func(*Manifest) (*Place, error), progress func(int64)) error {
+func (e *File) Receive(version string, place func(*Manifest) (*Place, error), progress func(int64)) error {
 	body := io.NewSectionReader(e.f, e.head, max(e.size-e.head-int64(footerLen), 0))
 	z, err := zstd.NewReader(counted(body, progress), zstd.WithDecoderMaxWindow(fileWindow),
 		zstd.WithDecoderLowmem(true), zstd.WithDecoderConcurrency(1)) // no reading ahead: progress is the caller's goroutine

@@ -1,15 +1,14 @@
 package main
 
-// vmchamp import sets up the project of an export file (vmchamp export)
-// on this host, with the receiving end of vmchamp fork. The file is
-// untrusted: whoever made it chose its settings, rules, custom setup and
-// features, so import leaves out what would hand the machine this host's
+// vmchamp fork --from sets up the project of a file of fork --out on this
+// host, with the receiving end of a fork over ssh. The file is untrusted:
+// whoever made it chose its settings, rules, custom setup and features, so
+// this leaves out what would hand the machine this host's
 // logins, shows the rest and asks.
 
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -28,58 +27,42 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
-func importFlags() (fl *flag.FlagSet, yes *bool) {
-	fl = newFlags("import")
-	yes = fl.Bool("yes", false, "do not ask")
-	fl.BoolVar(yes, "y", false, "")
-	return fl, yes
-}
+// errNotForked ends the receive when the user says no.
+var errNotForked = errors.New("nothing forked")
 
-// errNotImported ends the receive when the user says no.
-var errNotImported = errors.New("nothing imported")
-
-// importCmd is "vmchamp import [--yes] FILE [DIR]".
-func importCmd(ctx context.Context, args []string) error {
-	fl, yes := importFlags()
-	rest := parseInterspersed(fl, args)
-	if len(rest) < 1 || len(rest) > 2 {
-		commandError("import", "name the file, and the new project directory if you want another: vmchamp import FILE [DIR]")
-	}
-	path, dir := rest[0], ""
-	if len(rest) == 2 {
-		dir = rest[1]
-	}
+// forkFrom is "vmchamp fork [--yes] --from path [dir]".
+func forkFrom(ctx context.Context, path, dir string, yes bool) error {
 	e, err := fork.OpenFile(path)
 	if err != nil {
 		return err
 	}
 	defer e.Close()
 	start := time.Now()
-	task := ui.NewTask("import", start)
+	task := ui.NewTask("fork", start)
 	defer task.Stop()
 	task.Phase("checking the file")
 	of := " of " + ui.Bytes(e.Size())
 	if err := e.Verify(ctx, func(n int64) { task.Detail(ui.Bytes(n) + of) }); err != nil {
 		return fmt.Errorf("%s %w", path, err)
 	}
-	im := &importSrc{file: path, dir: dir, machines: forkMachines(ctx)}
+	im := &forkFileSrc{file: path, dir: dir, machines: forkMachines(ctx)}
 	im.confirm = func() error {
 		defer task.Ask()()
 		im.show(os.Stdout)
-		if *yes {
+		if yes {
 			task.Phase("unpacking")
 			return nil
 		}
 		if !canAsk() {
-			words := []string{"vmchamp", "import", "--yes"}
-			for _, r := range rest {
-				words = append(words, shellWord(r))
+			again := "vmchamp fork --yes --from " + shellWord(path)
+			if dir != "" {
+				again += " " + shellWord(dir)
 			}
-			return fmt.Errorf("no terminal to ask: %s", ui.Cyan(strings.Join(words, " ")))
+			return fmt.Errorf("no terminal to ask: %s", ui.Cyan(again))
 		}
-		ok, err := ui.Confirm(ctx, stdin, os.Stdout, "import it?", false)
+		ok, err := ui.Confirm(ctx, stdin, os.Stdout, "fork it?", false)
 		if err == nil && !ok {
-			err = errNotImported
+			err = errNotForked
 		}
 		if err == nil {
 			task.Phase("unpacking")
@@ -89,44 +72,23 @@ func importCmd(ctx context.Context, args []string) error {
 	err = e.Receive(version.String(), im.place, func(n int64) { task.Detail(ui.Bytes(n) + of) })
 	took := task.Elapsed()
 	task.Stop()
-	if errors.Is(err, errNotImported) {
-		fmt.Println(errNotImported)
+	if errors.Is(err, errNotForked) {
+		fmt.Println(errNotForked)
 		return nil
 	}
 	if im.own != nil {
 		return im.own
 	}
 	if err != nil {
-		return importError(err)
+		return forkFromError(err)
 	}
 	im.done(ctx, os.Stdout, took)
 	return nil
 }
 
-// importComplete completes the last of words after vmchamp import: the
-// file, then the directory, or an option.
-func importComplete(_ context.Context, w io.Writer, words []string) {
-	cur, prev := words[len(words)-1], words[:len(words)-1]
-	args := 0
-	for _, a := range prev {
-		if !strings.HasPrefix(a, "-") {
-			args++
-		}
-	}
-	switch {
-	case strings.HasPrefix(cur, "-"):
-		fl, _ := importFlags()
-		writeCands(w, flagCands(fl, prev), cur)
-	case args == 0:
-		writeCands(w, pathCands(compKeyFiles), cur)
-	case args == 1:
-		writeCands(w, pathCands(compDirs), cur)
-	}
-}
-
-// importError is a receive's err for the terminal: the file's text in it
+// forkFromError is a receive's err for the terminal: the file's text in it
 // brings no escapes, and no command to run but the receive's own (Fix).
-func importError(err error) error {
+func forkFromError(err error) error {
 	var re *fork.RemoteError
 	if errors.As(err, &re) {
 		if re.Fix != "" {
@@ -137,8 +99,8 @@ func importError(err error) error {
 	return ui.Untrusted(errors.New(ui.Clean(err.Error())))
 }
 
-// importSrc is what an import puts in place, for its question and result.
-type importSrc struct {
+// forkFileSrc is what fork --from puts in place, for its question and result.
+type forkFileSrc struct {
 	file, dir string // as the user gave them, dir "" if not
 	machines  func() ([]engine.Machine, error)
 	confirm   func() error
@@ -147,17 +109,17 @@ type importSrc struct {
 	pl   *fork.Place
 	plan *fork.Plan
 	s    *settings.Settings // as in the file, but for mounts and devices
-	own  error              // of import itself, without the file's text
+	own  error              // of fork itself here, without the file's text
 }
 
-// fail ends the receive with an error of import's own.
-func (im *importSrc) fail(err error) error {
+// fail ends the receive with an error of its own.
+func (im *forkFileSrc) fail(err error) error {
 	im.own = err
 	return err
 }
 
 // place is where the project of the file goes here (fork.Receive's place).
-func (im *importSrc) place(m *fork.Manifest) (*fork.Place, error) {
+func (im *forkFileSrc) place(m *fork.Manifest) (*fork.Place, error) {
 	im.m = m
 	if !project.ValidName(m.Name) || project.Reserved(m.Name) {
 		return nil, fmt.Errorf("%q is not a machine name", m.Name)
@@ -167,7 +129,7 @@ func (im *importSrc) place(m *fork.Manifest) (*fork.Place, error) {
 		return nil, im.fail(fmt.Errorf("%s is a scratch machine, without a directory: leave %s out", m.Name, im.dir))
 	case m.Scratch:
 	case im.dir == "" && m.NoDir:
-		return nil, im.fail(errors.New("the file is without the project directory: name where it is here: " + ui.Cyan("vmchamp import "+shellWord(im.file)+" DIR")))
+		return nil, im.fail(errors.New("the file is without the project directory: name where it is here: " + ui.Cyan("vmchamp fork --from "+shellWord(im.file)+" DIR")))
 	default:
 		dir, err := filepath.Abs(cmpOr(im.dir, m.Name))
 		if err != nil {
@@ -199,7 +161,7 @@ func (im *importSrc) place(m *fork.Manifest) (*fork.Place, error) {
 			return nil, im.fail(err)
 		}
 	}
-	pl.Import = true
+	pl.FromFile = true
 	pl.Confirm = func(plan *fork.Plan) error {
 		im.plan = plan
 		if err := im.confirm(); err != nil {
@@ -216,7 +178,7 @@ const maxRulesShown = 20
 
 // show prints what comes in, for the question. Names and texts are the
 // file's: cleaned.
-func (im *importSrc) show(w io.Writer) {
+func (im *forkFileSrc) show(w io.Writer) {
 	m, s := im.m, im.s
 	from := ui.Clean(m.From)
 	if t, err := time.Parse(time.RFC3339, m.Made); err == nil {
@@ -276,7 +238,7 @@ func (im *importSrc) show(w io.Writer) {
 
 // showRules lists the network rules as written, without comments: they
 // may open this host or its networks.
-func (im *importSrc) showRules(w io.Writer) {
+func (im *forkFileSrc) showRules(w io.Writer) {
 	if im.m.Rules == nil {
 		return
 	}
@@ -303,7 +265,7 @@ func (im *importSrc) showRules(w io.Writer) {
 
 // hides are those of the global groups names that take the place of a
 // group vmchamp or a built-in feature has.
-func (im *importSrc) hides(names []string) []string {
+func (im *forkFileSrc) hides(names []string) []string {
 	own := egress.ShippedGroups(distroGroups(), distroGroup(im.s.Linux()))
 	if b, err := guest.Builtin(); err == nil {
 		own = append(own, guest.FilterGroups(b)...)
@@ -314,12 +276,12 @@ func (im *importSrc) hides(names []string) []string {
 }
 
 // done prints the result and what is left to do.
-func (im *importSrc) done(ctx context.Context, w io.Writer, took time.Duration) {
+func (im *forkFileSrc) done(ctx context.Context, w io.Writer, took time.Duration) {
 	var n int64
 	for _, pt := range im.m.Parts {
 		n += pt.Bytes
 	}
-	line, startCmd := "imported "+im.m.Name, "vmchamp scratch"+machineOpt(im.m.Name)
+	line, startCmd := "forked "+im.m.Name, "vmchamp scratch"+machineOpt(im.m.Name)
 	var p *project.Project
 	if !im.m.Scratch {
 		p = project.At(im.pl.Dir)

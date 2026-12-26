@@ -8,8 +8,6 @@ One page per command: its `--help` output, then the details.
 - [pull](pull.md): fetch the branches of a cloned machine into the project
 - [rm](rm.md): remove the machine and what vmchamp keeps of the project
 - [move](move.md) (experimental): move a project directory and its data
-- [export](export.md) (experimental): write the project with its home into a file
-- [import](import.md) (experimental): set up the project of an export file here
 - [ls](ls.md): list all machines
 - [status](status.md): show the machine, its settings and its problems
 - [self](self.md): check the host, change settings, upgrade vmchamp
@@ -23,7 +21,7 @@ One page per command: its `--help` output, then the details.
 - [completion](completion.md): install or print shell completion (bash, zsh or fish)
 - [help](help.md): show the overview, or the whole guide
 - [unattended](unattended.md): print JSON for programs (agents, scripts, CI)
-- [fork](fork.md) (experimental): copy the project to another host over ssh
+- [fork](fork.md) (experimental): copy a project to another host over ssh, or export it to a file and import it
 
 Also:
 

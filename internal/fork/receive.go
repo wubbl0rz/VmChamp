@@ -23,9 +23,9 @@ import (
 // directory) and what it knows there.
 type Place struct {
 	Host string // the target in the messages: TargetMark (tests: a name)
-	// Import: the project comes from an export file on this host
-	// (Export.Receive), which the messages then say.
-	Import bool
+	// FromFile: the project comes from a file on this host
+	// (File.Receive), which the messages then say.
+	FromFile bool
 	// Confirm, if not nil, is asked after Check and before a part is
 	// read; its error ends the receive, nothing changed.
 	Confirm func(*Plan) error
@@ -82,14 +82,14 @@ func ResolveDir(raw, home string) (string, error) {
 	return raw, nil
 }
 
-// words are what the messages of a fork and of an import differ in.
-type words struct{ how, there, your, yours string }
+// words are what the messages of a fork over ssh and from a file differ in.
+type words struct{ there, your, yours string }
 
 func (pl *Place) words() words {
-	if pl.Import {
-		return words{"import", "here", "the file's", "the file's"}
+	if pl.FromFile {
+		return words{"here", "the file's", "the file's"}
 	}
-	return words{"fork", "there", "your", "yours"}
+	return words{"there", "your", "yours"}
 }
 
 // Plan is what Check found the target will do.
@@ -127,7 +127,7 @@ func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 		where = pl.Dir
 	}
 	if len(pl.There) > 0 {
-		return nil, &RemoteError{Msg: fmt.Sprintf("%s has the project %s already (its %s): %s never replaces it", pl.Host, m.Name, strings.Join(pl.There, ", "), word.how),
+		return nil, &RemoteError{Msg: fmt.Sprintf("%s has the project %s already (its %s): fork never replaces it", pl.Host, m.Name, strings.Join(pl.There, ", ")),
 			Fix: "vmchamp rm -m " + shq.Word(where)}
 	}
 	if pl.NameTakenBy != "" {
@@ -136,14 +136,14 @@ func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 	if !m.Scratch {
 		fi, err := os.Lstat(pl.Dir)
 		switch {
-		case m.NoDir && err != nil && pl.Import:
-			return nil, &RemoteError{Msg: fmt.Sprintf("there is no %s: the file is without the project directory (export --no-dir), so it must be there already", pl.Dir)}
+		case m.NoDir && err != nil && pl.FromFile:
+			return nil, &RemoteError{Msg: fmt.Sprintf("there is no %s: the file is without the project directory (--no-dir), so it must be there already", pl.Dir)}
 		case m.NoDir && err != nil:
 			return nil, &RemoteError{Msg: fmt.Sprintf("%s has no %s: with --no-dir it must be there already", pl.Host, pl.Dir)}
 		case m.NoDir && !fi.IsDir():
 			return nil, &RemoteError{Msg: fmt.Sprintf("%s on %s is not a directory", pl.Dir, pl.Host)}
-		case !m.NoDir && err == nil && pl.Import:
-			return nil, &RemoteError{Msg: fmt.Sprintf("%s is there already, and import never writes into it: name another directory", pl.Dir)}
+		case !m.NoDir && err == nil && pl.FromFile:
+			return nil, &RemoteError{Msg: fmt.Sprintf("%s is there already, and fork never writes into it: name another directory", pl.Dir)}
 		case !m.NoDir && err == nil:
 			return nil, &RemoteError{Msg: fmt.Sprintf("%s has %s already, and fork never writes into it: pass --no-dir if it is this project, else name another directory", pl.Host, pl.Dir)}
 		case !m.NoDir && !errors.Is(err, fs.ErrNotExist):
@@ -191,7 +191,7 @@ func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 		clash = append(clash, "the feature "+f)
 	}
 	if len(clash) > 0 {
-		return nil, &RemoteError{Msg: fmt.Sprintf("%s has its own %s, different from %s, and %s never changes them: make them the same, or rename yours", pl.Host, strings.Join(clash, ", "), word.yours, word.how)}
+		return nil, &RemoteError{Msg: fmt.Sprintf("%s has its own %s, different from %s, and fork never changes them: make them the same, or rename yours", pl.Host, strings.Join(clash, ", "), word.yours)}
 	}
 	if m.Rules != nil && pl.RulesErrors != nil {
 		if errs := pl.RulesErrors(*m.Rules, p.Groups.Add, p.Features.Add); len(errs) > m.RulesErrors {
@@ -328,7 +328,7 @@ func Receive(in io.Reader, out io.Writer, version string, place func(*Manifest) 
 			return refuse(err)
 		}
 		if _, err := unpack(br, tmp, room(pt.Bytes), roomFiles(pt.Files)); err != nil {
-			if !pl.Import && (errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF)) {
+			if !pl.FromFile && (errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF)) {
 				return refuse(fmt.Errorf("the connection broke while the %s was sent; nothing changed on %s: fork again", partWords(pt.Name), pl.Host))
 			}
 			return refuse(fmt.Errorf("nothing changed on %s: the %s: %w", pl.Host, partWords(pt.Name), err))
@@ -398,7 +398,7 @@ func commit(m *Manifest, pl *Place, plan *Plan, tmps map[string]string) (err err
 			return err
 		}
 		had := fileThere(pl.GroupsFile)
-		if err := fsutil.WriteFile(pl.GroupsFile, []byte(AppendGroups(cur, plan.Groups.Add, m.From, pl.words().how)), 0o600); err != nil {
+		if err := fsutil.WriteFile(pl.GroupsFile, []byte(AppendGroups(cur, plan.Groups.Add, m.From)), 0o600); err != nil {
 			return err
 		}
 		undo = append(undo, func() {

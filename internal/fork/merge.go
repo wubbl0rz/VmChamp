@@ -102,8 +102,8 @@ func sameGroup(a, b egress.Group) bool {
 
 // AppendGroups is the target's groups file with gs added at its end,
 // under a comment that says where they came from: from, a host's name as
-// the other side gave it (hostWord), and how (fork, import).
-func AppendGroups(target string, gs []egress.Group, from, how string) string {
+// the other side gave it (hostWord).
+func AppendGroups(target string, gs []egress.Group, from string) string {
 	if len(gs) == 0 {
 		return target
 	}
@@ -115,7 +115,7 @@ func AppendGroups(target string, gs []egress.Group, from, how string) string {
 	if target != "" {
 		b.WriteString("\n")
 	}
-	fmt.Fprintf(&b, "# from %s (vmchamp %s)\n", hostWord(from), how)
+	fmt.Fprintf(&b, "# from %s (vmchamp fork)\n", hostWord(from))
 	b.WriteString(egress.FormatGroups(gs))
 	return b.String()
 }

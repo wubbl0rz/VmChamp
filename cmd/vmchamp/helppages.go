@@ -226,25 +226,6 @@ and logs. Stop the machine first; the next start rebuilds it.`,
 			"vmchamp move --relink -m myapp",
 		},
 	},
-	"export": {
-		usage: []string{"export [options]"},
-		about: `EXPERIMENTAL: write the project and its home into a file for vmchamp import.
-It is not encrypted and holds ssh keys and tokens. Stop the machine first.`,
-		examples: []string{
-			"vmchamp export",
-			"vmchamp export -m myapp -o /mnt/usb/myapp.vmchamp",
-			"vmchamp export --no-dir -m ~/src/app -o ~/backup/",
-		},
-	},
-	"import": {
-		usage: []string{"import [--yes] FILE [DIR]"},
-		about: `EXPERIMENTAL: set up the project of an export file in the new directory DIR
-(default: its name). Show what comes in and ask. Import only files you trust.`,
-		examples: []string{
-			"vmchamp import myapp-2027-01-31.vmchamp",
-			"vmchamp import /mnt/usb/myapp.vmchamp ~/src/myapp",
-		},
-	},
 	"ls": {
 		usage: []string{"ls [--scratch]"},
 		about: `List all machines: name (ssh NAME.vmchamp), state, disk and project directory.`,
@@ -831,12 +812,17 @@ applies it; /work and the home stay.`,
 		},
 	},
 	"fork": {
-		usage: []string{"fork [options] [USER@]HOST:DIR"},
-		about: `EXPERIMENTAL: copy the project with its home, settings and rules to
-another host over ssh. Ask first; the project here stays.`,
+		usage: []string{
+			"fork [options] [USER@]HOST:DIR",
+			"fork [-m NAME|DIR] [--no-dir] --out FILE",
+			"fork [--yes] --from FILE [DIR]",
+		},
+		about: `EXPERIMENTAL: copy a project with its home, settings and rules to another
+host over ssh, or export it to a file (--out) and import that (--from).`,
 		examples: []string{
 			"vmchamp fork -m myapp me@desktop:~/src/myapp",
-			"vmchamp fork --no-dir -m ~/src/app desktop:src/app",
+			"vmchamp fork -m myapp --out /mnt/usb/myapp.vmchamp",
+			"vmchamp fork --from /mnt/usb/myapp.vmchamp ~/src/myapp",
 		},
 	},
 }

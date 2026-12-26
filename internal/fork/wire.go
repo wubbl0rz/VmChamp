@@ -20,7 +20,7 @@
 // way leaves temp dirs listed in a journal (stale.go); the next receive
 // cleans them up.
 //
-// The same stream kept in a file is vmchamp export's (file.go).
+// The same stream kept in a file is fork --out's (file.go).
 //
 // The project's re-keying on this host (vmchamp move, move
 // --relink) is in rekey.go: what is named by the project's directory.
@@ -62,7 +62,7 @@ type Manifest struct {
 	Proto   int    `json:"proto"`
 	Version string `json:"version"` // the source's vmchamp (version.String)
 	From    string `json:"from"`    // the source's host name, for the notes
-	// Made is when an export file was made (RFC 3339), "" over ssh.
+	// Made is when a file was made (RFC 3339), "" over ssh.
 	Made string `json:"made,omitempty"`
 
 	Name    string `json:"name"`    // the machine's name

@@ -318,7 +318,7 @@ func TestGlobalBlocksAndPlan(t *testing.T) {
 	if len(p.Add) != 2 {
 		t.Fatalf("plan for none there: %+v", p)
 	}
-	merged := AppendGroups(target, p.Add, "laptop", "fork")
+	merged := AppendGroups(target, p.Add, "laptop")
 	if !strings.HasPrefix(merged, target) || !strings.Contains(merged, "# from laptop (vmchamp fork)\ngroup @office") {
 		t.Errorf("merged:\n%s", merged)
 	}

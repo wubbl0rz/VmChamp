@@ -33,8 +33,6 @@ var completeCommands = map[string]func(ctx context.Context, w io.Writer, words [
 	"self":     selfComplete,
 	"setup":    setupComplete,
 	"move":     moveComplete,
-	"export":   exportComplete,
-	"import":   importComplete,
 	"mounts":   mountsComplete,
 	"auth":     authComplete,
 }
