@@ -38,8 +38,15 @@ section after the version it tags).
   device that its audio or video does not work in a vm.
 - macOS: a USB stick is unmounted before the machine gets it; `status` says
   `attached` only once the machine has the device, else why not.
+- Linux: each `vmchamp-notify` pops up again; the desktop only changed the
+  text of the last one without showing it.
 - Saturday's login logo (the cat): its zZ stuck out to the right, so the
   week's dots under it were one column off.
+
+### Internal
+
+- vmchamp's own code says GPL-3.0-only everywhere; the viewer's source and
+  licence notice said "or later". The viewer programs are the same bytes.
 
 ## v0.1.0-beta.4 — 2026-12-19
 

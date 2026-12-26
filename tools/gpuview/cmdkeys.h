@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /*
  * vmchamp-gpuview on macOS: the Cmd keys in the machine. Cmd goes to the
  * guest only with another key, never alone (a tap of Cmd, as in Cmd+Tab,

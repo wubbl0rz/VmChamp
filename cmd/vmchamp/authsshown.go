@@ -179,8 +179,8 @@ func serveSSHAgent(ctx context.Context, p *project.Project, desk *bridge.Desktop
 
 // sshLockNotice is how the bridge tells the user that a lockout began
 // (sshagent.Guard.Notice): a notice that is not urgent, on a Desktop of
-// its own, so each replaces the one of the lockout before and no notice
-// of the machine (vmchamp-notify) takes its place. It does not wait for
+// its own, so each closes the one of the lockout before and no notice
+// of the machine (vmchamp-notify) closes it. It does not wait for
 // the desktop. Tests replace it.
 var sshLockNotice = func(say func(string, ...any)) func(title, body string) {
 	desk := bridge.NewDesktop()

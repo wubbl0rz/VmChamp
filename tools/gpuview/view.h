@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /*
  * vmchamp-gpuview: the interface between the viewer core (gpuview.c: the
  * window, drawing, keyboard, mouse, clipboard; SDL3 only) and a source of

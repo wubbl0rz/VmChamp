@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /*
  * vmchamp-gpuview's source for container machines (and vm machines
  * without a GPU desktop): a VNC server, the machine's Xvnc :20 through

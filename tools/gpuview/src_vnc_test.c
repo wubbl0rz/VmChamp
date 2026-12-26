@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /* The unit test of src_vnc.c's frame handling with a fake rfbClient and a
  * fake core (view_cmd, view_post, view_queued): a server's size beyond
  * MAX_DIM is refused before anything is allocated, and frame data beyond

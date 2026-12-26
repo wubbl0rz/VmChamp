@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /* The unit test of cmdkeys.h, built and run by cmdkeys_test.go. */
 #include <stdio.h>
 #include <stdlib.h>
