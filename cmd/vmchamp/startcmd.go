@@ -72,8 +72,6 @@ func checkRun(cmd string) {
 	case runArgv == nil:
 	case len(runArgv) == 0:
 		commandError(cmd, "no command after --")
-	case detach:
-		commandError(cmd, "--detach and -- COMMAND: give one of them")
 	case startNoViewer: // it holds the forward until Ctrl+C: no session
 		commandError(cmd, "--no-viewer and -- COMMAND: give one of them")
 	}

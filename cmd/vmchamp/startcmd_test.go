@@ -137,11 +137,15 @@ func TestStartRun(t *testing.T) {
 	if m, _ := e.vm.VM(e.ctx, io.Discard, e.p.VM()); m == nil || !m.Running() {
 		t.Errorf("not started: %+v", m)
 	}
+	// -d changes nothing for a command: it runs, then vmchamp ends.
+	if e.run(t, start, "-d", "-m", e.p.Dir, "--", "true"); len(runs) != 2 || !slices.Equal(runs[1], []string{"true"}) {
+		t.Fatalf("with -d: runs %q", runs)
+	}
 	// Plain start still wants a terminal or --detach.
 	if err := start(e.ctx, []string{"-m", e.p.Dir}); err == nil || !strings.Contains(err.Error(), "no terminal for the ssh session") {
 		t.Errorf("start without --: %v", err)
 	}
-	if len(runs) != 1 {
+	if len(runs) != 2 {
 		t.Errorf("runs %q", runs)
 	}
 }
@@ -190,8 +194,6 @@ func TestStartRunUsage(t *testing.T) {
 		code int
 		want string
 	}{
-		{[]string{"start", "-d", "-m", dir, "--", "true"}, 255, "--detach and -- COMMAND: give one of them"},
-		{[]string{"scratch", "-m", "toy", "--detach", "--", "true"}, 255, "--detach and -- COMMAND: give one of them"},
 		{[]string{"start", "--desktop", "--no-viewer", "-m", dir, "--", "true"}, 255, "--no-viewer and -- COMMAND: give one of them"},
 		{[]string{"start", "-m", dir, "--"}, 255, "no command after --"},
 		{[]string{"start", "-t", "-d", "-m", dir}, 2, "--tty goes with -- COMMAND"},

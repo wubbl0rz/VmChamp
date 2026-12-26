@@ -125,8 +125,9 @@ echo hi | vmchamp start -- cat
   stays plain bytes. `-t` (`--tty`) gives it one, for an editor or `top`.
 - It needs no terminal: without one, a question start would ask fails and
   names the flag (`-y`, `--no`). With `--desktop` the desktop's window opens
-  too and stays when the command ends. `--detach` and `--no-viewer` do not go
-  with `--`.
+  too and stays when the command ends; `--no-viewer` does not go with `--`.
+- The machine keeps running after the command, with or without `-d`. To get
+  your prompt back at once, use your shell: `vmchamp start -- make &`.
 - Exit codes: the command's; 255 when vmchamp fails before the command runs
   (a usage error too), when ssh fails, or when the command is killed by a
   signal (as ssh reports it); 130 on Ctrl+C while the machine starts.

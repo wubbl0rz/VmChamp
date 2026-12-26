@@ -849,7 +849,8 @@ func (st *starter) connect() error {
 			return err
 		}
 	}
-	if detach {
+	// -d with a command: no shell, but the command runs as without -d.
+	if detach && runArgv == nil {
 		return nil
 	}
 	return sessionExec(conf, thisSetup().Alias(p.Name), p.Dir == "", runArgv)
