@@ -5,13 +5,14 @@ Start a scratch machine without a project and connect.
 ## Usage
 
 ```text
-Usage: vmchamp scratch [options] [KEY=VALUE...]
+Usage: vmchamp scratch [options] [KEY=VALUE...] [-- COMMAND [ARG...]]
 
-Start a scratch machine (no project, no /work; until vmchamp rm) and
-ssh into its home. A new one takes the KEY=VALUE of setup as its settings.
+Start a scratch machine (no /work; until vmchamp rm) and ssh into its home,
+or run COMMAND there. A new one takes the KEY=VALUE of setup as settings.
 
 Options:
   -d, --detach        start it, no ssh session (needed without a terminal)
+  -t, --tty           with -- COMMAND: give it a terminal (an editor, top)
   -y, --yes           do not ask; a new machine takes the proposed settings
   --no                answer no to each question: keep the machine as it is
   --recreate          rebuild the machine on the newest base; keep the home
@@ -23,7 +24,7 @@ Options:
 
 Examples:
   vmchamp scratch
-  vmchamp scratch -m try
+  vmchamp scratch -m try -- uname -a
   vmchamp scratch -m try -d network=internet distro=fedora
 ```
 
@@ -41,8 +42,10 @@ project. Other commands take its name with `-m`: `vmchamp stop -m try`,
   `vmchamp scratch -m try -d network=internet distro=fedora`. Without a
   terminal one of the two is needed. Later `vmchamp setup -m try KEY=VALUE`
   changes them; scratch refuses `KEY=VALUE` then.
-- Without a terminal, scratch needs `--detach` (no ssh session), and `--yes`
-  where it would ask, as [start](start.md) does. `--no` answers no to each
+- Without a terminal, scratch needs `--detach` (no ssh session) or a command,
+  and `--yes` where it would ask, as [start](start.md) does.
+- `vmchamp scratch -m try -- uname -a` runs a command in its home instead of
+  the shell and exits with its code, as [start](start.md#run-a-command) does. `--no` answers no to each
   question instead and keeps the machine as it is.
 - `--desktop` and `--no-viewer` open its desktop as
   [start](start.md#the-desktop) does: `vmchamp features add -m try desktop`

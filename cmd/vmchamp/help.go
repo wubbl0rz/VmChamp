@@ -146,6 +146,7 @@ func wrapWords(s string, n int) []string {
 var shortFlags = map[string]string{
 	"rm y": "yes", "move y": "yes", "fork y": "yes", "self repair y": "yes", "self uninstall y": "yes",
 	"start y": "yes", "start d": "detach", "scratch y": "yes", "scratch d": "detach",
+	"start t": "tty", "scratch t": "tty",
 }
 
 // newFlags returns command name's flag set; its usage is the help page.
@@ -234,11 +235,11 @@ func flagError(err error) string {
 // usageError reports a wrong command line, points to the help, and exits 2.
 func usageError(f string, a ...any) {
 	ui.Problem(os.Stderr, ui.KindError, fmt.Sprintf(f, a...), "vmchamp --help")
-	os.Exit(2)
+	os.Exit(failCode(2))
 }
 
 // commandError is usageError pointing at command name's help page.
 func commandError(name, f string, a ...any) {
 	ui.Problem(os.Stderr, ui.KindError, fmt.Sprintf(f, a...), "vmchamp "+name+" --help")
-	os.Exit(2)
+	os.Exit(failCode(2))
 }

@@ -112,6 +112,7 @@ func containerMainStory(t *testing.T, m *machine, deadline time.Time) {
 		podmanWithoutFeature(t, m)
 	})
 	st.check("root-login", func(t *testing.T) { rootLogin(t, m) })
+	st.check("start-command", func(t *testing.T) { startCommand(t, m) })
 	st.check("x11-forward", func(t *testing.T) { x11Forward(t, m) })
 	st.check("port-forward", func(t *testing.T) { portForwards(t, m) })
 	st.check("scp-git", func(t *testing.T) { transfers(t, m) })

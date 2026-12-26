@@ -259,6 +259,7 @@ func vmMainStory(t *testing.T, m *machine, deadline time.Time, host bool) {
 	st.check("network-internet", func(t *testing.T) { internetChecks(t, m) })
 	st.check("dns", func(t *testing.T) { internetDNS(t, m) })
 	st.check("root-login", func(t *testing.T) { rootLogin(t, m) })
+	st.check("start-command", func(t *testing.T) { startCommand(t, m) })
 	st.check("x11-forward", func(t *testing.T) { x11Forward(t, m) })
 	if host {
 		st.check("port-forward", func(t *testing.T) { portForwards(t, m) })

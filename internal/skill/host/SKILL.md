@@ -30,6 +30,7 @@ user, never with sudo or as root: it refuses.
 
 ## Run things in the machine
 
+    vmchamp start -- make test                # start if needed, run it in /work
     vmchamp start --detach                    # start (build if needed), no session
     ssh NAME.vmchamp 'cd /work && make test'  # run a command as the user
     ssh root.NAME.vmchamp 'cmd'               # as root (host only; a vmchamp root key)
@@ -41,6 +42,12 @@ user, never with sudo or as root: it refuses.
   command would ask and there is none, it fails with an error that
   names the flag that answers it (`no terminal to answer: …`, then
   `pass --yes`). Plain `start` without a terminal needs `--detach`.
+- `vmchamp start [-m NAME|DIR] -- COMMAND [ARG...]` (scratch too) starts
+  the machine if needed and runs COMMAND in `/work` through the login
+  shell, no terminal needed: stdin, stdout and stderr are the command's
+  (vmchamp's own lines go to stderr), its exit code is vmchamp's; 255
+  means vmchamp or ssh failed before. Each word arrives as given; for
+  pipes or `&&` run `sh -c '…'`. `-t` gives it a terminal.
 - Without saved settings start and scratch fail (`NAME has no settings
   yet and no terminal to ask them: vmchamp start -d -y, or KEY=VALUE`):
   the settings are the user's. Ask the user for them (network mode,

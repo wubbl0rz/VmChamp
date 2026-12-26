@@ -135,11 +135,12 @@ A name group also shows the addresses the DNS of the machine gave lately.`,
 		},
 	},
 	"start": {
-		usage: []string{"start [options] [KEY=VALUE...]"},
-		about: `Start the project machine and connect with ssh, in /work. A new
-one asks its settings, or takes them as the KEY=VALUE of setup.`,
+		usage: []string{"start [options] [KEY=VALUE...] [-- COMMAND [ARG...]]"},
+		about: `Start the project machine and connect with ssh in /work, or run COMMAND
+there. A new one asks its settings, or takes the KEY=VALUE of setup.`,
 		opts: [][2]string{
 			{"-d, --detach", "start it, no ssh session (needed without a terminal)"},
+			{"-t, --tty", "with -- COMMAND: give it a terminal (an editor, top)"},
 			{"-y, --yes", "do not ask; a new machine takes the proposed settings"},
 			{"--no", "answer no to each question: keep the machine as it is"},
 			{"--recreate", "rebuild the machine on the newest base; keep the home"},
@@ -149,17 +150,18 @@ one asks its settings, or takes them as the KEY=VALUE of setup.`,
 			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
 		examples: []string{
-			"vmchamp start -m ~/src/app",
+			"vmchamp start -m ~/src/app -- go test ./...",
 			"vmchamp start -d network=filtered features=docker",
 			"vmchamp start --desktop",
 		},
 	},
 	"scratch": {
-		usage: []string{"scratch [options] [KEY=VALUE...]"},
-		about: `Start a scratch machine (no project, no /work; until vmchamp rm) and
-ssh into its home. A new one takes the KEY=VALUE of setup as its settings.`,
+		usage: []string{"scratch [options] [KEY=VALUE...] [-- COMMAND [ARG...]]"},
+		about: `Start a scratch machine (no /work; until vmchamp rm) and ssh into its home,
+or run COMMAND there. A new one takes the KEY=VALUE of setup as settings.`,
 		opts: [][2]string{
 			{"-d, --detach", "start it, no ssh session (needed without a terminal)"},
+			{"-t, --tty", "with -- COMMAND: give it a terminal (an editor, top)"},
 			{"-y, --yes", "do not ask; a new machine takes the proposed settings"},
 			{"--no", "answer no to each question: keep the machine as it is"},
 			{"--recreate", "rebuild the machine on the newest base; keep the home"},
@@ -170,7 +172,7 @@ ssh into its home. A new one takes the KEY=VALUE of setup as its settings.`,
 		},
 		examples: []string{
 			"vmchamp scratch",
-			"vmchamp scratch -m try",
+			"vmchamp scratch -m try -- uname -a",
 			"vmchamp scratch -m try -d network=internet distro=fedora",
 		},
 	},
