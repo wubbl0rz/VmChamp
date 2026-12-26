@@ -252,7 +252,11 @@ done
 # --- apt ---
 signed --verify "$site/deb/InRelease" || die "deb/InRelease is not signed by the repo key $fpr"
 GNUPGHOME=$home gpg --batch --quiet --output "$work/InRelease.txt" --decrypt "$site/deb/InRelease" 2>/dev/null </dev/null || :
-cmp -s "$work/InRelease.txt" "$site/deb/Release" || die "deb/InRelease does not sign deb/Release's text"
+# Release, or Release and one more "\n" as GnuPG 2.4.9 signs it (good() in
+# tools/repo.sh takes the same; apt reads exactly Release then).
+cmp -s "$work/InRelease.txt" "$site/deb/Release" ||
+	{ cat "$site/deb/Release" && echo; } | cmp -s "$work/InRelease.txt" - ||
+	die "deb/InRelease does not sign deb/Release's text"
 awk '/^SHA256:/ { s = 1; next } /^[^ ]/ { s = 0 } s && NF == 3 { print $1, $2, $3 }' "$site/deb/Release" >"$work/release.sums"
 for f in Packages Packages.gz; do
 	awk -v n="$f" '$3 == n { c++ } END { exit c != 1 }' "$work/release.sums" || die "deb/Release has no SHA256 line for $f"
