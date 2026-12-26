@@ -65,6 +65,39 @@ typedef struct {
 	} held[CK_KEYS];
 } CmdKeys;
 
+/* Whether mods (SDL_Keymod) has a key of mask down, either side, and no
+ * other modifier: mask has the bits of the left and the right key, a person
+ * presses one. */
+static inline bool ck_only(unsigned mods, unsigned mask)
+{
+	return (mods & mask) && !(mods & ~mask);
+}
+
+/* The X11 keysym of a dead key by the accent it gives with a space, 0:
+ * none. */
+static inline uint32_t ck_dead(uint32_t ch)
+{
+	switch (ch) {
+	case '`': return 0xfe50;
+	case 0xb4: return 0xfe51;
+	case '^':
+	case 0x2c6: return 0xfe52;
+	case '~':
+	case 0x2dc: return 0xfe53;
+	case 0xaf: return 0xfe54;
+	case 0x2d8: return 0xfe55;
+	case 0x2d9: return 0xfe56;
+	case 0xa8: return 0xfe57;
+	case 0xb0:
+	case 0x2da: return 0xfe58;
+	case 0x2dd: return 0xfe59;
+	case 0x2c7: return 0xfe5a;
+	case 0xb8: return 0xfe5b;
+	case 0x2db: return 0xfe5c;
+	}
+	return 0;
+}
+
 static inline int ck_vmods(CmdKeys *s, uint8_t want, CkOut *o)
 {
 	static const struct {

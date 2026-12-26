@@ -8,6 +8,7 @@
  * (Ctrl+Cmd+F) keep their keys.
  */
 #import <Cocoa/Cocoa.h>
+#import <Carbon/Carbon.h>
 
 static void strip(NSMenu *m)
 {
@@ -19,6 +20,37 @@ static void strip(NSMenu *m)
 		if ([it hasSubmenu])
 			strip([it submenu]);
 	}
+}
+
+/* The character of a key (raw: SDL's raw code) in the Mac's layout with
+ * these modifiers, 0: none. dead: it is a dead key, the character is its
+ * accent. SDL swaps the codes 10 and 50 of an ISO keyboard: back. */
+uint32_t mac_char(int raw, bool shift, bool caps, bool option, bool *dead)
+{
+	*dead = false;
+	UInt32 type = LMGetKbdType();
+	if ((raw == 10 || raw == 50) && KBGetLayoutType(type) == kKeyboardISO)
+		raw = 60 - raw;
+	TISInputSourceRef in = TISCopyCurrentKeyboardLayoutInputSource();
+	CFDataRef d = in ? TISGetInputSourceProperty(in, kTISPropertyUnicodeKeyLayoutData) : NULL;
+	uint32_t ch = 0;
+	if (d && raw >= 0 && raw < 128) {
+		const UCKeyboardLayout *l = (const UCKeyboardLayout *)CFDataGetBytePtr(d);
+		UInt32 mods = ((shift ? shiftKey : 0) | (caps ? alphaLock : 0) | (option ? optionKey : 0)) >> 8;
+		UInt32 state = 0;
+		UniChar s[8];
+		UniCharCount n = 0;
+		OSStatus e = UCKeyTranslate(l, (UInt16)raw, kUCKeyActionDown, mods, type, 0, &state, 8, &n, s);
+		if (!e && !n && state) {
+			*dead = true;
+			e = UCKeyTranslate(l, kVK_Space, kUCKeyActionDown, 0, type, 0, &state, 8, &n, s);
+		}
+		if (!e && n == 1 && s[0] >= 0x20 && s[0] != 0x7f)
+			ch = s[0];
+	}
+	if (in)
+		CFRelease(in);
+	return ch;
 }
 
 void mac_menu_keys(void)
