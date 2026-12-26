@@ -21,13 +21,14 @@ import (
 // Desktop shows notices to the user of the host (Config.Notice): on the
 // desktop's notification server over D-Bus if there is one, else as OSC
 // 777 on the terminal of the user's ssh login used last, else not at
-// all. One Desktop per machine: each notice on D-Bus replaces the one
-// before, so a flood never stacks up. A Question replaces none and is
-// replaced by none: many servers change a replaced notification in place
-// without showing it again, and a question must be seen.
+// all. One Desktop per machine: each notice on D-Bus closes the one
+// before and is a new one, so a flood never stacks up and each pops up
+// (many servers change a replaced notification, replaces_id, in place
+// without showing it again). A Question closes none and is closed by
+// none.
 type Desktop struct {
 	mu   sync.Mutex
-	last uint32 // the D-Bus id of the notice shown last, 0: none
+	last note // the notice shown last on D-Bus
 
 	popMu   sync.Mutex
 	popOpen bool // a Popup's window is open
@@ -50,8 +51,17 @@ func NewDesktop() *Desktop {
 	return &Desktop{getenv: os.Getenv, connect: dialBus, proc: "/proc", pts: "/dev/pts", runUser: "/run/user", uid: os.Getuid()}
 }
 
-// noticeWait bounds a notice on D-Bus: connecting, asking, showing.
-var noticeWait = 2 * time.Second
+// noticeWait bounds a notice on D-Bus: connecting, asking, closing the
+// one before (within closeWait of it), showing.
+var noticeWait, closeWait = 2 * time.Second, 500 * time.Millisecond
+
+// note is a notification on D-Bus: its id and the unique name of the
+// server that gave it (another one may have given it to another program).
+// The zero note is none.
+type note struct {
+	id    uint32
+	owner string
+}
 
 // Notice shows title and body (NoticeTitle's, NoticeText's) and is the
 // way it went: NoticeDBus, NoticePty and the pty ("pty /dev/pts/3"), or
@@ -59,9 +69,9 @@ var noticeWait = 2 * time.Second
 func (d *Desktop) Notice(title, body string) (way, why string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	id, busWhy := d.onBus(title, body, d.last, false)
+	n, busWhy := d.onBus(title, body, &d.last, false)
 	if busWhy == "" {
-		d.last = id
+		d.last = n
 		return NoticeDBus, ""
 	}
 	pty, ptyWhy := d.onPty(title, body)
@@ -73,16 +83,16 @@ func (d *Desktop) Notice(title, body string) (way, why string) {
 
 // Question shows title and body as Notice does, for a question that
 // waits for the user: on D-Bus a notification of its own each time (it
-// replaces none, no later notice replaces it), urgent (urgency critical,
+// closes none, no later notice closes it), urgent (urgency critical,
 // an icon) and never expiring, so it stands out and stays until end
 // (never nil) takes it away: the question is over, its text of no use.
 // The terminal way (OSC 777) has neither urgency nor an end.
 func (d *Desktop) Question(title, body string) (end func(), way, why string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	id, busWhy := d.onBus(title, body, 0, true)
+	n, busWhy := d.onBus(title, body, nil, true)
 	if busWhy == "" {
-		return func() { d.closeNote(id) }, NoticeDBus, ""
+		return func() { d.closeNote(n.id) }, NoticeDBus, ""
 	}
 	pty, ptyWhy := d.onPty(title, body)
 	if ptyWhy == "" {
@@ -140,51 +150,63 @@ func (d *Desktop) busAddress() string {
 }
 
 // onBus shows the notice on the desktop's notification server, within
-// noticeWait, in place of the one of id replaces (0: none), urgent or
-// not (noticeBus.Notify): its id and "" if it did, else why not. It needs a server that owns
-// the name, or one that D-Bus can start where there is a display
+// noticeWait, urgent or not (noticeBus.Notify): the note and "" if it
+// did, else why not. The note last (nil: none) is closed first and
+// forgotten; one that is gone (the user closed it) or a server slow to
+// close it does not matter. It needs a server that owns the name, or one that D-Bus can start where there is a display
 // (WAYLAND_DISPLAY, DISPLAY): a headless host with only a .service file
 // starts nothing. No actions, sounds or hints but the urgency; markup
 // escaped where the server reads it.
-func (d *Desktop) onBus(title, body string, replaces uint32, urgent bool) (uint32, string) {
+func (d *Desktop) onBus(title, body string, last *note, urgent bool) (note, string) {
 	const none = "no notification server on the session bus"
 	addr := d.busAddress()
 	if addr == "" {
-		return 0, "no session bus"
+		return note{}, "no session bus"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), noticeWait)
 	defer cancel()
 	b, err := d.connect(ctx, addr)
 	if err != nil {
-		return 0, "the session bus does not answer: " + oneLine(err)
+		return note{}, "the session bus does not answer: " + oneLine(err)
 	}
 	defer b.Close()
-	has, err := b.HasOwner(ctx)
+	owner, err := b.Owner(ctx)
 	if err != nil {
-		return 0, "the session bus does not answer: " + oneLine(err)
+		return note{}, "the session bus does not answer: " + oneLine(err)
 	}
-	if !has {
+	if owner == "" {
 		if d.getenv("WAYLAND_DISPLAY") == "" && d.getenv("DISPLAY") == "" {
-			return 0, none
+			return note{}, none
 		}
 		if act, err := b.Activatable(ctx); err != nil || !act {
-			return 0, none
+			return note{}, none
 		}
 	}
 	caps, err := b.Caps(ctx)
 	if err != nil {
-		return 0, "the notification server does not answer: " + oneLine(err)
+		return note{}, "the notification server does not answer: " + oneLine(err)
 	}
 	if slices.Contains(caps, "body-markup") {
 		// The summary too: the spec says plain text, but servers that
 		// read markup in the body may do so there.
 		title, body = escapeMarkup(title), escapeMarkup(body)
 	}
-	id, err := b.Notify(ctx, replaces, title, body, urgent)
-	if err != nil {
-		return 0, "the notification server refused: " + oneLine(err)
+	if last != nil {
+		if last.id != 0 && last.owner == owner {
+			cctx, cancel := context.WithTimeout(ctx, closeWait)
+			_ = b.CloseNote(cctx, last.id)
+			cancel()
+		}
+		*last = note{}
 	}
-	return id, ""
+	id, err := b.Notify(ctx, title, body, urgent)
+	if err != nil {
+		return note{}, "the notification server refused: " + oneLine(err)
+	}
+	if owner == "" { // D-Bus started it just now
+		owner, _ = b.Owner(ctx)
+	}
+	return note{id, owner}, ""
 }
 
 // oneLine is err's text on one line, cut short: for the log.
@@ -194,14 +216,13 @@ func oneLine(err error) string {
 
 // noticeBus is the session bus as onBus uses it.
 type noticeBus interface {
-	HasOwner(ctx context.Context) (bool, error)    // the notification server's name has an owner
+	Owner(ctx context.Context) (string, error)     // who owns the notification server's name, "": nobody
 	Activatable(ctx context.Context) (bool, error) // D-Bus can start one
 	Caps(ctx context.Context) ([]string, error)    // its capabilities
-	// Notify shows a notice in place of the one of id replaces (0:
-	// none) and is its id. Not urgent: urgency normal, no icon, gone
+	// Notify shows a new notice and is its id. Not urgent: urgency normal, no icon, gone
 	// when the server likes. Urgent (a question): urgency critical,
 	// questionIcon, never expiring (CloseNote ends it).
-	Notify(ctx context.Context, replaces uint32, title, body string, urgent bool) (uint32, error)
+	Notify(ctx context.Context, title, body string, urgent bool) (uint32, error)
 	CloseNote(ctx context.Context, id uint32) error // takes a notice away
 	Close() error
 }
@@ -219,9 +240,13 @@ func dialBus(ctx context.Context, addr string) (noticeBus, error) {
 	return godbus{c}, nil
 }
 
-func (g godbus) HasOwner(ctx context.Context) (has bool, err error) {
-	err = g.c.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.NameHasOwner", 0, notifName).Store(&has)
-	return has, err
+func (g godbus) Owner(ctx context.Context) (owner string, err error) {
+	err = g.c.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.GetNameOwner", 0, notifName).Store(&owner)
+	var de dbus.Error
+	if errors.As(err, &de) && de.Name == "org.freedesktop.DBus.Error.NameHasNoOwner" {
+		return "", nil
+	}
+	return owner, err
 }
 
 func (g godbus) Activatable(ctx context.Context) (bool, error) {
@@ -239,14 +264,14 @@ func (g godbus) Caps(ctx context.Context) (caps []string, err error) {
 // icon naming spec, which the desktop's theme draws (no file of ours).
 const questionIcon = "dialog-password"
 
-func (g godbus) Notify(ctx context.Context, replaces uint32, title, body string, urgent bool) (id uint32, err error) {
+func (g godbus) Notify(ctx context.Context, title, body string, urgent bool) (id uint32, err error) {
 	urgency, icon, expire := byte(1), "", int32(-1) // normal, the server's time
 	if urgent {
 		urgency, icon, expire = 2, questionIcon, 0 // critical, never
 	}
 	hints := map[string]dbus.Variant{"urgency": dbus.MakeVariant(urgency)}
 	err = g.c.Object(notifName, notifPath).CallWithContext(ctx, notifName+".Notify", 0,
-		"vmchamp", replaces, icon, title, body, []string{}, hints, expire).Store(&id)
+		"vmchamp", uint32(0), icon, title, body, []string{}, hints, expire).Store(&id)
 	return id, err
 }
 

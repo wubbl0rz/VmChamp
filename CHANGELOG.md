@@ -35,6 +35,8 @@ section after the version it tags).
   device that its audio or video does not work in a vm.
 - macOS: a USB stick is unmounted before the machine gets it; `status` says
   `attached` only once the machine has the device, else why not.
+- Linux: each `vmchamp-notify` pops up again; the desktop only changed the
+  text of the last one without showing it.
 - Saturday's login logo (the cat): its zZ stuck out to the right, so the
   week's dots under it were one column off.
 
