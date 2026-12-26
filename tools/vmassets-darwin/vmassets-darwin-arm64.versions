@@ -6,7 +6,7 @@ vmchamp-usbd source sha256:bb79b4c10b5e842c22630f20f24d7a110cc583db83d5499e8b41b
 sdl3 3.4.22 sha256:60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
 libvncserver 0.9.15 sha256:62352c7795e231dfce044beb96156065a05a05c974e5de9e023d688d8ff675d7
 cmake 4.5.1 sha256:e1fb288543e4eb2a410e385ecebc64323bda51f0205782f2b094ccd5d572ca2d (builds SDL3 and libvncclient)
-vmchamp-gpuview source sha256:4af0543e48e22f65e132d19125c28c8f26ec546c0372588c0220e177b8b2a00b
+vmchamp-gpuview source sha256:c15b53a4eb76b0e7b89603f4d4d040121e50247db3ca0f8de3e384a245eaf3ed
 rustc 1.100.1 (20ddd0171 2026-11-25)
 go version go1.27.5 darwin/arm64
 Apple clang version 21.0.0 (clang-2100.5.3.3)
