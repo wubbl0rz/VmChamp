@@ -10,7 +10,7 @@ import (
 // The Pages workflow: every action pinned by its commit (with the
 // version as a comment), no permissions but the job's three, no
 // secrets, no pull_request trigger, checkout without credentials, the
-// check run from the tag's tools.
+// check run from the tag's tools, by hand from the branch's.
 func TestPagesWorkflow(t *testing.T) {
 	b, err := os.ReadFile("../.github/workflows/pages.yml")
 	if err != nil {
@@ -33,6 +33,7 @@ func TestPagesWorkflow(t *testing.T) {
 		"\nconcurrency:\n  group: pages\n",
 		"  release:\n    types: [published]\n  workflow_dispatch:\n",
 		"          persist-credentials: false\n",
+		"        if: github.event_name == 'workflow_dispatch'\n        run: |\n          git fetch -q --depth 1 origin \"$GITHUB_SHA\"\n          git checkout -q \"$GITHUB_SHA\" -- tools/pages-check.sh tools/repo-site.sh\n",
 		"tools/pages-check.sh --gh \"$GITHUB_REPOSITORY\" \"$TAG\"",
 		"go build -trimpath -o \"$RUNNER_TEMP/bin/minisig\" ./tools/minisig",
 	} {
