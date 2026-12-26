@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /*
  * vmchamp-gpuview on macOS: SDL's menu without the keys of Quit, Hide,
  * Hide Others and Close (Cmd+Q, Cmd+H, Cmd+Alt+H, Cmd+W), so none of them

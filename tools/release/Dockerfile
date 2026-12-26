@@ -634,7 +634,7 @@ RUN --network=none set -e; d=/out/${GOARCH}; mkdir -p $d; cp /vmchamp-gpuview $d
       echo; echo "# dpkg, gpuview stage"; cat /dpkg-gpuview.txt; } > $d/VERSIONS; \
     { echo "Licences of what vmchamp-gpuview links in (vmchamp's THIRD-PARTY.md, \"The viewer"; \
       echo "bundle\"; VERSIONS has every version). vmchamp-gpuview itself is vmchamp's"; \
-      echo "(GPL-3.0-or-later). It links SDL3, GLib, libvncclient and Ubuntu's libffi, PCRE2"; \
+      echo "(GPL-3.0-only). It links SDL3, GLib, libvncclient and Ubuntu's libffi, PCRE2"; \
       echo "and zlib statically, only glibc dynamically; libgcc (GCC) is GPL-3.0-or-later"; \
       echo "WITH GCC-exception-3.1, which asks for nothing here. The source of the GPL and LGPL"; \
       echo "parts is in each release's vmchamp-<version>-sources.tar.xz."; \

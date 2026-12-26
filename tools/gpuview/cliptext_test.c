@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /* The unit test of cliptext.h, built and run by gpuview_cliptext_test.go.
  * No argument: the cases below, "ok" at the end. "check": reads texts
  * from stdin (each a 4-byte little-endian length and its bytes) and prints

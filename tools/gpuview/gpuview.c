@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /*
  * vmchamp-gpuview: shows the screen of a vmchamp machine, with keyboard,
  * mouse and paste. The source of the frames is QEMU's D-Bus display for
