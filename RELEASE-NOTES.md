@@ -5,6 +5,77 @@ then what you can try. Every change is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Unreleased
 
+Everything new since v0.1.0-beta.4: what you need to do, then what you
+can try.
+
+### ⚠️ Before you update
+
+- **Container machines are made anew once**, at their next stop and
+  start: `/work` and your home stay, everything else is rebuilt (Docker
+  data too). vm machines keep their disk; only those with the feature
+  `desktop` or `desktop-gpu` are rebuilt the same way.
+- **`desktop` and `desktop-gpu` no longer go together.** Has a project
+  both, `start` asks you to take one.
+- **apt and dnf users:** the package repos had stayed at beta.2 until
+  December 26. A normal update brings you here.
+
+### ⌨️ The desktop types what you type
+
+- Shift, AltGr and dead keys (`´` `^`) work in the desktop window again.
+  In beta 4 capitals came out small and AltGr+Q gave `q`.
+- Held keys repeat, and the desktop takes your keyboard layout from the
+  first key on.
+- On a Mac the right Option key types the Mac's characters (`|`, `@`,
+  `~`), the left one is Alt. Cmd+C and Cmd+V work in the terminal.
+
+### 🍏 USB on a Mac
+
+- `vmchamp setup` lists devices behind a USB-C hub, and `vmchamp status`
+  says why a device is not attached. Audio and video devices do not work
+  in a vm. Thanks to thurti for testing.
+
+### 📋 Templates: set up once, use again
+
+```bash
+vmchamp setup --save web        # this project's settings and network rules
+vmchamp start --from web        # a new project with them
+```
+
+- `setup --from web` opens the form already filled in; `--from` and Tab
+  shows your templates. Built in: `gpu-desktop`.
+
+### 🐢 arm64 machines on an x86-64 Linux host (experimental)
+
+```bash
+vmchamp setup arch=arm64 distro=debian
+vmchamp start
+```
+
+- Emulated, for testing arm64 builds: about 20 to 30 times slower than
+  your CPU. The first start takes around ten minutes. vm only; nothing
+  is installed on the host.
+
+### 📦 Take a project with you (experimental)
+
+```bash
+vmchamp fork --save myapp.vmchamp
+vmchamp fork --from myapp.vmchamp ~/src/myapp
+```
+
+- Packs the project, its home, settings and network rules into one file;
+  the machine is built anew on the other host. The file holds the ssh
+  keys and logins of the home: keep it private.
+
+### ✨ Also new
+
+- `vmchamp start -- make test` runs one command in the machine and gives
+  you its exit code.
+- `vmchamp ls` and `vmchamp status` show the disk a machine uses.
+- `vmchamp setup` has a `gpu` row under advanced.
+- With network `filtered`, mise installs signed tools such as Codex
+  (rules for `@mise` and `@github`).
+- Every `vmchamp-notify` pops up again on Linux.
+
 ## v0.1.0-beta.4 — 2026-12-19
 
 Everything new since v0.1.0-beta.3: what you need to do, then what you
