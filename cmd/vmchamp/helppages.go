@@ -822,14 +822,14 @@ applies it; /work and the home stay.`,
 	"fork": {
 		usage: []string{
 			"fork [options] [USER@]HOST:DIR",
-			"fork [-m NAME|DIR] [--no-dir] --out FILE",
+			"fork [-m NAME|DIR] [--no-dir] --save FILE",
 			"fork [--yes] --from FILE [DIR]",
 		},
 		about: `EXPERIMENTAL: copy a project with its home, settings and rules to another
-host over ssh, or export it to a file (--out) and import that (--from).`,
+host over ssh, or export it to a file (--save) and import that (--from).`,
 		examples: []string{
 			"vmchamp fork -m myapp me@desktop:~/src/myapp",
-			"vmchamp fork -m myapp --out /mnt/usb/myapp.vmchamp",
+			"vmchamp fork -m myapp --save /mnt/usb/myapp.vmchamp",
 			"vmchamp fork --from /mnt/usb/myapp.vmchamp ~/src/myapp",
 		},
 	},

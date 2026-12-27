@@ -20,7 +20,7 @@
 // way leaves temp dirs listed in a journal (stale.go); the next receive
 // cleans them up.
 //
-// The same stream kept in a file is fork --out's (file.go).
+// The same stream kept in a file is fork --save's (file.go).
 //
 // The project's re-keying on this host (vmchamp move, move
 // --relink) is in rekey.go: what is named by the project's directory.
