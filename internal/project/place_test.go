@@ -106,6 +106,11 @@ func TestCheckPlaceHostFiles(t *testing.T) {
 			os.MkdirAll(feat, 0o700)
 			os.Symlink(filepath.Join(app, "f.toml"), filepath.Join(feat, "f.toml"))
 		}, nil, "is reached through "},
+		{"a template linked into the project", func() {
+			tpl := filepath.Join(home, ".config", "vmchamp", "templates")
+			os.MkdirAll(tpl, 0o700)
+			os.Symlink(filepath.Join(app, "t.toml"), filepath.Join(tpl, "t.toml"))
+		}, nil, "is reached through "},
 		{"groups in a machine's home", func() {
 			os.Symlink(filepath.Join(home, ".local/share/vmchamp/home/k/g"), filepath.Join(home, ".config", "vmchamp", "groups"))
 		}, nil, "the home of a machine on the host"},
