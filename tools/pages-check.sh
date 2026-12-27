@@ -204,7 +204,9 @@ versions=$(words "$debvs" | semsort | awk '{ l[n++] = $0 } END { while (n) print
 
 # --- the repo key: tools/repo-key.pub.asc, alone ---
 mkdir -m 700 "$home"
-GNUPGHOME=$home gpg --batch --quiet --import "$pubkey" 2>/dev/null || die "tools/repo-key.pub.asc is no OpenPGP key"
+# --no-autostart: a public key needs no gpg-agent, and where none is
+# installed (the image repotools) the import would else end with 2.
+GNUPGHOME=$home gpg --batch --quiet --no-autostart --import "$pubkey" 2>/dev/null || die "tools/repo-key.pub.asc is no OpenPGP key"
 fpr=$(GNUPGHOME=$home gpg --batch --with-colons --list-keys 2>/dev/null |
 	awk -F: '$1 == "pub" { p = 1; next } $1 == "fpr" && p { print $10; p = 0 }')
 [ "$(echo "$fpr" | grep -c .)" = 1 ] || die "tools/repo-key.pub.asc must hold one key"
