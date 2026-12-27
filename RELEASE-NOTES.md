@@ -78,6 +78,17 @@ vmchamp fork --from myapp.vmchamp ~/src/myapp
   (rules for `@mise` and `@github`).
 - Every `vmchamp-notify` pops up again on Linux.
 
+### 📦 Which file?
+
+- **Most people need none:** install from the apt or dnf repo or the AUR
+  (see the README), and upgrade with `vmchamp self upgrade`.
+- **By hand:** `vmchamp-linux-amd64` (Linux) or `vmchamp-darwin-arm64`
+  (Mac with Apple Silicon) is the program, one static file. Or take the
+  `.deb` or `.rpm`.
+- `SHA256SUMS` and `SHA256SUMS.minisig2` check a download.
+- The rest (`vmassets`, `viewer`, sources, `THIRD-PARTY-GO.txt`,
+  `vmchamp-repo`) is for builds, licences and the package repos.
+
 ## v0.1.0-beta.4 — 2026-12-19
 
 Everything new since v0.1.0-beta.3: what you need to do, then what you
