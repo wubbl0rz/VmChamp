@@ -26,7 +26,7 @@ func typeAnswer(t *testing.T, text string) {
 	t.Cleanup(func() { stdin = old })
 }
 
-// forkedFile is a file of a project, made by fork --out, and a target
+// forkedFile is a file of a project, made by fork --save, and a target
 // environment in use.
 func forkedFile(t *testing.T, settings string, args ...string) (file string, te forkEnv) {
 	t.Helper()
@@ -55,11 +55,11 @@ func forkedFile(t *testing.T, settings string, args ...string) (file string, te 
 		t.Fatal(err)
 	}
 	file = filepath.Join(t.TempDir(), "x.vmchamp")
-	out, err := plainOut(t, func() error { return forkCmd(t.Context(), append([]string{"-m", p.Dir, "--out", file}, args...)) })
+	out, err := plainOut(t, func() error { return forkCmd(t.Context(), append([]string{"-m", p.Dir, "--save", file}, args...)) })
 	if err != nil {
-		t.Fatalf("--out: %v\n%s", err, out)
+		t.Fatalf("--save: %v\n%s", err, out)
 	}
-	wantSaid(t, "--out", out, "forked app into "+file, "warning: the file is not encrypted, with the ssh keys, tokens and shell history of the home: only you can read it here",
+	wantSaid(t, "--save", out, "forked app into "+file, "warning: the file is not encrypted, with the ssh keys, tokens and shell history of the home: only you can read it here",
 		"vmchamp fork --from x.vmchamp")
 	te = newForkEnv(t, "target")
 	te.use(t)
@@ -223,7 +223,7 @@ func TestForkFilePath(t *testing.T) {
 		t.Chdir(c.cwd)
 		got, err := forkFilePath(p, c.out, now)
 		if got != c.want || (c.err == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), c.err) {
-			t.Errorf("in %s, --out %q: %q, %v; want %q, %q", c.cwd, c.out, got, err, c.want, c.err)
+			t.Errorf("in %s, --save %q: %q, %v; want %q, %q", c.cwd, c.out, got, err, c.want, c.err)
 		}
 	}
 }
@@ -232,11 +232,11 @@ func TestForkFilePath(t *testing.T) {
 func TestForkOutRefused(t *testing.T) {
 	e := fakeProject(t)
 	file := filepath.Join(t.TempDir(), "x")
-	_, err := plainOut(t, func() error { return forkCmd(e.ctx, []string{"-m", e.p.Dir, "--out", file}) })
+	_, err := plainOut(t, func() error { return forkCmd(e.ctx, []string{"-m", e.p.Dir, "--save", file}) })
 	if err == nil || !strings.Contains(err.Error(), "vmchamp stop -m") || exists(file) {
 		t.Errorf("running: %v", err)
 	}
-	if err := forkCmd(e.ctx, []string{"-m", project.LoginName, "--out", file}); !errors.Is(err, errLoginManaged) {
+	if err := forkCmd(e.ctx, []string{"-m", project.LoginName, "--save", file}); !errors.Is(err, errLoginManaged) {
 		t.Errorf("login machine: %v", err)
 	}
 }
@@ -246,17 +246,17 @@ func TestForkMisuse(t *testing.T) {
 	for _, c := range []struct{ args, want string }{
 		{"host:dir", ""},
 		{"--no-dir --vmchamp /x -m app host:dir", ""},
-		{"--out f", ""},
-		{"-m app --no-dir --yes --out f", ""},
+		{"--save f", ""},
+		{"-m app --no-dir --yes --save f", ""},
 		{"--from f", ""},
 		{"--from f dir -y", ""},
 		{"", "say where it goes"},
 		{"a:b c:d", "say where it goes"},
-		{"--out f --from g", "only one of them"},
-		{"--out f host:dir", "leave host:dir out"},
-		{"--out=", "--out: name the file"},
+		{"--save f --from g", "only one of them"},
+		{"--save f host:dir", "leave host:dir out"},
+		{"--save=", "--save: name the file"},
 		{"--from=", "--from: name the file"},
-		{"--out f --vmchamp x", "--vmchamp does not go with --out"},
+		{"--save f --vmchamp x", "--vmchamp does not go with --save"},
 		{"--from f --vmchamp x", "--vmchamp does not go with --from"},
 		{"--from f -m app", "--machine does not go with --from"},
 		{"--from f --machine app", "--machine does not go with --from"},
@@ -271,7 +271,7 @@ func TestForkMisuse(t *testing.T) {
 			t.Errorf("fork %s: %q, want %q", c.args, got, c.want)
 		}
 	}
-	if _, stderr, code := runMain(t, "fork", "--out", "f", "--from", "g"); code != 2 || !strings.Contains(stderr, "vmchamp fork --help") {
+	if _, stderr, code := runMain(t, "fork", "--save", "f", "--from", "g"); code != 2 || !strings.Contains(stderr, "vmchamp fork --help") {
 		t.Errorf("exit %d: %s", code, stderr)
 	}
 }

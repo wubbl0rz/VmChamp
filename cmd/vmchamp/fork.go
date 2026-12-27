@@ -31,7 +31,7 @@ import (
 type forkOpts struct {
 	noDir, yes bool
 	vmchamp    string
-	out, from  string
+	save, from string
 	machine    *string
 }
 
@@ -40,7 +40,7 @@ func forkFlags() (*forkOpts, *flag.FlagSet) {
 	fl := newFlags("fork")
 	fl.StringVar(&o.from, "from", "", "set up the project of `FILE` here")
 	fl.BoolVar(&o.noDir, "no-dir", false, "leave the directory out; the target has it already")
-	fl.StringVar(&o.out, "out", "", "write to `FILE` (new, or a directory), not to a host")
+	fl.StringVar(&o.save, "save", "", "write to `FILE` (new, or a directory), not to a host")
 	fl.BoolVar(&o.yes, "yes", false, "do not ask")
 	fl.BoolVar(&o.yes, "y", false, "")
 	fl.StringVar(&o.vmchamp, "vmchamp", "vmchamp", "run vmchamp at `PATH` on the target")
@@ -74,7 +74,7 @@ func splitTarget(s string) (host, dir string, err error) {
 }
 
 // forkMisuse is why the options given and the words rest are none of
-// fork's three forms (to HOST:DIR, --out FILE, --from FILE [DIR]), "" if
+// fork's three forms (to HOST:DIR, --save FILE, --from FILE [DIR]), "" if
 // they are one.
 func forkMisuse(given map[string]bool, o *forkOpts, rest []string) string {
 	unfit := func(form string, names ...string) string {
@@ -86,43 +86,43 @@ func forkMisuse(given map[string]bool, o *forkOpts, rest []string) string {
 		return ""
 	}
 	switch {
-	case given["out"] && given["from"]:
-		return "--out writes a file, --from reads one: only one of them"
-	case given["out"] && o.out == "":
-		return "--out: name the file"
+	case given["save"] && given["from"]:
+		return "--save writes a file, --from reads one: only one of them"
+	case given["save"] && o.save == "":
+		return "--save: name the file"
 	case given["from"] && o.from == "":
 		return "--from: name the file"
-	case given["out"] && len(rest) > 0:
-		return "--out writes a file here: leave " + rest[0] + " out"
-	case given["out"]:
-		return unfit("--out", "vmchamp")
+	case given["save"] && len(rest) > 0:
+		return "--save writes a file here: leave " + rest[0] + " out"
+	case given["save"]:
+		return unfit("--save", "vmchamp")
 	case given["from"] && len(rest) > 1:
 		return "--from takes one directory at most, after the file"
 	case given["from"]:
 		return unfit("--from", "machine", "no-dir", "vmchamp")
 	case len(rest) != 1:
-		return "say where it goes: [USER@]HOST:DIR, or --out FILE; or --from FILE"
+		return "say where it goes: [USER@]HOST:DIR, or --save FILE; or --from FILE"
 	}
 	return ""
 }
 
 // forkCmd is "vmchamp fork [options] [-m NAME|DIR] [USER@]HOST:DIR", with
-// --out FILE into a file (forkOut), with --from FILE [DIR] out of one
+// --save FILE into a file (forkSave), with --from FILE [DIR] out of one
 // (forkFrom).
 func forkCmd(ctx context.Context, args []string) error {
 	o, fl := forkFlags()
 	rest := parseInterspersed(fl, args)
 	given := map[string]bool{}
 	fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	if len(rest) == 2 && !given["out"] && !given["from"] {
+	if len(rest) == 2 && !given["save"] && !given["from"] {
 		oldMachineArg(ctx, "fork", rest[0], rest[1:])
 	}
 	if why := forkMisuse(given, o, rest); why != "" {
 		commandError("fork", "%s", why)
 	}
 	switch {
-	case given["out"]:
-		return forkOut(ctx, o)
+	case given["save"]:
+		return forkSave(ctx, o)
 	case given["from"]:
 		return forkFrom(ctx, o.from, strings.Join(rest, ""), o.yes)
 	}
@@ -330,7 +330,7 @@ type forkSrc struct {
 	groups   []string
 	features []string
 	git      string // gitPending: entries of .git that go along unchecked
-	file     bool   // into a file (--out), not to another host
+	file     bool   // into a file (--save), not to another host
 }
 
 func (f *forkSrc) bytes() int64 {

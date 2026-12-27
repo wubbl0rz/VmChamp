@@ -1,7 +1,7 @@
 # vmchamp fork (experimental)
 
 Copy a project to another host over ssh, or into a file: export it with
-`--out`, import it with `--from`.
+`--save`, import it with `--from`.
 
 > [!CAUTION]
 > Experimental: it works, but rough edges remain.
@@ -10,31 +10,31 @@ Copy a project to another host over ssh, or into a file: export it with
 
 ```text
 Usage: vmchamp fork [options] [USER@]HOST:DIR
-       vmchamp fork [-m NAME|DIR] [--no-dir] --out FILE
+       vmchamp fork [-m NAME|DIR] [--no-dir] --save FILE
        vmchamp fork [--yes] --from FILE [DIR]
 
 EXPERIMENTAL: copy a project with its home, settings and rules to another
-host over ssh, or export it to a file (--out) and import that (--from).
+host over ssh, or export it to a file (--save) and import that (--from).
 
 Options:
   --from FILE             set up the project of FILE here
   -m, --machine NAME|DIR  the machine, not the one of this directory
   --no-dir                leave the directory out; the target has it already
-  --out FILE              write to FILE (new, or a directory), not to a host
+  --save FILE             write to FILE (new, or a directory), not to a host
   --vmchamp PATH          run vmchamp at PATH on the target
   -y, --yes               do not ask
   -h, --help              show this help
 
 Examples:
   vmchamp fork -m myapp me@desktop:~/src/myapp
-  vmchamp fork -m myapp --out /mnt/usb/myapp.vmchamp
+  vmchamp fork -m myapp --save /mnt/usb/myapp.vmchamp
   vmchamp fork --from /mnt/usb/myapp.vmchamp ~/src/myapp
 ```
 
 The three forms:
 
 - `vmchamp fork HOST:DIR`: to a host that runs vmchamp, over ssh.
-- `vmchamp fork --out FILE` (export): into a file, for a host that is not
+- `vmchamp fork --save FILE` (export): into a file, for a host that is not
   there yet, or as a backup.
 - `vmchamp fork --from FILE [DIR]` (import): set up the project of such a file
   on this host.
@@ -88,7 +88,7 @@ One ssh connection runs `vmchamp internal fork-receive` on the target. The
 target puts parts in place only when all arrived; a cut connection leaves it as
 it was, so run fork again. Files belong to the target's user.
 
-### Into a file: --out
+### Into a file: --save
 
 > [!WARNING]
 > The file is not encrypted. It holds the home: ssh keys, tokens, logins (`gh`,

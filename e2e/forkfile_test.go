@@ -14,7 +14,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestForkFile is fork --out and --from on vm and docker (Debian): a
+// TestForkFile is fork --save and --from on vm and docker (Debian): a
 // running machine and the login machine are refused; the file is 0600 and
 // holds the project directory, the home, the settings and the rules.
 // After rm, a cut off or changed file changes nothing in a second setup;
@@ -45,15 +45,15 @@ func forkFileStory(t *testing.T, b string) {
 	m.start(t, buildTimeout)
 	m.sh(t, "echo work > /work/w && echo home > ~/h && chmod 600 ~/h && ln -s h ~/l && sudo touch /etc/only-in-machine")
 	file := filepath.Join(t.TempDir(), "x.vmchamp")
-	out, err := m.run(t, cmdTimeout, "fork", "--out", file)
-	wantRefused(t, "--out of a running machine", out, err, "stop")
-	out, err = m.run(t, cmdTimeout, "fork", "-m", "vmchamp-auth", "--out", file)
-	wantRefused(t, "--out of the login machine", out, err, "vmchamp-auth")
+	out, err := m.run(t, cmdTimeout, "fork", "--save", file)
+	wantRefused(t, "--save of a running machine", out, err, "stop")
+	out, err = m.run(t, cmdTimeout, "fork", "-m", "vmchamp-auth", "--save", file)
+	wantRefused(t, "--save of the login machine", out, err, "vmchamp-auth")
 	if _, err := os.Lstat(file); err == nil {
 		t.Error("a refused fork left a file")
 	}
 	m.must(t, cmdTimeout, "stop")
-	m.must(t, startTimeout, "fork", "--out", file)
+	m.must(t, startTimeout, "fork", "--save", file)
 	fi, err := os.Stat(file)
 	if err != nil {
 		t.Fatal(err)
