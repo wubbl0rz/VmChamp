@@ -6,6 +6,12 @@ section after the version it tags).
 
 ## Unreleased
 
+### Changed
+
+- A machine's network process (netd) runs confined: the part that handles the
+  machine's traffic reads no files of yours, starts no program and reaches
+  no ssh agent, D-Bus or Docker socket. Takes effect at the next start.
+
 ## v0.1.0-beta.5 — 2026-12-27
 
 ### New
@@ -26,9 +32,6 @@ section after the version it tags).
 
 ### Changed
 
-- A machine's network process (netd) runs confined: the part that handles the
-  machine's traffic reads no files of yours, starts no program and reaches
-  no ssh agent, D-Bus or Docker socket. Takes effect at the next start.
 - Features `desktop` and `desktop-gpu` no longer go together (two
   desktops; `start --desktop` showed only the GPU one): setup refuses the
   pair, the form locks the other.
