@@ -71,6 +71,12 @@ func FeaturesDir() (string, error) {
 	return configPath("features")
 }
 
+// TemplatesDir holds the user's own setup templates, <name>.toml each
+// (settings.ParseTemplate).
+func TemplatesDir() (string, error) {
+	return configPath("templates")
+}
+
 // GroupsFile is the user's global groups of network rules
 // (egress.GlobalSource), usable by every project's rules.
 func GroupsFile() (string, error) {

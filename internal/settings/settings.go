@@ -133,6 +133,10 @@ type Settings struct {
 	// whatever DOCKER_HOST says. "": not recorded yet. VMs have neither.
 	Engine, EngineHost string
 
+	// Template names the template the settings started from (setup --from),
+	// "" none: only for status, they may differ from it since.
+	Template string
+
 	// Taken over from the host into the machine (plan.Setup, at every start);
 	// "" leaves each out.
 	GitName, GitEmail string
@@ -341,7 +345,7 @@ var engineKeys = map[string]bool{"engine": true, "engine_host": true}
 
 // managedKeys are the keys vmchamp keeps itself, not setup: the file
 // has them last, under managedComment; setup KEY=VALUE refuses them.
-var managedKeys = map[string]bool{"engine": true, "engine_host": true, "clone_id": true}
+var managedKeys = map[string]bool{"engine": true, "engine_host": true, "clone_id": true, "template": true}
 
 // keyKinds are the TOML types of the keys' values.
 var keyKinds = map[string]tomlkv.Kind{
@@ -353,6 +357,7 @@ var keyKinds = map[string]tomlkv.Kind{
 	"clone_id": tomlkv.String, "sudo": tomlkv.Bool, "clipboard": tomlkv.String, "notify": tomlkv.String,
 	"auth": tomlkv.List, "ssh_keys": tomlkv.List,
 	"git_name": tomlkv.String, "git_email": tomlkv.String,
+	"template": tomlkv.String,
 }
 
 func (s *Settings) pairs() [][2]string {
@@ -383,6 +388,7 @@ func (s *Settings) pairs() [][2]string {
 		{"ssh_keys", strings.Join(s.SSHKeys, ",")},
 		{"git_name", s.GitName},
 		{"git_email", s.GitEmail},
+		{"template", s.Template},
 	}
 }
 
@@ -615,6 +621,11 @@ func (s *Settings) setText(k, v string) (err error) {
 		s.GitName = v
 	case "git_email":
 		s.GitEmail = v
+	case "template":
+		if v != "" && !project.ValidName(v) {
+			err = fmt.Errorf("%q is not a template's name", v)
+		}
+		s.Template = v
 	default:
 		err = unknownKey()
 	}

@@ -80,6 +80,9 @@ func checkAnswer(cmd string) {
 // that has none yet (ensureSettings); nil if none are given.
 var startPairs []string
 
+// startFromName is --from's value; startFrom the template it names.
+var startFromName string
+
 // detach (--detach, -d): no ssh session, start ends at the ready line.
 var detach bool
 
@@ -91,6 +94,7 @@ func startFlags(name string) *flag.FlagSet {
 	fl.BoolVar(&detach, "d", false, "")
 	fl.BoolVar(&startYes, "yes", false, "do not ask; a new machine takes the proposed settings")
 	fl.BoolVar(&startYes, "y", false, "")
+	fl.StringVar(&startFromName, "from", "", "a new machine takes the settings of the template `NAME`")
 	fl.BoolVar(&startNo, "no", false, "answer no to each question: keep the machine as it is")
 	fl.BoolVar(&startDesktop, "desktop", false, "open the machine desktop in a viewer too (feature desktop)")
 	fl.BoolVar(&startNoViewer, "no-viewer", false, "with --desktop: no viewer, only forward the desktop until Ctrl+C")
@@ -130,8 +134,12 @@ func start(ctx context.Context, args []string) error {
 // outdated machine, so start does not ask again.
 func startArgs(ctx context.Context, args []string, replace bool) error {
 	args = splitRun(args)
+	checkFromValue("start", args)
 	p, home, pairs, err := loadPairs(ctx, startFlags("start"), args)
 	if err != nil {
+		return err
+	}
+	if startFrom, err = loadFrom("start", startFromName); err != nil {
 		return err
 	}
 	startPairs = pairs
@@ -148,6 +156,7 @@ func startArgs(ctx context.Context, args []string, replace bool) error {
 func scratch(ctx context.Context, args []string) error {
 	fl := startFlags("scratch")
 	args = splitRun(args)
+	checkFromValue("scratch", args)
 	pos, pairs := splitPairs(parseInterspersed(fl, args))
 	if len(pos) > 0 {
 		if project.ValidName(pos[0]) {
@@ -163,6 +172,10 @@ func scratch(ctx context.Context, args []string) error {
 		return reservedScratch(name)
 	}
 	checkPairs(fl.Name(), pairs)
+	var err error
+	if startFrom, err = loadFrom("scratch", startFromName); err != nil {
+		return err
+	}
 	startPairs = pairs
 	checkAnswer("scratch")
 	if err := needSession("scratch", machineOpt(name)); err != nil {
