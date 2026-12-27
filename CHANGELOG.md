@@ -6,14 +6,19 @@ section after the version it tags).
 
 ## Unreleased
 
+## v0.1.0-beta.5 — 2026-12-27
+
 ### New
 
+- Setup templates: `vmchamp setup --save NAME` keeps the settings and network
+  rules of a project, `--from NAME` (setup, start, scratch) starts another from
+  them; `gpu-desktop` is built in. More: guide/setup.md.
 - arm64 vm machines on an amd64 Linux host, emulated (`vmchamp setup arch=arm64`, experimental, slow): for testing arm64 builds; the emulator is built in (+19 MB).
 - `vmchamp start -- COMMAND` (and `scratch`): start the machine if needed and
   run a command in it instead of the shell, with its exit code. More: `vmchamp start --help`.
 - `vmchamp ls` has a `disk` column, containers included; `status` a `disk`
   line with the home on the host. JSON in `unattended ls` and `status`.
-- `vmchamp fork --out FILE` exports a project (directory, home, settings,
+- `vmchamp fork --save FILE` exports a project (directory, home, settings,
   rules) to a file, `fork --from FILE [DIR]` imports it (experimental).
 - The setup form has a `gpu` row under advanced (`off`/`native`, with
   `gpu memory` below it while native); locked with the reason where a
@@ -39,6 +44,10 @@ section after the version it tags).
   is Alt. Cmd+C and Cmd+V work in the desktop's terminal.
 - The VNC desktop's window (Linux and macOS): Shift and AltGr type their
   characters again; capitals came out small, AltGr+Q as `q`.
+- The VNC desktop's window on Linux: dead keys work (German `´` `e` gives
+  `é`, `^` and a space `^`); they typed nothing.
+- The VNC desktop gets the layout of a Linux host too (it stayed `us`, and the
+  first `ü` or `´` was lost), and a held key repeats (Linux and macOS).
 - macOS: `vmchamp setup` lists USB devices behind a hub too, and says at a
   device that its audio or video does not work in a vm.
 - macOS: a USB stick is unmounted before the machine gets it; `status` says

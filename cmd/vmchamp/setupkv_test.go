@@ -148,7 +148,7 @@ func TestSetupCompletion(t *testing.T) {
 	if slices.Contains(got, "features=docker,docker") || !slices.Contains(got, "features=docker,mise") || slices.Contains(got, "features=docker,none") {
 		t.Errorf("features=docker,: %q", got)
 	}
-	if got := words("--"); !slices.Equal(got, []string{"--machine", "--help"}) {
+	if got := words("--"); !slices.Equal(got, []string{"--from", "--save", "--yes", "--machine", "--help"}) {
 		t.Errorf("--: %q", got)
 	}
 	// -m with a path-like word: the shell completes directories (pathCands).

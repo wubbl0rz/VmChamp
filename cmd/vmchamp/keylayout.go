@@ -39,18 +39,31 @@ func xkbOfMac(id string) guest.Keyboard {
 }
 
 // layoutCommand sets kb on the machine's desktop, "" for none (or one
-// guest.ParseKeyboard refuses: it goes to a shell). lv3:ralt_switch: the
+// guest.ParseKeyboard refuses: it goes to a shell). An xkeyboard-config
+// without the variant gives the plain layout, one without the layout
+// keeps what the desktop has. Without setxkbmap (AlmaLinux 9, Arch)
+// xkbcomp loads it, which Xvnc itself needs. lv3 (a Mac's host): the
 // right Option key picks the third level in every layout (Norwegian's Mac
-// variant leaves it Alt). An xkeyboard-config without the variant gives
-// the plain layout; a machine without setxkbmap keeps its own.
-func layoutCommand(kb guest.Keyboard) string {
-	if _, err := guest.ParseKeyboard(kb.String()); err != nil {
+// variant leaves it Alt); elsewhere the layout says what the right Alt is.
+func layoutCommand(kb guest.Keyboard, lv3 bool) string {
+	if _, err := guest.ParseKeyboard(kb.String()); err != nil || kb.Layout == "" {
 		return ""
 	}
-	set := "setxkbmap -option lv3:ralt_switch -layout " + kb.Layout
-	cmd := fmt.Sprintf("command -v setxkbmap >/dev/null || exit 0; export DISPLAY=:%d; ", guest.DesktopDisplay)
-	if kb.Variant != "" {
-		cmd += set + " -variant " + kb.Variant + " 2>/dev/null || "
+	set, option := "setxkbmap", ""
+	if lv3 {
+		set, option = "setxkbmap -option lv3:ralt_switch", "+level3(ralt_switch)"
 	}
-	return cmd + set + " -variant ''"
+	comp := func(symbols string) string {
+		return `echo 'xkb_keymap { xkb_keycodes { include "evdev+aliases(qwerty)" }; xkb_types { include "complete" }; ` +
+			`xkb_compat { include "complete" }; xkb_symbols { include "pc+` + symbols + `+inet(evdev)` + option + `" }; };' | ` +
+			fmt.Sprintf("xkbcomp -w0 -I/usr/share/X11/xkb - :%d", guest.DesktopDisplay)
+	}
+	bySet := []string{set + " -layout " + kb.Layout + " -variant ''"}
+	byComp := []string{comp(kb.Layout)}
+	if kb.Variant != "" {
+		bySet = append([]string{set + " -layout " + kb.Layout + " -variant " + kb.Variant}, bySet...)
+		byComp = append([]string{comp(kb.Layout + "(" + kb.Variant + ")")}, byComp...)
+	}
+	return fmt.Sprintf("export DISPLAY=:%d; { if command -v setxkbmap; then %s; else %s; fi; } >/dev/null 2>&1 || true",
+		guest.DesktopDisplay, strings.Join(bySet, " || "), strings.Join(byComp, " || "))
 }

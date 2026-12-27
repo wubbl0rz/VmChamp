@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -22,24 +23,66 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
-// setup asks the project's settings again, proposing the saved ones;
-// KEY=VALUE pairs set those keys without asking.
-func setup(ctx context.Context, args []string) error {
+// setupOpts are setup's options.
+type setupOpts struct {
+	from, save, machine *string
+	yes                 *bool
+}
+
+func setupFlags() (*flag.FlagSet, setupOpts) {
 	fl := newFlags("setup")
-	machine := machineFlag(fl)
+	var o setupOpts
+	o.from = fl.String("from", "", fromUsage)
+	o.save = fl.String("save", "", "save the settings and rules of the project as the template `NAME`")
+	o.yes = fl.Bool("yes", false, "do not ask: save without the form")
+	fl.BoolVar(o.yes, "y", false, "")
+	o.machine = machineFlag(fl)
+	return fl, o
+}
+
+// setup asks the project's settings again, proposing the saved ones, or
+// with --from a template's; KEY=VALUE pairs set those keys without asking,
+// --yes saves what the form would propose. --save makes a template instead.
+func setup(ctx context.Context, args []string) error {
+	fl, opts := setupFlags()
+	machine := opts.machine
+	checkFromValue("setup", args)
 	rest, pairs := splitPairs(parseInterspersed(fl, args))
 	if len(rest) > 0 {
 		oldMachineArg(ctx, "setup", rest[0], append(rest[1:], pairs...))
 		commandError("setup", "unexpected arguments %q: settings go as KEY=VALUE", rest)
 	}
 	checkPairs("setup", pairs)
+	saving := false
+	fl.Visit(func(f *flag.Flag) { saving = saving || f.Name == "save" })
+	if saving && (*opts.from != "" || pairs != nil) {
+		commandError("setup", "--save saves the settings as they are: without --from and KEY=VALUE")
+	}
+	from, err := loadFrom("setup", *opts.from)
+	if err != nil {
+		return err
+	}
+	if from != nil {
+		if mode, ok := untilStopPair(pairs); ok {
+			commandError("setup", "network=%s%s is for a running machine, it does not go with --from", mode, settings.UntilStopSuffix)
+		}
+	}
+	if *opts.yes && pairs == nil {
+		pairs = []string{} // what the form would propose, as it is
+	}
 	p, err := targetOf(ctx, *machine, targetOpts{rename: pairValue(pairs, "name")})
 	if err != nil {
 		return err
 	}
 	engine.SetLockOwner("setup " + p.Name)
+	if saving {
+		if err := checkPlace(ctx, p); err != nil {
+			return err
+		}
+		return saveTemplate(ctx, p, *opts.save, *opts.yes)
+	}
 	if pairs == nil && !canForm() {
-		return errors.New(setupNeedsTerminal(p))
+		return errors.New(setupNeedsTerminal(p, from))
 	}
 	if err := checkPlace(ctx, p); err != nil {
 		return err
@@ -56,7 +99,7 @@ func setup(ctx context.Context, args []string) error {
 		ui.Warn(os.Stdout, "%v", err)
 		cur = nil
 	}
-	if mode, ok := onlyNetworkPair(pairs); ok && cur != nil {
+	if mode, ok := onlyNetworkPair(pairs); ok && cur != nil && from == nil {
 		if until, ok := settings.ParseUntilStop(mode); ok {
 			// The running machine alone, until it stops; the setting stays.
 			return networkUntilStop(ctx, termOut(), p, until)
@@ -100,7 +143,7 @@ func setup(ctx context.Context, args []string) error {
 		}
 		return o, ""
 	}
-	s, choice, err := runSetup(ctx, p, cur, pairs, formOffer)
+	s, choice, err := runSetup(ctx, p, cur, from, pairs, formOffer)
 	if err != nil {
 		return err
 	}
@@ -323,7 +366,7 @@ func onlyDevices(cur, s *settings.Settings) bool {
 		return false
 	}
 	c := *cur
-	c.Devices, c.Timezone, c.Locale = s.Devices, s.Timezone, s.Locale
+	c.Devices, c.Timezone, c.Locale, c.Template = s.Devices, s.Timezone, s.Locale, s.Template
 	if s.Backend == engine.BackendContainer {
 		c.CPUs, c.MemMiB, c.DiskGiB = s.CPUs, s.MemMiB, s.DiskGiB // a container has no sizes
 	}
@@ -335,7 +378,7 @@ func onlyNetwork(cur, s *settings.Settings) bool {
 		return false
 	}
 	c := *cur
-	c.Network, c.Timezone, c.Locale = s.Network, s.Timezone, s.Locale
+	c.Network, c.Timezone, c.Locale, c.Template = s.Network, s.Timezone, s.Locale, s.Template
 	return c.Equal(*s)
 }
 
@@ -484,8 +527,8 @@ func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings
 		return nil, err
 	}
 	if s != nil {
-		if startPairs != nil {
-			return nil, settingsSavedError(p, startPairs)
+		if startPairs != nil || startFrom != nil {
+			return nil, settingsSavedError(p, startFrom, startPairs)
 		}
 		h := settings.DetectHost()
 		if notes := s.Fit(h); len(notes) > 0 {
@@ -503,7 +546,7 @@ func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings
 		if pairs == nil {
 			pairs = []string{} // the proposal as it is
 		}
-		s, _, err := runSetup(ctx, p, nil, pairs, nil)
+		s, _, err := runSetup(ctx, p, nil, startFrom, pairs, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -515,20 +558,23 @@ func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings
 		// No silent defaults: backend, network, ... are the user's choice.
 		return nil, noSettingsError(p)
 	}
-	return startAfterSetup(runSetup(ctx, p, nil, nil, firstSetupOffer))
+	return startAfterSetup(runSetup(ctx, p, nil, startFrom, nil, firstSetupOffer))
 }
 
-// settingsSavedError is start's (scratch's) error for KEY=VALUE when p
-// has settings already: setup changes them.
-func settingsSavedError(p *project.Project, pairs []string) error {
-	line := "vmchamp setup" + hereOpt(p)
+// settingsSavedError is start's (scratch's) error for KEY=VALUE or --from
+// when p has settings already: setup changes them.
+func settingsSavedError(p *project.Project, from *settings.Template, pairs []string) error {
+	line, what := "vmchamp setup"+hereOpt(p), "KEY=VALUE sets"
+	if from != nil {
+		line, what = line+" --from "+from.Name, "--from sets"
+	}
 	for _, a := range pairs {
 		if !restWord.MatchString(a) {
 			a = shellWord(a)
 		}
 		line += " " + a
 	}
-	return fmt.Errorf("%s has settings already, KEY=VALUE sets only those of a new machine: %s changes them", p.Name, ui.Cyan(line))
+	return fmt.Errorf("%s has settings already, %s only those of a new machine: %s changes them", p.Name, what, ui.Cyan(line))
 }
 
 // firstSetupOffer is the offer of the first setup from start or scratch:
@@ -555,11 +601,14 @@ var errSavedOnly = errors.New("saved, not started")
 func canForm() bool { return canAsk() && ui.Live() }
 
 // setupNeedsTerminal is setup's error without the form: settings then
-// come as KEY=VALUE.
-func setupNeedsTerminal(p *project.Project) string {
+// come as KEY=VALUE, a template's (from) with --yes.
+func setupNeedsTerminal(p *project.Project, from *settings.Template) string {
 	cmd := "vmchamp setup"
 	if otherProject(p) != "" {
 		cmd += machineOpt(p.Dir)
+	}
+	if from != nil {
+		return "the setup form needs a terminal, or take the template as it is: " + cmd + " --from " + from.Name + " --yes"
 	}
 	return "the setup form needs a terminal, or give settings: " + cmd + " KEY=VALUE…"
 }
@@ -570,6 +619,9 @@ func noSettingsError(p *project.Project) error {
 	line := "vmchamp start" + hereOpt(p)
 	if p.Dir == "" {
 		line = "vmchamp scratch" + machineOpt(p.Name)
+	}
+	if startFrom != nil {
+		line += " --from " + startFrom.Name
 	}
 	fix := line + " -d -y"
 	if runArgv != nil {
@@ -588,8 +640,9 @@ func outOfRange(p *project.Project, notes []string) string {
 // runSetup asks the settings, proposing cur (nil: host defaults), and
 // saves them. It also asks the name (sets p.Name) unless nameFixed. pairs
 // (KEY=VALUE) are set on the proposal without asking; otherwise it needs
-// a terminal.
-func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, pairs []string, formOffer func(*settings.Settings) (offer, string)) (*settings.Settings, formChoice, error) {
+// a terminal. The template from, if any, is applied to the proposal first,
+// and its rules added once the settings are saved.
+func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, from *settings.Template, pairs []string, formOffer func(*settings.Settings) (offer, string)) (*settings.Settings, formChoice, error) {
 	choice := choiceAsk
 	h := settings.DetectHost()
 	h.Git = isGitRepo(p.Dir)
@@ -625,17 +678,39 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 	if !fixed {
 		name = freeName(p.Name, taken)
 	}
+	s = settings.Proposal(propose, h)
+	says := "" // what the template does, for before the save
+	if from != nil {
+		before := s
+		if s, err = fromTemplate(from, s, h, pairs); err != nil {
+			return nil, choiceAsk, err
+		}
+		keeps, err := keepsRules(p, from)
+		if err != nil {
+			return nil, choiceAsk, err
+		}
+		s.Template = from.Name
+		says = "from template " + from.Name + ui.Aside(templateSays(from, s.Network))
+		if keeps {
+			says += " not added"
+		}
+		if cur != nil {
+			ks := settings.TemplateChanges(from, &before, &s)
+			says += ui.Aside("changes " + cmp.Or(strings.Join(ks, ", "), "nothing"))
+		}
+	}
 	if pairs != nil {
-		s = settings.Proposal(propose, h)
 		if name, err = setPairs(&s, h, pairs, name, fixed, taken); err != nil {
 			return nil, choiceAsk, err
+		}
+		if says != "" {
+			fmt.Printf("%s  %s\n", ui.Bold(name), says)
 		}
 		p.Name = name
 	} else {
 		if !canForm() {
-			return nil, choiceAsk, errors.New(setupNeedsTerminal(p)) // the callers check it first
+			return nil, choiceAsk, errors.New(setupNeedsTerminal(p, from)) // the callers check it first
 		}
-		s = settings.Proposal(propose, h)
 		h.Running = setupRunning(ctx, p, cur != nil)
 		// The buttons follow the rows: a new size may make a restart.
 		var choices []formChoice
@@ -649,7 +724,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 			return bs
 		}
 		var pressed int
-		if name, pressed, err = setupForm(ctx, &s, h, p, name, fixed, taken, cur != nil, buttons); err != nil {
+		if name, pressed, err = setupForm(ctx, &s, h, p, name, fixed, taken, cur != nil, says, buttons); err != nil {
 			return nil, choiceAsk, err
 		}
 		choice = choices[min(pressed, len(choices)-1)]
@@ -673,6 +748,13 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 	}
 	if err := s.Save(path, where); err != nil {
 		return nil, choiceAsk, err
+	}
+	if from != nil {
+		// Before anything runs on the settings: filtered without its rules
+		// opens nothing.
+		if err := addTemplateRules(p, from); err != nil {
+			return nil, choiceAsk, fmt.Errorf("settings saved, but not the rules of template %s: %w", from.Name, err)
+		}
 	}
 	if err := recordEngine(ctx, p, &s, path, where); err != nil {
 		return nil, choiceAsk, err
@@ -813,11 +895,14 @@ func checkName(a string, taken func(string) string) error {
 
 // setupForm is the terminal setup dialog: name and settings as one
 // ui.Form with buttons, and p's custom setup's row last; pressed is the
-// button's index. edit: s was saved before.
-func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, p *project.Project, name string, fixed bool, taken func(string) string, edit bool, buttons func() []ui.Button) (_ string, pressed int, _ error) {
+// button's index. edit: s was saved before; about: more for the title.
+func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, p *project.Project, name string, fixed bool, taken func(string) string, edit bool, about string, buttons func() []ui.Button) (_ string, pressed int, _ error) {
 	title := "proposed settings"
 	if edit {
 		title = "settings"
+	}
+	if about != "" {
+		title += " " + ui.Plain(about)
 	}
 	row := ui.Row{Label: "name", Value: func() string { return name }}
 	if fixed {
@@ -942,6 +1027,11 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 	}
 	if len(s.Auth) > 0 || all {
 		kv("logins", loginsText(s))
+	}
+	if s.Template != "" {
+		kv("template", s.Template+ui.Aside("the settings started from it, they may differ"))
+	} else if all {
+		kv("template", ui.Dim("-"))
 	}
 	return ls
 }

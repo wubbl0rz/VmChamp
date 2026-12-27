@@ -182,11 +182,12 @@ func checkDir(dir, home, ssh string, others []Other) error {
 }
 
 // hostFiles are the files and dirs vmchamp or netd read or write again
-// later for p, the features dir's entries and ssh's included.
+// later for p, the entries of the features and templates dirs and ssh's
+// included.
 func (p *Project) hostFiles(ssh string) ([]string, error) {
 	var files []string
 	for _, f := range []func() (string, error){
-		ConfigDir, CacheDir, DataDir, KeysDir, ConfigFile, FeaturesDir, GroupsFile, GlobalMountsFile,
+		ConfigDir, CacheDir, DataDir, KeysDir, ConfigFile, FeaturesDir, TemplatesDir, GroupsFile, GlobalMountsFile,
 		p.SettingsFile, p.RulesFile, p.CustomFile, p.BlockedFile, p.GitSeenFile, p.MountsFile,
 		p.BridgeLogFile, p.BridgeLockFile, p.MachineLockFile,
 	} {
@@ -197,10 +198,14 @@ func (p *Project) hostFiles(ssh string) ([]string, error) {
 		files = append(files, path)
 	}
 	files = append(files, filepath.Join(ssh, "config"), filepath.Join(ssh, "vmchamp"))
-	if feat, err := FeaturesDir(); err == nil {
-		ents, _ := os.ReadDir(feat)
+	for _, d := range []func() (string, error){FeaturesDir, TemplatesDir} {
+		dir, err := d()
+		if err != nil {
+			return nil, err
+		}
+		ents, _ := os.ReadDir(dir)
 		for _, e := range ents {
-			files = append(files, filepath.Join(feat, e.Name()))
+			files = append(files, filepath.Join(dir, e.Name()))
 		}
 	}
 	return files, nil

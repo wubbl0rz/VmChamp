@@ -1,6 +1,6 @@
 package main
 
-// vmchamp fork --from sets up the project of a file of fork --out on this
+// vmchamp fork --from sets up the project of a file of fork --save on this
 // host, with the receiving end of a fork over ssh. The file is untrusted:
 // whoever made it chose its settings, rules, custom setup and features, so
 // this leaves out what would hand the machine this host's

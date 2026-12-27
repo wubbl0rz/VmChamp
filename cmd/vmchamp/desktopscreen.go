@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -93,12 +94,14 @@ func screenViewerArgs(sock, title string, clip []string) []string {
 }
 
 // setDesktopLayout gives the machine's desktop (display :20, its screen
-// or Xvnc) the host's keyboard layout (macOS only so far): the viewer
-// sends keys by position, the guest's layout reads them, the host's as on
-// the host (layoutCommand). A failure is a warning.
+// or Xvnc) the host's keyboard layout, at each start --desktop, also one
+// that runs already. A Mac vm's screen gets keys by position and reads
+// them by its layout. Xvnc goes by the characters, but one its layout
+// lacks it adds only when it is typed, and the first is lost. A failure of
+// ssh is a warning.
 func setDesktopLayout(ctx context.Context, conf, alias string) {
 	kb := hostKeyboardLayout()
-	cmd := layoutCommand(kb)
+	cmd := layoutCommand(kb, runtime.GOOS == "darwin")
 	if cmd == "" {
 		return
 	}

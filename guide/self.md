@@ -32,7 +32,7 @@ Examples:
 
 | directory | holds |
 |---|---|
-| `~/.config/vmchamp` | config, project settings, network rules, custom setups, groups, features, the records of ssh keys (`ssh-keys/`, no secret) |
+| `~/.config/vmchamp` | config, project settings, network rules, custom setups, templates, groups, features, the records of ssh keys (`ssh-keys/`, no secret) |
 | `~/.cache/vmchamp` (on a Mac `~/Library/Caches/vmchamp`) | base disks, downloads, logs, the vm tools |
 | `~/.local/share/vmchamp` | the machine homes, the root key, the notes of `vmchamp auth` (`auth/`, no secret) |
 | `/run/user/UID/vmchamp` (on a Mac `~/Library/Caches/vmchamp-run`) | sockets and locks while machines run, the vmchamp ssh agent; on Linux gone after a reboot |

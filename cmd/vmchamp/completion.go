@@ -222,8 +222,18 @@ func setupComplete(ctx context.Context, w io.Writer, words []string) {
 	cur, prev := words[len(words)-1], words[:len(words)-1]
 	var cs []cand
 	defer func() { writeCands(w, cs, cur) }()
+	if ts, ok := templateComplete(words); ok {
+		cs = ts
+		return
+	}
 	if strings.HasPrefix(cur, "-") {
-		cs = []cand{machineOptCand, {"--help", "show help"}}
+		fl, _ := setupFlags()
+		fl.VisitAll(func(f *flag.Flag) {
+			if f.Usage != "" && f.Name != "machine" {
+				cs = append(cs, cand{"--" + f.Name, compOneLine(f.Usage)})
+			}
+		})
+		cs = append(cs, machineOptCand, cand{"--help", "show help"})
 		return
 	}
 	cs = kvCands(cur, prev, setupKV(func() *settings.Settings { return savedSettings(ctx, arg) }))
@@ -270,6 +280,10 @@ func startComplete(scratch bool) func(ctx context.Context, w io.Writer, words []
 		prev := words[:len(words)-1]
 		var cs []cand
 		defer func() { writeCands(w, cs, cur) }()
+		if ts, ok := templateComplete(words); ok {
+			cs = ts
+			return
+		}
 		if strings.HasPrefix(cur, "-") {
 			startFlags(name).VisitAll(func(f *flag.Flag) {
 				if f.Usage != "" { // not a short name (-d, -y, -m)
@@ -350,6 +364,9 @@ func ownFlags(name string) *flag.FlagSet {
 	switch name {
 	case "start", "scratch":
 		return startFlags(name)
+	case "setup":
+		fl, _ := setupFlags()
+		return fl
 	case "status":
 		fl, _, _ := statusFlags()
 		return fl

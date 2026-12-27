@@ -104,6 +104,8 @@ uint32_t mac_char(int raw, bool shift, bool caps, bool option, bool *dead);
 #include "scancode.h"
 #endif
 #include "wlshm.h"
+#include "hostkeys.h"
+#include "repeat.h"
 
 #define PROG "vmchamp-gpuview"
 #define USAGE \
@@ -1837,8 +1839,11 @@ static void wheel(int b)
 	src->button(b, false);
 }
 
+static Repeat RP; /* the held key that repeats */
+
 static void release_all(void)
 {
+	RP.evdev = 0;
 	for (unsigned k = 0; k < sizeof(V.keys) * 8; k++)
 		if (V.keys[k / 8] & (1 << (k % 8)))
 			key(k, 0, false);
@@ -1905,10 +1910,25 @@ static uint32_t keysym_of(SDL_Keycode k)
 	return 0;
 }
 
+#ifndef __APPLE__
+/* The keysym of a dead key (hostkeys.h), 0: it is none. SDL has no key code
+ * for it. */
+static uint32_t dead_key(const SDL_KeyboardEvent *k)
+{
+	unsigned m = (k->mod & SDL_KMOD_SHIFT ? HK_SHIFT : 0) | (k->mod & SDL_KMOD_CAPS ? HK_CAPS : 0) |
+		(k->mod & SDL_KMOD_MODE ? HK_LEVEL3 : 0) | (k->mod & SDL_KMOD_LEVEL5 ? HK_LEVEL5 : 0);
+	if (V.wayland)
+		return hk_dead_wayland(k->raw, m);
+	return hk_dead_x11(SDL_GetPointerProperty(SDL_GetWindowProperties(V.win), SDL_PROP_WINDOW_X11_DISPLAY_POINTER,
+		NULL), k->raw, m);
+}
+#endif
+
 /* The keysym of a key event with the modifiers that are down: Shift+7 is
  * "/" on a German host. Xvnc goes by it, not by the key's position: a "7"
  * with Shift down gives a 7 (it lifts Shift for it). Ctrl, Alt and Cmd
- * change nothing; on a Mac only the right Option key picks a character. */
+ * change nothing; on a Mac only the right Option key picks a character. A
+ * dead key is its dead keysym: the machine composes the character. */
 static uint32_t keysym_event(const SDL_KeyboardEvent *k)
 {
 	uint32_t s = keysym_of(k->key), m = 0;
@@ -1923,6 +1943,8 @@ static uint32_t keysym_event(const SDL_KeyboardEvent *k)
 #else
 	m = keysym_of(SDL_GetKeyFromScancode(k->scancode,
 		k->mod & (SDL_KMOD_SHIFT | SDL_KMOD_CAPS | SDL_KMOD_MODE | SDL_KMOD_LEVEL5), false));
+	if (!m && k->down)
+		m = dead_key(k);
 #endif
 	return m ? m : s;
 }
@@ -2508,10 +2530,23 @@ static void on_key(const SDL_KeyboardEvent *k)
 {
 	if (fullscreen_key(k))
 		return;
-	if (k->repeat)
-		return; /* the guest repeats itself */
 	unsigned ev = evdev_of(k);
+	if (k->repeat) {
+		/* as it was pressed; none while a paste waits */
+		if (src->repeat && !paste_gen && rp_repeats(&RP, ev))
+			src->repeat(ev, V.syms[ev]);
+		return;
+	}
 	uint32_t sym = keysym_event(k);
+	if (!k->down)
+		rp_up(&RP, ev);
+#ifdef __APPLE__
+	else /* with Cmd: another key goes to the guest (cmdkeys.h) */
+		rp_down(&RP, ev, sym, is_paste_key(k) || (k->mod & SDL_KMOD_GUI));
+#else
+	else
+		rp_down(&RP, ev, sym, is_paste_key(k));
+#endif
 	/* A paste key: the host's text first, the keys wait for it. */
 	bool start = k->down && !paste_gen && !V.no_clip && (paste_argv || clip_on || src->clipboard) &&
 		is_paste_key(k);
@@ -3029,6 +3064,12 @@ int main(int argc, char **argv)
 	S.debug = dbg && !strcmp(dbg, "1");
 	if (!open_window())
 		return 1;
+#ifndef __APPLE__
+	/* The keymap, for the dead keys: only a VNC server goes by keysyms. */
+	if (V.wayland && src == &src_vnc && !hk_wayland_init(SDL_GetPointerProperty(SDL_GetWindowProperties(V.win),
+						     SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, NULL)))
+		fprintf(stderr, "warning: dead keys do nothing here · libxkbcommon and libwayland 1.20 or newer needed\n");
+#endif
 	/* The window's icon (Wayland: xdg-toplevel-icon, X11: _NET_WM_ICON);
 	 * no .desktop file is written anywhere. */
 	SDL_Surface *icon = SDL_CreateSurfaceFrom(128, 128, SDL_PIXELFORMAT_ABGR8888, (void *)icon128_rgba, 128 * 4);
@@ -3092,5 +3133,8 @@ int main(int argc, char **argv)
 	surf_clear(&heap);
 	if (V.wls)
 		wls_quit();
+#ifndef __APPLE__
+	hk_wayland_quit();
+#endif
 	return V.status;
 }

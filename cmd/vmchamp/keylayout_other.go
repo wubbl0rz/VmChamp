@@ -4,5 +4,5 @@ package main
 
 import "github.com/wubbl0rz/VmChamp/internal/guest"
 
-// hostKeyboardLayout: only macOS's vm machines have a screen of their own.
-func hostKeyboardLayout() guest.Keyboard { return guest.Keyboard{} }
+// hostKeyboardLayout is the layout this host's desktop or system is set to.
+func hostKeyboardLayout() guest.Keyboard { return hostKeyboard() }

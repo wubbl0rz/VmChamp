@@ -74,6 +74,7 @@ The project machine, seen from the host.
 - `outdated`: what makes it outdated, empty if current
 - `resize`: what the next start resizes
 - `newer_base`: a newer base is ready; `newer_base_snoozed`
+- `template`: the template the settings started from, if any
 - `network`: the mode; `network_until_stop` while a switch until the machine
   stops is in force (`vmchamp setup network=internet-until-stop`): `mode` now,
   `then` at its next start
