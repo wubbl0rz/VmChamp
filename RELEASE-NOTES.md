@@ -13,8 +13,6 @@ can try.
 ### 📦 Which file?
 
 - 🐧 **Linux:** [vmchamp-linux-amd64](https://github.com/wubbl0rz/VmChamp/releases/download/v0.1.0-beta.5/vmchamp-linux-amd64)
-  · [.deb](https://github.com/wubbl0rz/VmChamp/releases/download/v0.1.0-beta.5/vmchamp_0.1.0-beta.5_amd64.deb)
-  · [.rpm](https://github.com/wubbl0rz/VmChamp/releases/download/v0.1.0-beta.5/vmchamp-0.1.0-beta.5-1.x86_64.rpm)
 - 🍏 **Mac** (Apple Silicon): [vmchamp-darwin-arm64](https://github.com/wubbl0rz/VmChamp/releases/download/v0.1.0-beta.5/vmchamp-darwin-arm64)
 - **Better:** the [apt or dnf repo or the AUR](https://github.com/wubbl0rz/VmChamp/blob/master/guide/install.md);
   upgrade with `vmchamp self upgrade`.
