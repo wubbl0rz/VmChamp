@@ -81,7 +81,7 @@ func openCache(dir string, maxGiB int) error {
 	if len(machines) > 0 {
 		fmt.Printf("e2e: cache: removed %d machines of earlier runs\n", len(machines))
 	}
-	if used := fileUsage(filepath.Join(vm, "builder", "data.raw")); used > int64(maxGiB)<<30 {
+	if used := fileUsage(filepath.Join(vm, "vmchamp-builder", "data.raw")); used > int64(maxGiB)<<30 {
 		if pruneBuilderData(dir) {
 			fmt.Printf("e2e: cache: removed the builder's data disk (%d GiB, above %s=%d)\n", used>>30, envCacheMax, maxGiB)
 		}
@@ -94,7 +94,7 @@ func openCache(dir string, maxGiB int) error {
 		}
 	}
 	fmt.Printf("e2e: cache %s: %d base disks (%d MiB), builder data %d MiB\n", dir, len(bases), size>>20,
-		fileUsage(filepath.Join(vm, "builder", "data.raw"))>>20)
+		fileUsage(filepath.Join(vm, "vmchamp-builder", "data.raw"))>>20)
 	return nil
 }
 

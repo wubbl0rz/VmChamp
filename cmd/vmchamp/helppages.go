@@ -812,12 +812,17 @@ applies it; /work and the home stay.`,
 		},
 	},
 	"fork": {
-		usage: []string{"fork [options] [USER@]HOST:DIR"},
-		about: `EXPERIMENTAL: copy the project with its home, settings and rules to
-another host over ssh. Ask first; the project here stays.`,
+		usage: []string{
+			"fork [options] [USER@]HOST:DIR",
+			"fork [-m NAME|DIR] [--no-dir] --out FILE",
+			"fork [--yes] --from FILE [DIR]",
+		},
+		about: `EXPERIMENTAL: copy a project with its home, settings and rules to another
+host over ssh, or export it to a file (--out) and import that (--from).`,
 		examples: []string{
 			"vmchamp fork -m myapp me@desktop:~/src/myapp",
-			"vmchamp fork --no-dir -m ~/src/app desktop:src/app",
+			"vmchamp fork -m myapp --out /mnt/usb/myapp.vmchamp",
+			"vmchamp fork --from /mnt/usb/myapp.vmchamp ~/src/myapp",
 		},
 	},
 }
