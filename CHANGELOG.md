@@ -38,6 +38,8 @@ section after the version it tags).
   characters again; capitals came out small, AltGr+Q as `q`.
 - The VNC desktop's window on Linux: dead keys work (German `´` `e` gives
   `é`, `^` and a space `^`); they typed nothing.
+- The VNC desktop gets the layout of a Linux host too (it stayed `us`, and the
+  first `ü` or `´` was lost), and a held key repeats (Linux and macOS).
 - macOS: `vmchamp setup` lists USB devices behind a hub too, and says at a
   device that its audio or video does not work in a vm.
 - macOS: a USB stick is unmounted before the machine gets it; `status` says

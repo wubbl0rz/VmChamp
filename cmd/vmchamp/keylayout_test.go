@@ -30,18 +30,33 @@ func TestXkbOfMac(t *testing.T) {
 	}
 }
 
-// The Mac's variant first, the plain layout where the machine has none;
-// nothing a shell would read goes in.
+// The variant first, the plain layout where the machine has none, xkbcomp
+// where there is no setxkbmap; never a failure, and nothing a shell would
+// read goes in.
 func TestLayoutCommand(t *testing.T) {
-	c := layoutCommand(guest.Keyboard{Layout: "de", Variant: "mac"})
-	if !strings.HasSuffix(c, "setxkbmap -option lv3:ralt_switch -layout de -variant mac 2>/dev/null || setxkbmap -option lv3:ralt_switch -layout de -variant ''") {
-		t.Errorf("de:mac: %s", c)
+	has := func(c string, want ...string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(c, w) {
+				t.Errorf("no %q in\n%s", w, c)
+			}
+		}
+		if !strings.HasSuffix(c, "|| true") {
+			t.Errorf("it can fail: %s", c)
+		}
 	}
-	if c := layoutCommand(guest.Keyboard{Layout: "pl"}); strings.Contains(c, "2>/dev/null ||") || !strings.HasSuffix(c, "-layout pl -variant ''") {
-		t.Errorf("pl: %s", c)
+	has(layoutCommand(guest.Keyboard{Layout: "de", Variant: "mac"}, true),
+		"then setxkbmap -option lv3:ralt_switch -layout de -variant mac || setxkbmap -option lv3:ralt_switch -layout de -variant ''; else",
+		`"pc+de(mac)+inet(evdev)+level3(ralt_switch)"`, `"pc+de+inet(evdev)+level3(ralt_switch)"`)
+	c := layoutCommand(guest.Keyboard{Layout: "us", Variant: "intl"}, false)
+	has(c, "then setxkbmap -layout us -variant intl || setxkbmap -layout us -variant ''; else", `"pc+us(intl)+inet(evdev)"`)
+	if strings.Contains(c, "ralt_switch") {
+		t.Errorf("the right Alt of a Linux host: %s", c)
 	}
+	c = layoutCommand(guest.Keyboard{Layout: "pl"}, false)
+	has(c, "then setxkbmap -layout pl -variant ''; else", `"pc+pl+inet(evdev)"`)
 	for _, kb := range []guest.Keyboard{{}, {Layout: "de;id"}, {Layout: "de", Variant: "$(id)"}} {
-		if c := layoutCommand(kb); c != "" {
+		if c := layoutCommand(kb, false); c != "" {
 			t.Errorf("%+v: %s", kb, c)
 		}
 	}

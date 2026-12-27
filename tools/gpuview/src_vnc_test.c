@@ -87,6 +87,37 @@ int main(void)
 	EXPECT(posted == 2 && last_len == 3);
 	on_cut(&cl, "x\0", 2);
 	EXPECT(posted == 3 && last_len == 1);
+
+	/* repeats: a server that does not answer gets REPEAT_MAX, then none until
+	 * it sends the pixel asked for; the release always goes */
+	int s[2];
+	char buf[4096];
+	EXPECT(socketpair(AF_UNIX, SOCK_STREAM, 0, s) == 0);
+	fcntl(s[1], F_SETFL, O_NONBLOCK);
+	cl.sock = s[0];
+	memset(&cl.supportedMessages, 0xff, sizeof(cl.supportedMessages));
+	N.cl = &cl;
+	N.tail = &N.head;
+	cl.width = cl.height = 100;
+	cl.frameBuffer = calloc(1, 100 * 100 * 4);
+	const int one = sz_rfbKeyEventMsg + sz_rfbFramebufferUpdateRequestMsg;
+	op_key(30, 'a', true);
+	for (int i = 0; i < 100; i++)
+		op_repeat(30, 'a');
+	op_key(30, 'a', false);
+	drain();
+	EXPECT(read(s[1], buf, sizeof(buf)) == 2 * sz_rfbKeyEventMsg + REPEAT_MAX * one);
+	EXPECT(buf[0] == rfbKeyEvent && buf[1] == 1);
+	on_update(&cl, 50, 50, 10, 10); /* another rect is no answer */
+	op_repeat(30, 'a');
+	drain();
+	EXPECT(read(s[1], buf, sizeof(buf)) < 0);
+	on_update(&cl, 0, 0, 1, 1);
+	op_repeat(30, 'a');
+	drain();
+	EXPECT(read(s[1], buf, sizeof(buf)) == one && buf[0] == rfbKeyEvent && buf[1] == 1);
+	free(cl.frameBuffer);
+
 	if (fails)
 		return 1;
 	printf("ok\n");

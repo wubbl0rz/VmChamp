@@ -81,6 +81,9 @@ typedef struct {
 	/* A key: evdev is the Linux key code, keysym the X11 keysym of what
 	 * the host's layout gives (0 unknown). */
 	void (*key)(unsigned evdev, uint32_t keysym, bool down);
+	/* The host repeats a held key (repeat.h), keysym as it was pressed;
+	 * NULL: the guest repeats it itself. */
+	void (*repeat)(unsigned evdev, uint32_t keysym);
 	void (*button)(int b, bool down);
 	void (*abs)(int x, int y); /* guest pixels */
 	void (*rel)(int dx, int dy);
