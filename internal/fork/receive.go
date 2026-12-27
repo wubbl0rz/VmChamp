@@ -23,6 +23,12 @@ import (
 // directory) and what it knows there.
 type Place struct {
 	Host string // the target in the messages: TargetMark (tests: a name)
+	// FromFile: the project comes from a file on this host
+	// (File.Receive), which the messages then say.
+	FromFile bool
+	// Confirm, if not nil, is asked after Check and before a part is
+	// read; its error ends the receive, nothing changed.
+	Confirm func(*Plan) error
 	// Dir is the project directory there (ResolveDir), "" for a
 	// scratch machine.
 	Dir                               string
@@ -76,6 +82,16 @@ func ResolveDir(raw, home string) (string, error) {
 	return raw, nil
 }
 
+// words are what the messages of a fork over ssh and from a file differ in.
+type words struct{ there, your, yours string }
+
+func (pl *Place) words() words {
+	if pl.FromFile {
+		return words{"here", "the file's", "the file's"}
+	}
+	return words{"there", "your", "yours"}
+}
+
 // Plan is what Check found the target will do.
 type Plan struct {
 	Groups   GroupPlan
@@ -85,6 +101,13 @@ type Plan struct {
 
 // room is what a part of n bytes needs free: a twentieth more and 64 MiB.
 func room(n int64) int64 { return n + n/20 + 64<<20 }
+
+// roomFiles is the most entries a part announced with n may bring.
+func roomFiles(n int) int { return n + n/20 + 1024 }
+
+// maxPart bounds what a manifest may announce (1 PiB, 2^40 entries): room
+// must not overflow.
+const maxPart = 1 << 50
 
 // Check is the target's look before anything comes; it changes nothing.
 // It refuses: another project with the name; the project there already
@@ -98,6 +121,7 @@ func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 	if !project.ValidName(m.Name) || project.Reserved(m.Name) {
 		return nil, &RemoteError{Msg: fmt.Sprintf("%q is not a machine name", m.Name)}
 	}
+	word := pl.words()
 	where := m.Name
 	if pl.Dir != "" {
 		where = pl.Dir
@@ -112,10 +136,14 @@ func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 	if !m.Scratch {
 		fi, err := os.Lstat(pl.Dir)
 		switch {
+		case m.NoDir && err != nil && pl.FromFile:
+			return nil, &RemoteError{Msg: fmt.Sprintf("there is no %s: the file is without the project directory (--no-dir), so it must be there already", pl.Dir)}
 		case m.NoDir && err != nil:
 			return nil, &RemoteError{Msg: fmt.Sprintf("%s has no %s: with --no-dir it must be there already", pl.Host, pl.Dir)}
 		case m.NoDir && !fi.IsDir():
 			return nil, &RemoteError{Msg: fmt.Sprintf("%s on %s is not a directory", pl.Dir, pl.Host)}
+		case !m.NoDir && err == nil && pl.FromFile:
+			return nil, &RemoteError{Msg: fmt.Sprintf("%s is there already, and fork never writes into it: name another directory", pl.Dir)}
 		case !m.NoDir && err == nil:
 			return nil, &RemoteError{Msg: fmt.Sprintf("%s has %s already, and fork never writes into it: pass --no-dir if it is this project, else name another directory", pl.Host, pl.Dir)}
 		case !m.NoDir && !errors.Is(err, fs.ErrNotExist):
@@ -151,7 +179,10 @@ func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 	})
 	for _, n := range sortedKeys(p.Features.Add) {
 		if _, err := guest.ParseFeature(n, []byte(p.Features.Add[n])); err != nil {
-			return nil, &RemoteError{Msg: fmt.Sprintf("your feature %s does not read on %s (%v): upgrade vmchamp there to %s or newer", n, pl.Host, err, m.Version)}
+			return nil, &RemoteError{Msg: fmt.Sprintf("%s feature %s does not read on %s (%v): upgrade vmchamp %s to %s or newer", word.your, n, pl.Host, err, word.there, m.Version)}
+		}
+		if _, ok := guest.BuiltinSource(n); ok {
+			return nil, &RemoteError{Msg: fmt.Sprintf("%s feature %s has the name of a built-in one on %s: rename it", word.your, n, pl.Host)}
 		}
 	}
 	var clash []string
@@ -160,11 +191,11 @@ func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 		clash = append(clash, "the feature "+f)
 	}
 	if len(clash) > 0 {
-		return nil, &RemoteError{Msg: fmt.Sprintf("%s has its own %s, different from yours, and fork never changes them: make them the same, or rename yours", pl.Host, strings.Join(clash, ", "))}
+		return nil, &RemoteError{Msg: fmt.Sprintf("%s has its own %s, different from %s, and fork never changes them: make them the same, or rename yours", pl.Host, strings.Join(clash, ", "), word.yours)}
 	}
 	if m.Rules != nil && pl.RulesErrors != nil {
 		if errs := pl.RulesErrors(*m.Rules, p.Groups.Add, p.Features.Add); len(errs) > m.RulesErrors {
-			return nil, &RemoteError{Msg: fmt.Sprintf("the network rules do not read on %s (%v): upgrade vmchamp there to %s or newer", pl.Host, errs[0], m.Version)}
+			return nil, &RemoteError{Msg: fmt.Sprintf("the network rules do not read on %s (%v): upgrade vmchamp %s to %s or newer", pl.Host, errs[0], word.there, m.Version)}
 		}
 	}
 	for _, g := range p.Groups.Add {
@@ -242,6 +273,9 @@ func Receive(in io.Reader, out io.Writer, version string, place func(*Manifest) 
 		if pt.Name != PartHome && pt.Name != PartDir || slices.IndexFunc(m.Parts[:i], func(q Part) bool { return q.Name == pt.Name }) >= 0 {
 			return refuse(fmt.Errorf("the manifest: part %q", pt.Name))
 		}
+		if pt.Bytes < 0 || pt.Bytes > maxPart || pt.Files < 0 || int64(pt.Files) > maxPart>>10 {
+			return refuse(fmt.Errorf("the manifest: part %q of %d bytes, %d files", pt.Name, pt.Bytes, pt.Files))
+		}
 	}
 	pl, err := place(&m)
 	if err != nil {
@@ -257,6 +291,11 @@ func Receive(in io.Reader, out io.Writer, version string, place func(*Manifest) 
 	}
 	for _, d := range cleaned {
 		plan.Notes = append(plan.Notes, "removed "+d+", left by a fork that broke off")
+	}
+	if pl.Confirm != nil {
+		if err := pl.Confirm(plan); err != nil {
+			return refuse(err)
+		}
 	}
 	if err := writeLine(out, Reply{OK: true, Proto: Proto, Version: version, Notes: plan.Notes, Dir: pl.Dir}); err != nil {
 		return err
@@ -288,8 +327,8 @@ func Receive(in io.Reader, out io.Writer, version string, place func(*Manifest) 
 		if err != nil {
 			return refuse(err)
 		}
-		if _, err := Unpack(br, tmp, room(pt.Bytes)); err != nil {
-			if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+		if _, err := unpack(br, tmp, room(pt.Bytes), roomFiles(pt.Files)); err != nil {
+			if !pl.FromFile && (errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF)) {
 				return refuse(fmt.Errorf("the connection broke while the %s was sent; nothing changed on %s: fork again", partWords(pt.Name), pl.Host))
 			}
 			return refuse(fmt.Errorf("nothing changed on %s: the %s: %w", pl.Host, partWords(pt.Name), err))

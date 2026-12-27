@@ -101,7 +101,8 @@ func sameGroup(a, b egress.Group) bool {
 }
 
 // AppendGroups is the target's groups file with gs added at its end,
-// under a comment that says where they came from.
+// under a comment that says where they came from: from, a host's name as
+// the other side gave it (hostWord).
 func AppendGroups(target string, gs []egress.Group, from string) string {
 	if len(gs) == 0 {
 		return target
@@ -114,9 +115,21 @@ func AppendGroups(target string, gs []egress.Group, from string) string {
 	if target != "" {
 		b.WriteString("\n")
 	}
-	fmt.Fprintf(&b, "# from %s (vmchamp fork)\n", from)
+	fmt.Fprintf(&b, "# from %s (vmchamp fork)\n", hostWord(from))
 	b.WriteString(egress.FormatGroups(gs))
 	return b.String()
+}
+
+// hostWord is s as one word of a comment: a newline in it would write
+// groups of its own into the file.
+func hostWord(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '_' {
+			return r
+		}
+		return -1
+	}, s)
+	return cmpOr(s[:min(len(s), 64)], "another host")
 }
 
 // FeaturePlan is what the target does with the user's own features

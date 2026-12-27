@@ -13,6 +13,8 @@ section after the version it tags).
   run a command in it instead of the shell, with its exit code. More: `vmchamp start --help`.
 - `vmchamp ls` has a `disk` column, containers included; `status` a `disk`
   line with the home on the host. JSON in `unattended ls` and `status`.
+- `vmchamp fork --out FILE` exports a project (directory, home, settings,
+  rules) to a file, `fork --from FILE [DIR]` imports it (experimental).
 - The setup form has a `gpu` row under advanced (`off`/`native`, with
   `gpu memory` below it while native); locked with the reason where a
   GPU cannot be.
@@ -50,6 +52,8 @@ section after the version it tags).
 
 - vmchamp's own code says GPL-3.0-only everywhere; the viewer's source and
   licence notice said "or later". The viewer programs are the same bytes.
+- Live suite: its cap on the kept cache's builder disk works again (it
+  looked in the dir of the old builder name); `start -d -- COMMAND` is checked.
 
 ## v0.1.0-beta.4 — 2026-12-19
 
