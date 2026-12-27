@@ -1,6 +1,6 @@
 package fork
 
-// A file of a fork (vmchamp fork --out, --from) is what the source sends
+// A file of a fork (vmchamp fork --save, --from) is what the source sends
 // to a target, kept: no second format. Its first line is "vmchamp-fork-file
 // <Proto>", then comes the stream (hello, Manifest, parts) as zstd, then
 // the footer, the sha256 of all before it. A file cut off or changed is

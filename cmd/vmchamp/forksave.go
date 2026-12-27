@@ -1,6 +1,6 @@
 package main
 
-// vmchamp fork --out writes what fork would send to a host into a file
+// vmchamp fork --save writes what fork would send to a host into a file
 // (package fork, file.go), for a host that is not there yet; fork --from
 // (forkfrom.go) reads it.
 
@@ -19,8 +19,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// forkOut is "vmchamp fork [-m NAME|DIR] --out FILE [--no-dir]".
-func forkOut(ctx context.Context, o *forkOpts) error {
+// forkSave is "vmchamp fork [-m NAME|DIR] --save FILE [--no-dir]".
+func forkSave(ctx context.Context, o *forkOpts) error {
 	p, err := forkProject(ctx, *o.machine)
 	if err != nil {
 		return err
@@ -32,7 +32,7 @@ func forkOut(ctx context.Context, o *forkOpts) error {
 	if err := forkStopped(os.Stdout, p, m, err); err != nil {
 		return err
 	}
-	path, err := forkFilePath(p, o.out, time.Now())
+	path, err := forkFilePath(p, o.save, time.Now())
 	if err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func forkFileThere(path string) error {
 	return fmt.Errorf("%s is there already, and fork replaces no file: name another one", tildePath(path))
 }
 
-// forkFilePath is the file --out names: out, or NAME-DATE.vmchamp in it if
+// forkFilePath is the file --save names: out, or NAME-DATE.vmchamp in it if
 // it is a directory. Never in what a machine of p writes: the machine could
 // read the file, and it would be part of itself.
 func forkFilePath(p *project.Project, out string, now time.Time) (string, error) {
