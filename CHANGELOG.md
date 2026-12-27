@@ -49,6 +49,8 @@ section after the version it tags).
 
 - vmchamp's own code says GPL-3.0-only everywhere; the viewer's source and
   licence notice said "or later". The viewer programs are the same bytes.
+- Live suite: its cap on the kept cache's builder disk works again (it
+  looked in the dir of the old builder name); `start -d -- COMMAND` is checked.
 
 ## v0.1.0-beta.4 — 2026-12-19
 
