@@ -6,6 +6,8 @@ section after the version it tags).
 
 ## Unreleased
 
+## v0.1.0-beta.5 — 2026-12-27
+
 ### New
 
 - Setup templates: `vmchamp setup --save NAME` keeps the settings and network
