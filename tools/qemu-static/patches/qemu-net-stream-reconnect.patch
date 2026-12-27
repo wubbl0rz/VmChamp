@@ -1,0 +1,25 @@
+QEMU: -netdev stream drops what it could not send when it disconnects.
+
+Upstream: when the other end goes away while a packet is half sent (its
+socket was full: the guest uploads), the packet stays queued, the count of
+its bytes sent (send_index) stays, and the watch that would send the rest
+is removed. After a reconnect (reconnect-ms) nothing wakes the queue, so
+the guest never sends again; if something does, the rest of the old packet
+goes out first and the new stream's framing is broken. With this patch the
+disconnect forgets the half sent packet and flushes the queue, which drops
+its packets, as the link is down. vmchamp's netd is started again when it
+ended, and the guest goes on.
+
+diff -ruN a/net/stream_data.c b/net/stream_data.c
+--- a/net/stream_data.c
++++ b/net/stream_data.c
+@@ -119,6 +119,9 @@
+ 
+         net_socket_rs_init(&d->rs, net_stream_data_rs_finalize, false);
+         d->nc.link_down = true;
++        /* The new stream starts with a whole packet: drop what is queued. */
++        d->send_index = 0;
++        qemu_flush_queued_packets(&d->nc);
+ 
+         return G_SOURCE_REMOVE;
+     }

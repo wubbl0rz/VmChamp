@@ -11,6 +11,8 @@ section after the version it tags).
 - A machine's network process (netd) runs confined: the part that handles the
   machine's traffic reads no files of yours, starts no program and reaches
   no ssh agent, D-Bus or Docker socket. Takes effect at the next start.
+- A vm whose network process (netd) dies gets it back by itself within
+  seconds, as containers do, without stop and start (Linux; vms started anew).
 
 ## v0.1.0-beta.5 — 2026-12-27
 

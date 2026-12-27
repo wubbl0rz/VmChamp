@@ -7,8 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
+
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 )
 
 // qemu is the hypervisor of Linux: QEMU with KVM, a virtiofsd per share and
@@ -134,6 +138,22 @@ func (qemu) wakeup(ctx context.Context, run string) error {
 func (qemu) use(_ context.Context, _ string, pid int) (vmUse, error) { return procUse(pid) }
 
 func (qemu) vsockUp(run string) bool { return vsockUp(run) }
+
+// netReturns: a qemu an older vmchamp started runs on without reconnect-ms.
+func (qemu) netReturns(run string) bool {
+	pid, ok := vmAlive(run)
+	if !ok {
+		return false
+	}
+	b, err := hostproc.Cmdline(pid)
+	return err == nil && netReturnsArgs(hostproc.Args(b))
+}
+
+// netReturnsArgs tells whether the qemu argv has a NIC that reconnects.
+func netReturnsArgs(argv []string) bool {
+	i := slices.Index(argv, "-netdev")
+	return i >= 0 && i+1 < len(argv) && strings.Contains(argv[i+1], netReconnect)
+}
 
 func (qemu) dialVsock(ctx context.Context, run string, port uint32) (net.Conn, error) {
 	return DialHybridVsock(ctx, filepath.Join(vsockdDir(run), vsockUDSSock), port)

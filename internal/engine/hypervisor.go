@@ -45,6 +45,9 @@ type hypervisor interface {
 	// dialVsock connects to a port of its guest (VMSpec.Vsock).
 	vsockUp(run string) bool
 	dialVsock(ctx context.Context, run string, port uint32) (net.Conn, error)
+	// netReturns tells whether the running vm connects to a new netd once
+	// its own ended (VMSpec.NetSocket).
+	netReturns(run string) bool
 	// host is what DetectVMHost finds; lack says why no vms run here, ""
 	// if they do; preflight checks what only a try tells, before a build.
 	host() VMHost

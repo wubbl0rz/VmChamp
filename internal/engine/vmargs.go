@@ -115,6 +115,13 @@ const virtioModern = ",disable-legacy=on"
 // netCtrlOff turns off virtio-net control commands netd never needs (VLANs, extra rx modes).
 const netCtrlOff = ",ctrl_vlan=off,ctrl_rx_extra=off"
 
+// netReconnect is the -netdev option for qemu to connect to a new netd, tried
+// every netReconnectMs; a qemu without it (an older vmchamp's) never does.
+const (
+	netReconnect   = ",reconnect-ms="
+	netReconnectMs = 500
+)
+
 // qemuOpt escapes a value inside a QEMU -opt list.
 func qemuOpt(v string) string { return strings.ReplaceAll(v, ",", ",,") }
 
@@ -174,7 +181,8 @@ func qemuArgs(s VMSpec, vendor string) []string {
 	}
 	if s.NetSocket != "" {
 		a = append(a,
-			"-netdev", "stream,id=net0,server=off,addr.type=unix,addr.path="+qemuOpt(s.NetSocket),
+			// A netd that ended is started again (restartNetd), hence reconnect.
+			"-netdev", "stream,id=net0,server=off,addr.type=unix,addr.path="+qemuOpt(s.NetSocket)+netReconnect+strconv.Itoa(netReconnectMs),
 			// host_mtu matches netd.MTU; empty romfile: no PXE ROM.
 			"-device", "virtio-net-pci,netdev=net0,host_mtu="+strconv.Itoa(netd.MTU)+",romfile="+virtioModern+netCtrlOff)
 	}

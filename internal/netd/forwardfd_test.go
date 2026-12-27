@@ -66,7 +66,7 @@ func TestBindLoopbackHeld(t *testing.T) {
 	}
 }
 
-// A container's netd started again (RestartContainerNetd) after the
+// A container's netd started again (engine.RestartNetd) after the
 // last one ended: its forward gets a new socket on a free port, which the
 // new netd claims and serves, though the last one's port was claimed in
 // the same Ports.

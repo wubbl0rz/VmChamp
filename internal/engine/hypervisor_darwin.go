@@ -256,6 +256,9 @@ func (krunHV) syncUSB(ctx context.Context, name, run string, picks []usb.Match) 
 // vsockUp: the device is in the vm process, so it runs while that does.
 func (krunHV) vsockUp(string) bool { return true }
 
+// netReturns: libkrun connects to netd once, as the vm starts.
+func (krunHV) netReturns(string) bool { return false }
+
 func (krunHV) dialVsock(ctx context.Context, run string, port uint32) (net.Conn, error) {
 	var d net.Dialer
 	c, err := d.DialContext(ctx, "unix", filepath.Join(run, krunVsockSock(port)))

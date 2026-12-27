@@ -626,6 +626,11 @@ func (st *starter) wake() error {
 			return fmt.Errorf("%s vanished right after start", p.VM())
 		}
 	}
+	if st.m != nil && st.m.NetdLost {
+		// A vm on macOS, or started by an older vmchamp.
+		return fmt.Errorf("%s runs without its network helper and takes no new one while it runs: %s, then start again",
+			p.Name, ui.Cyan("vmchamp stop"+projectOpt(p)))
+	}
 	if st.m != nil && st.m.NetdDown {
 		// netd died (killed, host session ended): no network or ssh port
 		// until it runs again.

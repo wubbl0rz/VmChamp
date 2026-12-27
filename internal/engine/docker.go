@@ -782,6 +782,9 @@ func startNetdOf(ctx context.Context, cli *docker.Client, name string, c ctrNetd
 	if err != nil {
 		return err
 	}
+	if run, err := containerRunDirRead(eng, name); err == nil {
+		clearNetdMode(run)
+	}
 	return startContainerNetd(ctx, eng, name, c)
 }
 

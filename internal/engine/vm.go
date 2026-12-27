@@ -263,6 +263,13 @@ func vmMachine(ctx context.Context, name string) (*Machine, *vmState, error) {
 	}
 	m := s.machine(vmRunState(ctx, run))
 	m.VsockDown = m.Vsock && m.Running() && !hyper.vsockUp(run)
+	if s.nic() && m.Running() {
+		if _, ok := helperPid(filepath.Join(run, vmNetdPid)); !ok {
+			// Its ssh port is free: someone else may listen there by now.
+			m.NetdDown, m.PortMappings = true, nil
+			m.NetdLost = !hyper.netReturns(run)
+		}
+	}
 	return &m, s, nil
 }
 
@@ -499,6 +506,7 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 		return fmt.Errorf("vm %s: %w", s.Name, err)
 	}
 	killHelpers(run)
+	clearNetdMode(run)
 	var vols []string
 	for _, m := range s.Mounts {
 		vols = append(vols, m.volume())
@@ -540,7 +548,7 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 		}
 	}()
 	if s.nic() {
-		if err := startNetdSock(ctx, run, netdArgs(s, dir, run), filepath.Join(run, vmNetSock), []*os.File{sshSock}); err != nil {
+		if err := startNetdSock(ctx, run, netdArgs(s, dir, run, s.Network), filepath.Join(run, vmNetSock), []*os.File{sshSock}); err != nil {
 			return fmt.Errorf("vm %s: netd: %w", s.Name, err)
 		}
 	}
@@ -643,13 +651,13 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 	return spec, nil
 }
 
-// netdArgs is s's netd argv without the binary.
-func netdArgs(s *vmState, dir, run string) []string {
+// netdArgs is s's netd argv in network mode, without the binary.
+func netdArgs(s *vmState, dir, run, mode string) []string {
 	w := s.net().Or()
 	args := []string{"internal", "netd",
 		"--socket", filepath.Join(run, vmNetSock),
 		"--network", w.String(),
-		"--mode", netdMode(s.Network),
+		"--mode", netdMode(mode),
 		// The socket vmBoot bound, as fd 3: no port someone else could take
 		// before netd binds it (audit VM-F3).
 		"--forward-fd", "3@" + netd.Forward{Local: "127.0.0.1:" + strconv.Itoa(s.SSHPort), Guest: netip.AddrPortFrom(w.Guest(), 22)}.String(),
@@ -847,6 +855,9 @@ func (VMBackend) Exec(ctx context.Context, log io.Writer, name string, o ExecOpt
 	if m.VsockDown {
 		// Not restarted here: Exec also serves status's probes, which change nothing.
 		return fmt.Errorf("vm %s: its vsock device (%s) does not run: vmchamp start starts it again", name, vsockdName)
+	}
+	if m.NetdDown {
+		return fmt.Errorf("vm %s: its network helper (netd) does not run: %s", name, netdDownFix(m))
 	}
 	t, err := targetOf(s)
 	if err != nil {
@@ -1168,6 +1179,54 @@ func (VMBackend) recordNetwork(ctx context.Context, m *Machine, mode string) err
 	}
 	s.Labels[SettingLabel("network")] = mode
 	return s.save(dir)
+}
+
+// restartNetd of a vm: its qemu connects to the new netd by itself. The
+// guest keeps its address, so the network stays the same even if it clashes
+// with one of the host's by now. The ssh forward gets a fresh port, as at a
+// boot: the old one may be someone else's.
+func (VMBackend) restartNetd(ctx context.Context, m *Machine) error {
+	dir, err := vmDir(m.Name)
+	if err != nil {
+		return err
+	}
+	s, err := loadVMState(dir)
+	if err != nil {
+		return err
+	}
+	if s == nil {
+		return fmt.Errorf("vm %s: there is no such machine", m.Name)
+	}
+	run, err := vmRuntimeDirRead(m.Name)
+	if err != nil {
+		return err
+	}
+	ended := fmt.Errorf("vm %s: not running", m.Name)
+	if _, ok := vmAlive(run); !ok {
+		return ended
+	}
+	if !s.nic() || !hyper.netReturns(run) {
+		return fmt.Errorf("vm %s: it takes no new network helper (netd) while it runs", m.Name)
+	}
+	killHelpers(run, "netd")
+	sock, port, err := netd.BindLoopback()
+	if err != nil {
+		return fmt.Errorf("vm %s: its ssh port: %w", m.Name, err)
+	}
+	defer sock.Close() // netd has its own once it runs
+	s.SSHPort = port
+	if err := s.save(dir); err != nil {
+		return err
+	}
+	if err := startNetdSock(ctx, run, netdArgs(s, dir, run, netdModeNow(run, s.Network)), filepath.Join(run, vmNetSock), []*os.File{sock}); err != nil {
+		return fmt.Errorf("vm %s: netd: %w", m.Name, err)
+	}
+	if _, ok := vmAlive(run); !ok {
+		// It ended meanwhile: nobody will connect to this netd.
+		killHelpers(run, "netd")
+		return ended
+	}
+	return nil
 }
 
 // Machines lists VMMachines.

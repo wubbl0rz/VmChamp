@@ -94,7 +94,7 @@ func TestVMSpecOf(t *testing.T) {
 		t.Error(err)
 	}
 	args := strings.Join(qemuArgs(spec, "GenuineIntel"), " ")
-	for _, w := range []string{"-cpu host,vmx=off", "-netdev stream,id=net0,server=off,addr.type=unix,addr.path=/r/net.sock", "tag=vol1",
+	for _, w := range []string{"-cpu host,vmx=off", "-netdev stream,id=net0,server=off,addr.type=unix,addr.path=/r/net.sock,reconnect-ms=500", "tag=vol1",
 		"-chardev socket,id=fs0,path=/r/fs-vmchamp.sock -device vhost-user-fs-pci,chardev=fs0,tag=vmchamp",
 		"-device virtio-balloon-pci,id=balloon0,free-page-reporting=on,deflate-on-oom=on,guest-stats-polling-interval=5",
 		"-qmp unix:/r/qmp.sock,server=on,wait=off -qmp unix:/r/qmp-stats.sock,server=on,wait=off"} {
@@ -129,33 +129,33 @@ func TestVMSpecOf(t *testing.T) {
 func TestNetdArgs(t *testing.T) {
 	s := &vmState{Network: NetInternet, SSHPort: 2222}
 	want := []string{"internal", "netd", "--socket", "/r/net.sock", "--network", "10.0.2.0/24", "--mode", "internet", "--forward-fd", "3@127.0.0.1:2222=10.0.2.15:22", "--log", "/m/netd.log", "--control", "/r/netd.sock"}
-	if got := netdArgs(s, "/m", "/r"); !reflect.DeepEqual(got, want) {
+	if got := netdArgs(s, "/m", "/r", s.Network); !reflect.DeepEqual(got, want) {
 		t.Errorf("internet, no subnet yet: %q", got)
 	}
 	s.Subnet = "10.0.3.0/24"
 	want = []string{"internal", "netd", "--socket", "/r/net.sock", "--network", "10.0.3.0/24", "--mode", "internet", "--forward-fd", "3@127.0.0.1:2222=10.0.3.15:22", "--log", "/m/netd.log", "--control", "/r/netd.sock"}
-	if got := netdArgs(s, "/m", "/r"); !reflect.DeepEqual(got, want) {
+	if got := netdArgs(s, "/m", "/r", s.Network); !reflect.DeepEqual(got, want) {
 		t.Errorf("internet on 10.0.3.0/24: %q", got)
 	}
 	if m := s.machine("running"); m.Net.String() != "10.0.3.0/24" {
 		t.Errorf("machine's network %v", m.Net)
 	}
 	s.Network = NetAll
-	if got := netdArgs(s, "/m", "/r"); got[7] != "all" {
+	if got := netdArgs(s, "/m", "/r", s.Network); got[7] != "all" {
 		t.Errorf("all: %q", got)
 	}
 	s.DenyLog = "/c/p.bridge.log"
-	if got := netdArgs(s, "/m", "/r"); !reflect.DeepEqual(got[len(want):], []string{"--deny-log", "/c/p.bridge.log"}) {
+	if got := netdArgs(s, "/m", "/r", s.Network); !reflect.DeepEqual(got[len(want):], []string{"--deny-log", "/c/p.bridge.log"}) {
 		t.Errorf("deny log: %q", got)
 	}
 	// The rules in every mode, for a switch to filtered (netd reads
 	// them as they change, and only in filtered).
 	s.Rules = "/c/p.rules"
-	if got := netdArgs(s, "/m", "/r"); !reflect.DeepEqual(got[len(want):], []string{"--deny-log", "/c/p.bridge.log", "--rules", "/c/p.rules"}) {
+	if got := netdArgs(s, "/m", "/r", s.Network); !reflect.DeepEqual(got[len(want):], []string{"--deny-log", "/c/p.bridge.log", "--rules", "/c/p.rules"}) {
 		t.Errorf("all without --rules: %q", got)
 	}
 	s.Network = NetFiltered
-	if got := netdArgs(s, "/m", "/r"); got[7] != "filtered" || !reflect.DeepEqual(got[len(want):], []string{"--deny-log", "/c/p.bridge.log", "--rules", "/c/p.rules"}) {
+	if got := netdArgs(s, "/m", "/r", s.Network); got[7] != "filtered" || !reflect.DeepEqual(got[len(want):], []string{"--deny-log", "/c/p.bridge.log", "--rules", "/c/p.rules"}) {
 		t.Errorf("filtered: %q", got)
 	}
 	if !s.nic() || s.machine("running").Vsock {

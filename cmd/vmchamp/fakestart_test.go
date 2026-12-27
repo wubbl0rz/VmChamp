@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -430,7 +431,41 @@ func TestNetworkAndStatusSay(t *testing.T) {
 	}
 }
 
-// The bridge restarts a container's dead netd and says so.
+// A netd that keeps ending is restarted ever later and a bounded number of
+// times; one that stayed up starts the count anew.
+func TestNetdRetry(t *testing.T) {
+	r := &netdRetry{every: 5 * time.Second, stable: time.Minute}
+	t0 := time.Unix(1000, 0)
+	now, said := t0, 0
+	var at []int
+	for range 200 {
+		due, last := r.due(now)
+		if last {
+			said++
+		}
+		if due {
+			at = append(at, int(now.Sub(t0)/time.Second))
+			r.tried(now)
+			r.alive(now.Add(time.Second)) // up, but not for long
+		}
+		now = now.Add(5 * time.Second)
+	}
+	if want := []int{0, 10, 30, 70, 150, 310}; !slices.Equal(at, want) || said != 1 {
+		t.Errorf("restarts at %v (want %v), gave up %d times", at, want, said)
+	}
+	r.alive(now)
+	r.alive(now.Add(30 * time.Second))
+	if due, last := r.due(now.Add(31 * time.Second)); due || last {
+		t.Error("a short life ends the giving up")
+	}
+	r.alive(now.Add(40 * time.Second))
+	r.alive(now.Add(100 * time.Second))
+	if due, _ := r.due(now.Add(101 * time.Second)); !due {
+		t.Error("not restarted after a long life")
+	}
+}
+
+// The bridge restarts a machine's dead netd and says so.
 func TestWatchNetdSays(t *testing.T) {
 	p := isolatedProject(t)
 	_, ctr := fakeBackends(t, 0)
