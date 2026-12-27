@@ -40,7 +40,7 @@ version) [ -z "${FAKE_DOCKER_DOWN:-}" ] || exit 1; echo 29.10.1; exit 0 ;;
 buildx) ;;
 run)
 	shift
-	case " $* " in *" -d "*) exit 0 ;; esac
+	case " $* " in *" -d "*) exit 0 ;; *tools/pages-check.sh*) echo "pages-check.sh ran"; exit "${FAKE_PAGES:-0}" ;; esac
 	src=
 	while [ $# -gt 0 ]; do
 		case $1 in -v) src=${2%:/r:ro}; shift ;; minisig) shift; break ;; esac
@@ -606,10 +606,29 @@ func TestReleaseSigningContainer(t *testing.T) {
 			if e < i {
 				t.Fatalf("no exec of repo.sh --sign after the start:\n%s", log)
 			}
+			// The Pages workflow's check, here before publishing.
+			if got := strings.Contains(log[e:], "tools/pages-check.sh \"$1\" /tmp/rel /tmp/site sh v9.9.9"); got != c.ok {
+				t.Errorf("pages-check.sh ran: %v, want %v\n%s", got, c.ok, log)
+			}
 			if !strings.Contains(log[e:], "rm -f vmchamp-release-sign") {
 				t.Errorf("the signing container was not removed after the exec:\n%s", log)
 			}
 		})
+	}
+}
+
+// A site the Pages workflow would refuse ends the release before the
+// commands that publish it.
+func TestReleasePagesRefused(t *testing.T) {
+	s := newSandbox(t)
+	s.tagged(t, "v9.9.9")
+	r := s.start(t, []string{"FAKE_PAGES=1"}, "--yes", "--sig-wait", "60")
+	r.waitFor(t, "waiting for build/release/v9.9.9/SHA256SUMS.minisig2")
+	sign(t, s.key.key, filepath.Join(s.repo, "build/release/v9.9.9/SHA256SUMS"), "vmchamp 9.9.9", "")
+	err := r.wait(t)
+	mustFail(t, r.out.String(), err, "GitHub Pages would refuse the apt and dnf repos (above): nothing is published yet")
+	if strings.Contains(r.out.String(), "gh release create") {
+		t.Errorf("publish commands printed:\n%s", r.out)
 	}
 }
 

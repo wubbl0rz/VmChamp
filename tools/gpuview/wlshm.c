@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /*
  * vmchamp-gpuview: drawing without GL on Wayland, see wlshm.h.
  *

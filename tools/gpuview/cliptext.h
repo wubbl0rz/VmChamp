@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /*
  * cliptext.h: what of a machine's copy may go into the host's clipboard,
  * by vmchamp-copy's rules (internal/bridge CheckText, the same accept and

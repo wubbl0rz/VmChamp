@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /* The unit test of bounds.h, built and run by gpuview_bounds_test.go. */
 #include <limits.h>
 #include <stdio.h>

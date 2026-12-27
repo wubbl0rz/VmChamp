@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /*
  * The display socket of a vm machine on macOS: vmchamp-krun (the vm
  * process, cmd/vmchamp-krun/display.go) serves it, vmchamp-gpuview

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /*
  * vmchamp-gpuview's source for vm machines on macOS: the display socket
  * of vmchamp-krun (--krun SOCKET), protocol in krun_display.h.

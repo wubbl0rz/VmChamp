@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 /*
  * vmchamp-gpuview's source for vm machines: QEMU's D-Bus display
  * (-display dbus,p2p=on), the interface of QEMU's ui/dbus-display1.xml

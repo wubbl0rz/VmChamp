@@ -1,7 +1,7 @@
 # Third-party software in vmchamp
 
 vmchamp's own code is licensed under the GNU General Public License,
-version 3 (`LICENSE`). The Go modules linked into it and the data
+version 3 only (GPL-3.0-only, `LICENSE`). The Go modules linked into it and the data
 embedded in it are at the end of this file.
 
 The vmchamp binary for linux/amd64 also carries a bundle of separate
@@ -145,7 +145,7 @@ QEMU and virtiofsd).
 ## The viewer bundle
 
 `vmchamp-gpuview` (vmchamp's own viewer of machine desktops, QEMU's
-D-Bus display and VNC, `tools/gpuview`, GPL-3.0-or-later like vmchamp)
+D-Bus display and VNC, `tools/gpuview`, GPL-3.0-only like vmchamp)
 links these statically, built from their
 release tarballs (pinned by sha256 in `tools/release/Dockerfile`), and
 only glibc dynamically; SDL3 loads the host's Wayland, X11, libdecor and
@@ -168,7 +168,7 @@ GLib's and LibVNCServer's source are in the sources tarball (`glib/`,
 table generated with keycodemapdb (from QEMU 11.1.4's
 `subprojects/keycodemapdb`, https://gitlab.com/keycodemap/keycodemapdb):
 GPL-2.0-or-later or BSD-3-Clause, used under GPL-2.0-or-later (as part
-of the GPL-3.0-or-later `vmchamp-gpuview`).
+of the GPL-3.0-only `vmchamp-gpuview`).
 
 ## The bundle for macOS
 

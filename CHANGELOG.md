@@ -28,6 +28,8 @@ section after the version it tags).
 
 ### Fixed
 
+- The apt and dnf repos get new versions again: they stayed at beta.2, as
+  GitHub's check refused the signature format of GnuPG 2.4.9.
 - Network mode filtered: the group `@mise` has Sigstore's trust root too, so
   mise can check and install signed tools (`codex`, …).
 - Mac desktop window: Option types the Mac's characters (German: Option+7
@@ -39,8 +41,15 @@ section after the version it tags).
   device that its audio or video does not work in a vm.
 - macOS: a USB stick is unmounted before the machine gets it; `status` says
   `attached` only once the machine has the device, else why not.
+- Linux: each `vmchamp-notify` pops up again; the desktop only changed the
+  text of the last one without showing it.
 - Saturday's login logo (the cat): its zZ stuck out to the right, so the
   week's dots under it were one column off.
+
+### Internal
+
+- vmchamp's own code says GPL-3.0-only everywhere; the viewer's source and
+  licence notice said "or later". The viewer programs are the same bytes.
 
 ## v0.1.0-beta.4 — 2026-12-19
 

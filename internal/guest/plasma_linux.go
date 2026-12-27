@@ -648,7 +648,7 @@ func PlasmaWallpaper(dir string) error {
   "KPlugin": {
     "Authors": [{ "Name": "vmchamp" }],
     "Id": "` + filepath.Base(dir) + `",
-    "License": "GPL-3.0-or-later",
+    "License": "GPL-3.0-only",
     "Name": "vmchamp"
   }
 }

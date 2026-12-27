@@ -4,7 +4,9 @@
 # checkout (every file: the release key's SHA256SUMS, the repo key's
 # signatures, the plain files written again) and deployed. By hand
 # (Actions, pages, Run workflow; or gh workflow run pages.yml -f tag=vX)
-# for a release whose tarball came later, or to run it again.
+# for a release whose tarball came later, or to run it again: then with
+# the check of the branch it is started from (master), so a bug in the
+# tag's own check can be fixed after the release.
 # docs/dev/release.md has the steps; once: Settings, Pages, Source:
 # GitHub Actions.
 #
@@ -53,6 +55,12 @@ jobs:
         with:
           ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
+
+      - name: By hand, the check of the branch it was started from
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q "$GITHUB_SHA" -- tools/pages-check.sh tools/repo-site.sh
 
       - name: Go of go.mod's toolchain
         id: go
