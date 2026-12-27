@@ -1,0 +1,6 @@
+# vmchamp template; use it: vmchamp setup --from gpu-desktop
+summary = "KDE Plasma on the host's AMD GPU, on CachyOS"
+backend = "vm"
+distro = "cachyos"
+gpu = "native"
+features = ["desktop-gpu"]

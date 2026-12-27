@@ -190,6 +190,12 @@ exact command, and let the user run them.
   does not). The settings are TOML files,
   `~/.config/vmchamp/projects/NAME-xxxxxxxx.toml` (`vmchamp status
   --verbose` names it); change them through setup.
+- Templates: `vmchamp setup --save NAME` keeps the settings and network
+  rules of the project (not its mounts, devices, keys or custom setup) as
+  `~/.config/vmchamp/templates/NAME.toml`; `--from NAME` (setup, start,
+  scratch) starts a project from it: in the form, or with `-y` or KEY=VALUE
+  without. `vmchamp setup --from` alone lists them (exit 2, only reads).
+  The rules of a template open the network: which one to take is the user's.
 - The network mode (`all`, `internet`, `filtered`, `closed`):
   `vmchamp status` shows it (only reads: you may run it); `vmchamp setup
   network=MODE` changes it without questions. Between internet, all

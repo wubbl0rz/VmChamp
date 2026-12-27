@@ -49,6 +49,8 @@ type unattendedState struct {
 	Settings bool   `json:"settings"`
 	Backend  string `json:"backend,omitempty"` // vm or container: the machine's, else the settings'
 	Distro   string `json:"distro,omitempty"`  // the settings' Linux
+	// Template is the template the settings started from (setup --from).
+	Template string `json:"template,omitempty"`
 	// State is none, running or stopped, or what halts a machine that is
 	// alive (paused, io-error, …); unknown when the container engine does
 	// not answer (see Error).
@@ -170,7 +172,7 @@ func stateOf(p *project.Project, home string, s *settings.Settings, m *engine.Ma
 		h := settings.DetectHost()
 		s.Fit(h)
 		s.TakeHost(h) // as start takes them
-		st.Backend, st.Distro, st.Network = s.Backend, s.Linux().Name, s.Network
+		st.Backend, st.Distro, st.Network, st.Template = s.Backend, s.Linux().Name, s.Network, s.Template
 	}
 	if m != nil {
 		st.Backend = m.Backend

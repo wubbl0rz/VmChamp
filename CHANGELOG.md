@@ -8,6 +8,9 @@ section after the version it tags).
 
 ### New
 
+- Setup templates: `vmchamp setup --save NAME` keeps the settings and network
+  rules of a project, `--from NAME` (setup, start, scratch) starts another from
+  them; `gpu-desktop` is built in. More: guide/setup.md.
 - arm64 vm machines on an amd64 Linux host, emulated (`vmchamp setup arch=arm64`, experimental, slow): for testing arm64 builds; the emulator is built in (+19 MB).
 - `vmchamp start -- COMMAND` (and `scratch`): start the machine if needed and
   run a command in it instead of the shell, with its exit code. More: `vmchamp start --help`.

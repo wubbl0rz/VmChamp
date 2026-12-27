@@ -14,6 +14,7 @@ Options:
   -d, --detach        start it, no ssh session (needed without a terminal)
   -t, --tty           with -- COMMAND: give it a terminal (an editor, top)
   -y, --yes           do not ask; a new machine takes the proposed settings
+  --from NAME         a new machine takes the settings of template NAME
   --no                answer no to each question: keep the machine as it is
   --recreate          rebuild the machine on the newest base; keep the home
   --desktop           show its desktop too (feature desktop or desktop-gpu)
@@ -41,7 +42,8 @@ project. Other commands take its name with `-m`: `vmchamp stop -m try`,
   whole proposal:
   `vmchamp scratch -m try -d network=internet distro=fedora`. Without a
   terminal one of the two is needed. Later `vmchamp setup -m try KEY=VALUE`
-  changes them; scratch refuses `KEY=VALUE` then.
+  changes them; scratch refuses `KEY=VALUE` then. `--from NAME` starts from a
+  [template](setup.md#templates).
 - Without a terminal, scratch needs `--detach` (no ssh session) or a command,
   and `--yes` where it would ask, as [start](start.md) does.
 - `vmchamp scratch -m try -- uname -a` runs a command in its home instead of

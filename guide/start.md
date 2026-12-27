@@ -14,6 +14,7 @@ Options:
   -d, --detach            start it, no ssh session (needed without a terminal)
   -t, --tty               with -- COMMAND: give it a terminal (an editor, top)
   -y, --yes               do not ask; a new machine takes the proposed settings
+  --from NAME             a new machine takes the settings of template NAME
   --no                    answer no to each question: keep the machine as it is
   --recreate              rebuild the machine on the newest base; keep the home
   --desktop               show its desktop too (feature desktop or desktop-gpu)
@@ -59,10 +60,12 @@ The first start asks the settings ([setup](setup.md)); its form's buttons are
 `KEY=VALUE` (the [keys](setup.md#keyvalue) of setup) gives them without the form
 and takes the proposal for the rest; `--yes` alone takes the whole proposal:
 `vmchamp start -d network=filtered features=docker`, `vmchamp start -d -y`.
-`network=…-until-stop` is for a running machine only.
+`--from NAME` takes the settings and network rules of a
+[template](setup.md#templates), in the form or with `--yes` or `KEY=VALUE`
+as they are. `network=…-until-stop` is for a running machine only.
 Without a terminal one of the two is needed, else start fails naming both.
-Once a machine has settings, `KEY=VALUE` on start is an error: `vmchamp setup
-KEY=VALUE` changes them. It then builds the base image, shared by
+Once a machine has settings, `KEY=VALUE` and `--from` on start are errors:
+`vmchamp setup` with the same changes them. It then builds the base image, shared by
 all projects with the same Linux, timezone and locale, plus a cached layer for
 the features and one for the custom setup of the project. A mirror slower than 200 KB/s for 20 seconds gets a warning.
 
