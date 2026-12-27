@@ -184,7 +184,7 @@ func killVMNetd(t *testing.T, m *machine) {
 			works(t)
 		})
 		// The guest's sends fill QEMU's socket: a half sent packet must not
-		// outlive the connection (qemu-net-stream-reconnect.patch).
+		// outlive the connection.
 		t.Run(half+"-busy", func(t *testing.T) {
 			for _, c := range []string{"cat /dev/zero", "cat > /dev/null"} {
 				cmd := exec.Command("ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=2", m.alias(), c)
