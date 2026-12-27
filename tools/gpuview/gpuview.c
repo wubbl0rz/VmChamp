@@ -105,6 +105,7 @@ uint32_t mac_char(int raw, bool shift, bool caps, bool option, bool *dead);
 #endif
 #include "wlshm.h"
 #include "hostkeys.h"
+#include "repeat.h"
 
 #define PROG "vmchamp-gpuview"
 #define USAGE \
@@ -1838,8 +1839,11 @@ static void wheel(int b)
 	src->button(b, false);
 }
 
+static Repeat RP; /* the held key that repeats */
+
 static void release_all(void)
 {
+	RP.evdev = 0;
 	for (unsigned k = 0; k < sizeof(V.keys) * 8; k++)
 		if (V.keys[k / 8] & (1 << (k % 8)))
 			key(k, 0, false);
@@ -2526,10 +2530,23 @@ static void on_key(const SDL_KeyboardEvent *k)
 {
 	if (fullscreen_key(k))
 		return;
-	if (k->repeat)
-		return; /* the guest repeats itself */
 	unsigned ev = evdev_of(k);
+	if (k->repeat) {
+		/* as it was pressed; none while a paste waits */
+		if (src->repeat && !paste_gen && rp_repeats(&RP, ev))
+			src->repeat(ev, V.syms[ev]);
+		return;
+	}
 	uint32_t sym = keysym_event(k);
+	if (!k->down)
+		rp_up(&RP, ev);
+#ifdef __APPLE__
+	else /* with Cmd: another key goes to the guest (cmdkeys.h) */
+		rp_down(&RP, ev, sym, is_paste_key(k) || (k->mod & SDL_KMOD_GUI));
+#else
+	else
+		rp_down(&RP, ev, sym, is_paste_key(k));
+#endif
 	/* A paste key: the host's text first, the keys wait for it. */
 	bool start = k->down && !paste_gen && !V.no_clip && (paste_argv || clip_on || src->clipboard) &&
 		is_paste_key(k);

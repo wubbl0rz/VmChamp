@@ -33,7 +33,7 @@
 #include "view.h"
 #include "bounds.h"
 
-enum { I_KEY, I_BUTTON, I_ABS, I_SIZE, I_CUT };
+enum { I_KEY, I_REPEAT, I_BUTTON, I_ABS, I_SIZE, I_CUT };
 
 typedef struct In {
 	struct In *next;
@@ -52,6 +52,7 @@ static struct {
 	bool stop;
 	int x, y, mask;
 	bool ext_ok;
+	int repeats; /* sent, and no answer of the server since (send_repeat) */
 	/* Held back while the core is behind (queue_room): the whole frame
 	 * (scanout) or the rect of what changed (dirty), sent from the frame
 	 * buffer when there is room (flush). */
@@ -97,6 +98,11 @@ static void push3(int kind, int a, int b, uint32_t c)
 static void op_key(unsigned evdev, uint32_t keysym, bool down)
 {
 	push3(I_KEY, (int)evdev, down, keysym);
+}
+
+static void op_repeat(unsigned evdev, uint32_t keysym)
+{
+	push3(I_REPEAT, (int)evdev, 0, keysym);
 }
 
 static void op_button(int b, bool down)
@@ -224,6 +230,28 @@ static void send_size(int w, int h)
 		WriteToRFBServer(cl, (char *)&s, sz_rfbExtDesktopScreen);
 }
 
+static void send_key(unsigned evdev, uint32_t keysym, bool down)
+{
+	unsigned q = evdev < qnum_from_linux_len ? qnum_from_linux[evdev] : 0;
+	if (!(N.ext_ok && q && SendExtendedKeyEvent(N.cl, keysym, q, down)) && keysym)
+		SendKeyEvent(N.cl, keysym, down);
+}
+
+/* A repeat of a held key: pressed again, as VNC clients do. After each the
+ * server is asked for one pixel, which it sends once it has read the key
+ * (on_update): with REPEAT_MAX unanswered the next are dropped, so a server
+ * that lags does not type on after the key is released. */
+#define REPEAT_MAX 4
+
+static void send_repeat(unsigned evdev, uint32_t keysym)
+{
+	if (N.repeats >= REPEAT_MAX)
+		return;
+	N.repeats++;
+	send_key(evdev, keysym, true);
+	SendFramebufferUpdateRequest(N.cl, 0, 0, 1, 1, FALSE);
+}
+
 static void drain(void)
 {
 	char buf[64];
@@ -237,12 +265,8 @@ static void drain(void)
 	for (In *n; e; e = n) {
 		n = e->next;
 		switch (e->kind) {
-		case I_KEY: {
-			unsigned q = (unsigned)e->a < qnum_from_linux_len ? qnum_from_linux[e->a] : 0;
-			if (!(N.ext_ok && q && SendExtendedKeyEvent(N.cl, e->c, q, e->b)) && e->c)
-				SendKeyEvent(N.cl, e->c, e->b);
-			break;
-		}
+		case I_KEY: send_key((unsigned)e->a, e->c, e->b); break;
+		case I_REPEAT: send_repeat((unsigned)e->a, e->c); break;
 		case I_BUTTON: {
 			int bit = button_bit(e->a);
 			N.mask = e->b ? N.mask | bit : N.mask & ~bit;
@@ -325,6 +349,8 @@ static void on_update(rfbClient *cl, int x, int y, int w, int h)
 {
 	if (!cl->frameBuffer || w <= 0 || h <= 0 || !rect_in(x, y, w, h, cl->width, cl->height))
 		return;
+	if (!x && !y)
+		N.repeats = 0;
 	flush(cl);
 	if (N.scanout)
 		return;
@@ -550,6 +576,7 @@ const SourceOps src_vnc = {
 	.name = "vnc",
 	.start = op_start,
 	.key = op_key,
+	.repeat = op_repeat,
 	.button = op_button,
 	.abs = op_abs,
 	.rel = op_rel,

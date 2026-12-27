@@ -174,7 +174,11 @@ never opens one.
   GPU (Mesa's llvmpipe), X11 or Wayland, it draws without OpenGL, only what
   changed: a fraction of the CPU (`VMCHAMP_GPUVIEW_RENDER=gl` or `soft`
   chooses).
-  Without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, as over ssh)
+- The keyboard: each `start --desktop` gives the desktop your host's layout
+  and variant (KDE's or GNOME's setting, else the system's), the plain
+  layout where the machine does not know the variant. A held key repeats as
+  on the host, but not an accent key (`´`) or a paste key.
+- Without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, as over ssh)
   `--desktop` fails and names `--no-viewer`.
 - On a Mac the viewer is the same `vmchamp-gpuview`, part of the vm
   bundle, with the Cmd keys of a Mac and the host's keyboard layout:
