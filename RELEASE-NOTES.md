@@ -10,6 +10,16 @@ then what you can try. Every change is in [CHANGELOG.md](CHANGELOG.md).
 Everything new since v0.1.0-beta.4: what you need to do, then what you
 can try.
 
+### 📦 Which file?
+
+- 🐧 **Linux:** [vmchamp-linux-amd64](https://github.com/wubbl0rz/VmChamp/releases/download/v0.1.0-beta.5/vmchamp-linux-amd64)
+  · [.deb](https://github.com/wubbl0rz/VmChamp/releases/download/v0.1.0-beta.5/vmchamp_0.1.0-beta.5_amd64.deb)
+  · [.rpm](https://github.com/wubbl0rz/VmChamp/releases/download/v0.1.0-beta.5/vmchamp-0.1.0-beta.5-1.x86_64.rpm)
+- 🍏 **Mac** (Apple Silicon): [vmchamp-darwin-arm64](https://github.com/wubbl0rz/VmChamp/releases/download/v0.1.0-beta.5/vmchamp-darwin-arm64)
+- **Better:** the [apt or dnf repo or the AUR](https://github.com/wubbl0rz/VmChamp/blob/master/guide/install.md);
+  upgrade with `vmchamp self upgrade`.
+- Everything else is for checking downloads, builds and licences.
+
 ### ⚠️ Before you update
 
 - **Container machines are made anew once**, at their next stop and
@@ -77,17 +87,6 @@ vmchamp fork --from myapp.vmchamp ~/src/myapp
 - With network `filtered`, mise installs signed tools such as Codex
   (rules for `@mise` and `@github`).
 - Every `vmchamp-notify` pops up again on Linux.
-
-### 📦 Which file?
-
-- **Most people need none:** install from the apt or dnf repo or the AUR
-  (see the README), and upgrade with `vmchamp self upgrade`.
-- **By hand:** `vmchamp-linux-amd64` (Linux) or `vmchamp-darwin-arm64`
-  (Mac with Apple Silicon) is the program, one static file. Or take the
-  `.deb` or `.rpm`.
-- `SHA256SUMS` and `SHA256SUMS.minisig2` check a download.
-- The rest (`vmassets`, `viewer`, sources, `THIRD-PARTY-GO.txt`,
-  `vmchamp-repo`) is for builds, licences and the package repos.
 
 ## v0.1.0-beta.4 — 2026-12-19
 
