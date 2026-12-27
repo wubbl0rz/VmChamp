@@ -202,8 +202,25 @@ func rulesError(data []byte, srcs []egress.GroupSource) error {
 	return nil
 }
 
+// keepsRules tells whether p has a rules file, which stays as it is, that
+// lacks a rule of t.
+func keepsRules(p *project.Project, t *settings.Template) (bool, error) {
+	_, b, err := readRulesFile(p)
+	if err != nil || b == nil {
+		return false, err
+	}
+	srcs := ruleSources(p)
+	have := map[string]bool{}
+	rs, _ := egress.Parse(b, srcs)
+	for _, r := range rs.List() {
+		have[r.Key()] = true
+	}
+	rs, _ = egress.Parse([]byte(t.Rules), srcs)
+	return slices.ContainsFunc(rs.List(), func(r egress.Rule) bool { return !have[r.Key()] }), nil
+}
+
 // addTemplateRules writes the rules of t as p's rules file. One that is
-// there stays as it is, with a hint.
+// there stays as it is, with a hint when it lacks some.
 func addTemplateRules(p *project.Project, t *settings.Template) error {
 	n := rulesIn(t)
 	if n == 0 {
@@ -214,6 +231,9 @@ func addTemplateRules(p *project.Project, t *settings.Template) error {
 		return err
 	}
 	if b != nil {
+		if keeps, err := keepsRules(p, t); err != nil || !keeps {
+			return err
+		}
 		where := "vmchamp has them"
 		if t.Path != "" {
 			where = tildeHome(t.Path, homeDir()) + " has them"
@@ -225,7 +245,7 @@ func addTemplateRules(p *project.Project, t *settings.Template) error {
 	if err := writeRules(path, []byte(rulesTemplate(p)+"\n# From the template "+t.Name+".\n"+strings.TrimSuffix(t.Rules, "\n")+"\n")); err != nil {
 		return err
 	}
-	fmt.Printf("added %d %s from template %s%s\n", n, plural(n, "rule"), t.Name, ui.Aside("vmchamp filter"+hereOpt(p)+" lists them"))
+	fmt.Printf("added %d %s from template %s%s\n", n, plural(n, "rule"), t.Name, " "+ui.Dim("·")+" "+ui.Cyan("vmchamp filter"+hereOpt(p))+ui.Dim(" lists them"))
 	return nil
 }
 

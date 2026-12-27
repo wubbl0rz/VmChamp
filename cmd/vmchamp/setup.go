@@ -685,22 +685,26 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, f
 		if s, err = fromTemplate(from, s, h, pairs); err != nil {
 			return nil, choiceAsk, err
 		}
-		if _, _, err := readRulesFile(p); err != nil {
+		keeps, err := keepsRules(p, from)
+		if err != nil {
 			return nil, choiceAsk, err
 		}
 		s.Template = from.Name
 		says = "from template " + from.Name + ui.Aside(templateSays(from, s.Network))
+		if keeps {
+			says += " not added"
+		}
 		if cur != nil {
 			ks := settings.TemplateChanges(from, &before, &s)
 			says += ui.Aside("changes " + cmp.Or(strings.Join(ks, ", "), "nothing"))
 		}
 	}
 	if pairs != nil {
-		if says != "" {
-			fmt.Printf("%s  %s\n", ui.Bold(p.Name), says)
-		}
 		if name, err = setPairs(&s, h, pairs, name, fixed, taken); err != nil {
 			return nil, choiceAsk, err
+		}
+		if says != "" {
+			fmt.Printf("%s  %s\n", ui.Bold(name), says)
 		}
 		p.Name = name
 	} else {
@@ -1025,7 +1029,7 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 		kv("logins", loginsText(s))
 	}
 	if s.Template != "" {
-		kv("template", s.Template+ui.Aside("where they started from, they may differ"))
+		kv("template", s.Template+ui.Aside("the settings started from it, they may differ"))
 	} else if all {
 		kv("template", ui.Dim("-"))
 	}

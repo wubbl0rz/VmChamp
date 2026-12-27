@@ -5,7 +5,7 @@ Ask the project settings again.
 ## Usage
 
 ```text
-Usage: vmchamp setup [-m NAME|DIR] [KEY=VALUE...]
+Usage: vmchamp setup [options] [KEY=VALUE...]
 
 Ask the project settings again, the saved ones as defaults. KEY=VALUE
 sets keys without asking; network, auth and a few more apply at once.
@@ -16,11 +16,14 @@ KEYS:
   auth ssh_keys git_name git_email
 
 Options:
+  --save NAME             save the settings and network rules as template NAME
+  --from NAME             take those of template NAME; an unknown one lists all
+  -y, --yes               do not ask: save without the form
   -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
-  vmchamp setup
+  vmchamp setup --from web
   vmchamp setup -m myapp network=filtered features=docker,mise
   vmchamp setup network=internet-until-stop
 ```
@@ -28,7 +31,7 @@ Examples:
 setup shows one form and saves the answers in the project settings file on
 the host (`~/.config/vmchamp/projects/`), never in the project. It needs a
 terminal; without one, give the settings as
-[KEY=VALUE](#keyvalue). Timezone and locale are always the
+[KEY=VALUE](#keyvalue), or save what it would propose with `--yes`. Timezone and locale are always the
 host's. Once saved, it says so and names the file.
 
 ### The form
@@ -87,6 +90,56 @@ only until it stops, the setting stays (see [network modes](network.md)). Boolea
 `false` (also `yes`, `no`). `memory` takes `8G` or `512M` too, the file holds
 MiB. Without settings yet, the keys go on top of the proposal the form would
 show.
+
+### Templates
+
+A template keeps the settings of a project and its network rules under a
+name, to start other projects from:
+
+```sh
+vmchamp setup --save web                    # from this project (-m: another)
+vmchamp setup --from web                    # the form, filled from it
+vmchamp setup --from web --yes              # as it is, without the form
+vmchamp setup --from web cpus=8 clone=false # KEY=VALUE wins; no form either
+vmchamp start --from web                    # a new project; scratch too
+vmchamp setup --from                        # list the templates
+```
+
+- **In it:** every setting but those of one project or host: name, mounts
+  (the global ones too), devices, ssh keys, the git identity, the engine.
+  Nor the [custom setup](#custom-setup). `--save` names what the project has
+  of these.
+- **The rules** go in as written, groups (`@office`) as groups, without those
+  allowed only until the machine stops. `--from` writes them into a new rules
+  file. A project that has one keeps it; a hint says so.
+- **It must fit.** `--from` refuses, before anything is saved, a template
+  this host or project cannot have: a backend, Linux or GPU that is not here,
+  more CPUs or memory than the host has, `clone` without a git repo, a
+  feature or group that is gone.
+- **No link stays.** Changing a template changes no project. `vmchamp status`
+  names the one the settings started from.
+- On a project with settings, `setup --from` changes the keys the template
+  has and says which; `start --from` is for new machines only.
+- **Files:** `~/.config/vmchamp/templates/NAME.toml`, with the keys of the
+  [settings file](#the-settings-file), `summary` (shown in the list and the
+  completion) and `rules`. Edit one by hand, delete it to remove the
+  template. Its rules open the network as yours do: read a file you got from
+  someone else before you use it.
+
+vmchamp has one of its own, `gpu-desktop`: a CachyOS vm with `gpu=native` and
+the feature `desktop-gpu` ([gpu](#gpu)), for hosts with an AMD GPU.
+
+```toml
+summary = "web projects"
+backend = "vm"
+distro = "debian"
+network = "filtered"
+features = ["mise"]
+rules = '''
+allow name/https github.com:@https  # code
+allow name/https @npm:@https
+'''
+```
 
 ### Settings
 
@@ -162,6 +215,7 @@ setup KEY=VALUE does not set them:
 | `engine` | string | container only: `docker` or `podman`, the engine the machine is on |
 | `engine_host` | string | container only: that engine's socket, `unix:///…` or `tcp://…` |
 | `clone_id` | string | clone only: names the branches `vmchamp pull` fetches into |
+| `template` | string | the [template](#templates) the settings started from |
 
 ```toml
 # vmchamp setup for /home/me/src/myapp; change it with: vmchamp setup
