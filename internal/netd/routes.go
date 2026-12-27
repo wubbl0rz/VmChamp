@@ -16,7 +16,7 @@ type Route struct {
 	Gateway netip.Addr // invalid or 0.0.0.0 without one
 }
 
-// HostRoutes are the host's IPv4 routes: /proc/net/route on Linux, the
+// HostRoutes are the host's IPv4 routes: the main table on Linux, the
 // routing table (NET_RT_DUMP) on macOS. Nil if unknown.
 func HostRoutes() []Route { return hostRoutes() }
 

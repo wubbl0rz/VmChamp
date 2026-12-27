@@ -14,6 +14,7 @@ func internalCommands() map[string]func(context.Context, []string) error {
 		"bridge":           runBridge,       // started by start
 		"ssh-stdio":        sshStdio,        // ssh's ProxyCommand
 		"netd":             runNetd,         // a machine's network
+		"netd-caged":       runNetdCaged,    // its half that sees the guest's traffic, confined
 		"vsockd":           runVsockd,       // a vm machine's vsock device
 		"confine":          runConfine,      // vsockd's and virtiofsd's sandbox
 		"consoled":         runConsoled,     // a vm machine's console log

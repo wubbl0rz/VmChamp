@@ -119,7 +119,7 @@ func TestFeatureRules(t *testing.T) {
 		t.Errorf("groups file %s, of the rules %s", gf, project.GroupsFileOfRules(rp))
 	}
 	os.WriteFile(gf, []byte("group @office\n  include 10.10.0.0/16\n"), 0o600)
-	rs, errs := egress.Parse([]byte("allow ip/tcp @office:22\nallow name/https @mise:@https\n"), rulesSourcesOf(rp))
+	rs, errs := egress.Parse([]byte("allow ip/tcp @office:22\nallow name/https @mise:@https\n"), rulesSourcesOf(rp, plan.Distros[0]))
 	if errs != nil || rs.Len() != 2 {
 		t.Errorf("%d rules, %v", rs.Len(), errs)
 	}

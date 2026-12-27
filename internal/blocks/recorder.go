@@ -34,9 +34,17 @@ func Load(path string) (*State, error) {
 	return &s, nil
 }
 
-// Save writes s to path at once (a new file renamed over it), with its
-// last SaveEvents events.
+// Save writes s to path at once (WriteFile, encode).
 func Save(path string, s *State) error {
+	b, err := encode(s)
+	if err != nil {
+		return err
+	}
+	return WriteFile(path, b)
+}
+
+// encode is s as its file has it, with its last SaveEvents events.
+func encode(s *State) ([]byte, error) {
 	c := *s
 	if len(c.Events) > SaveEvents {
 		c.Events = c.Events[len(c.Events)-SaveEvents:]
@@ -48,9 +56,11 @@ func Save(path string, s *State) error {
 		c.Events = []Event{}
 	}
 	b, err := json.Marshal(&c)
-	if err != nil {
-		return err
-	}
+	return append(b, '\n'), err
+}
+
+// WriteFile writes the record b to path at once: a new file renamed over it.
+func WriteFile(path string, b []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -58,7 +68,7 @@ func Save(path string, s *State) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(append(b, '\n'))
+	_, err = f.Write(b)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -91,8 +101,10 @@ const subBuffer = 1024
 
 // Recorder is netd's record, saved to its file.
 type Recorder struct {
-	path string // "": not saved
-	log  func(string)
+	path  string // "": not saved
+	log   func(string)
+	write func(b []byte) error // the record's file, whole
+	clear func() error         // removes it
 
 	mu    sync.Mutex
 	state *State
@@ -108,10 +120,21 @@ type Recorder struct {
 // Open is the record saved at path ("": none, not saved), or an empty
 // one if it cannot be read; log (nil: nowhere) gets failed saves.
 func Open(path string, log func(string)) *Recorder {
+	return OpenVia(path, log, func(b []byte) error { return WriteFile(path, b) }, func() error {
+		if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	})
+}
+
+// OpenVia is Open for a process that may only read path: write (the whole
+// file) and clear (no file) change it.
+func OpenVia(path string, log func(string), write func([]byte) error, clear func() error) *Recorder {
 	if log == nil {
 		log = func(string) {}
 	}
-	r := &Recorder{path: path, log: log, state: &State{}, last: map[string]time.Time{}, subs: map[chan Msg]struct{}{}}
+	r := &Recorder{path: path, log: log, write: write, clear: clear, state: &State{}, last: map[string]time.Time{}, subs: map[chan Msg]struct{}{}}
 	if path != "" {
 		if s, err := Load(path); err == nil {
 			r.state = s
@@ -182,7 +205,11 @@ func (r *Recorder) save() {
 		return
 	}
 	r.dirty = false
-	if err := Save(r.path, r.state); err != nil {
+	b, err := encode(r.state)
+	if err == nil {
+		err = r.write(b)
+	}
+	if err != nil {
 		r.log("blocks " + r.path + ": " + err.Error())
 	}
 }
@@ -248,11 +275,7 @@ func (r *Recorder) Clear() error {
 		return nil
 	}
 	r.dirty = false
-	err := os.Remove(r.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		err = nil
-	}
-	return err
+	return r.clear()
 }
 
 // Close saves what is not saved yet and ends the subscriptions.

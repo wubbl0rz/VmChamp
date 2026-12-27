@@ -128,13 +128,67 @@ func TestConfineHelper(t *testing.T) {
 		}
 		fmt.Printf("listen l.sock: %v\n", unwrapOp(err))
 		os.Exit(0)
+	case "netd":
+		// Confined as netd's caged half (NetdConfine) with its files in
+		// VMCHAMP_CONFINE_RW/files; this binary again, as "netdcage".
+		os.Setenv("VMCHAMP_CONFINE_TEST", "netdcage")
+		self, _ := os.Executable()
+		err := Confine(NetdConfine(filepath.Join(os.Getenv("VMCHAMP_CONFINE_RW"), "files")), self, []string{self, "-test.run=^TestConfineHelper$"})
+		fmt.Println(err)
+		os.Exit(3)
+	case "netdcage":
+		dir := os.Getenv("VMCHAMP_CONFINE_RW")
+		if err := NoExec(); err != nil {
+			fmt.Println(err)
+			os.Exit(3)
+		}
+		for _, p := range []string{"files/rules", ".ssh/id"} {
+			_, err := os.ReadFile(filepath.Join(dir, p))
+			fmt.Printf("read %s: %v\n", p, unwrapOp(err))
+		}
+		_, err := os.ReadFile("/etc/resolv.conf")
+		fmt.Printf("read resolv.conf: %v\n", unwrapOp(err))
+		_, err = os.ReadFile(fmt.Sprintf("/proc/%d/environ", os.Getppid()))
+		fmt.Printf("read the parent's environ: %v\n", unwrapOp(err))
+		for _, p := range []string{"files/new", "files/rules", "new"} {
+			f, err := os.OpenFile(filepath.Join(dir, p), os.O_WRONLY|os.O_CREATE, 0o600)
+			if err == nil {
+				f.Close()
+			}
+			fmt.Printf("write %s: %v\n", p, unwrapOp(err))
+		}
+		_, err = net.Dial("unix", filepath.Join(dir, "agent.sock"))
+		fmt.Printf("connect agent.sock: %v\n", unwrapOp(err))
+		_, err = unix.Socketpair(unix.AF_UNIX, unix.SOCK_DGRAM, 0)
+		fmt.Printf("socketpair: %v\n", err)
+		_, err = unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW, unix.NETLINK_KOBJECT_UEVENT)
+		fmt.Printf("uevent: %v\n", err)
+		// The inherited listener cannot connect either.
+		err = unix.Connect(3, &unix.SockaddrUnix{Name: filepath.Join(dir, "agent.sock")})
+		fmt.Printf("connect on a listener: %v\n", err)
+		fmt.Printf("exec: %v\n", unix.Exec("/proc/self/exe", []string{"x"}, nil))
+		fmt.Printf("exec in a child: %v\n", unwrapOp(exec.Command(os.Args[0]).Run()))
+		fmt.Printf("kill the parent: %v\n", unix.Kill(os.Getppid(), 0))
+		c, err := net.Dial("tcp", os.Getenv("VMCHAMP_CONFINE_TCP"))
+		if err == nil {
+			c.Close()
+		}
+		fmt.Printf("tcp: %v\n", err)
+		u, err := net.Dial("udp", os.Getenv("VMCHAMP_CONFINE_TCP"))
+		if err == nil {
+			u.Close()
+		}
+		fmt.Printf("udp: %v\n", err)
+		as, err := net.InterfaceAddrs()
+		fmt.Printf("interfaces: %v %v\n", len(as) > 0, err)
+		os.Exit(0)
 	case "seccomp":
 		runtime.LockOSThread()
 		if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 			fmt.Println("nnp:", err)
 			os.Exit(3)
 		}
-		if err := seccompDeny(false); err != nil {
+		if err := seccompDeny(ConfineProfile{}); err != nil {
 			fmt.Println("seccomp:", err)
 			os.Exit(3)
 		}
@@ -297,6 +351,85 @@ listen l.sock: permission denied
 	}
 }
 
+// TestConfineNetd (B1): what took over netd's caged half reads its copies of
+// the rules and resolv.conf, but no key, starts no program, writes no file,
+// reaches no unix socket (ssh agent, D-Bus, the engine's) and no process of
+// the user's. The internet it has: it is the machine's network.
+func TestConfineNetd(t *testing.T) {
+	needLandlock(t)
+	if _, err := seccompArch(); err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	for _, p := range []string{"files/rules", ".ssh/id"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o700)
+		writeTestFile(t, filepath.Join(dir, p), "x\n")
+	}
+	agent, err := net.Listen("unix", filepath.Join(dir, "agent.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agent.Close()
+	own, err := net.Listen("unix", filepath.Join(dir, "own.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer own.Close()
+	f, err := own.(*net.UnixListener).File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	tcp, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcp.Close()
+	cmd := confineHelper(t, "netd", dir)
+	cmd.Env = append(cmd.Env, "VMCHAMP_CONFINE_TCP="+tcp.Addr().String())
+	cmd.ExtraFiles = []*os.File{f}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	want := `read files/rules: <nil>
+read .ssh/id: permission denied
+read resolv.conf: <nil>
+read the parent's environ: permission denied
+write files/new: permission denied
+write files/rules: permission denied
+write new: permission denied
+connect agent.sock: operation not permitted
+socketpair: operation not permitted
+uevent: operation not permitted
+connect on a listener: invalid argument
+exec: operation not permitted
+exec in a child: operation not permitted
+kill the parent: operation not permitted
+tcp: <nil>
+udp: <nil>
+interfaces: true <nil>
+`
+	if !strings.HasSuffix(string(out), want) {
+		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestNetdReadFrom(t *testing.T) {
+	for real, want := range map[string]string{
+		"/run/systemd/resolve/stub-resolv.conf": "/run/systemd/resolve",
+		"/run/resolv.conf":                      "/run/resolv.conf",
+		"/home/u/resolv.conf":                   "/home/u/resolv.conf",
+		"/home/u/dns/resolv.conf":               "/home/u/dns/resolv.conf",
+		"/home/resolv.conf":                     "/home/resolv.conf",
+		"/mnt/wsl/resolv.conf":                  "/mnt/wsl",
+	} {
+		if got := readFrom(real, "/home/u"); got != want {
+			t.Errorf("%s: %s, want %s", real, got, want)
+		}
+	}
+}
+
 func TestConfineSeccomp(t *testing.T) {
 	if _, err := seccompArch(); err != nil {
 		t.Skip(err)
@@ -319,8 +452,8 @@ io_uring: operation not permitted
 }
 
 func TestSeccompFilterJumps(t *testing.T) {
-	for _, arch := range []uint32{unix.AUDIT_ARCH_X86_64, unix.AUDIT_ARCH_AARCH64} {
-		f := seccompFilter(arch, true)
+	for i, arch := range []uint32{unix.AUDIT_ARCH_X86_64, unix.AUDIT_ARCH_AARCH64, unix.AUDIT_ARCH_X86_64, unix.AUDIT_ARCH_AARCH64} {
+		f := seccompFilter(arch, ConfineProfile{NoConnect: i < 2, Inet: i >= 2})
 		last := f[len(f)-1]
 		if last.Code != bpfRet {
 			t.Fatalf("%x: ends with %+v", arch, last)

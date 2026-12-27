@@ -65,50 +65,47 @@ func ParseForwardFD(s string, w Network) (fd int, f Forward, err error) {
 	return fd, f, nil
 }
 
-// AddForwardFD forwards the inherited socket fd (BindLoopback's, bound,
-// maybe listening already) as fw: it must be a TCP socket bound to
-// fw.Local; its port is claimed before it listens. fd is taken over
-// (closed).
+// AddForwardFD forwards the inherited socket fd as fw (ListenForwardFD).
 func (n *Net) AddForwardFD(fd int, fw Forward) error {
+	ln, release, err := ListenForwardFD(fd, fw, n.cfg.Ports)
+	if err != nil {
+		return err
+	}
+	return n.AddForwardListener(fw, ln, release)
+}
+
+// ListenForwardFD listens on the inherited socket fd (BindLoopback's, bound,
+// maybe listening already) for fw: it must be a TCP socket bound to
+// fw.Local; its port is claimed in p (nil: none) before it listens, until
+// release (nil: no claim). fd is taken over (closed).
+func ListenForwardFD(fd int, fw Forward, p *Ports) (ln net.Listener, release func(), err error) {
 	f := os.NewFile(uintptr(fd), "forward-fd-"+strconv.Itoa(fd))
 	if f == nil {
-		return fmt.Errorf("forward-fd %d: no such fd", fd)
+		return nil, nil, fmt.Errorf("forward-fd %d: no such fd", fd)
 	}
 	defer f.Close()
 	typ, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_TYPE)
 	if err != nil || typ != unix.SOCK_STREAM {
-		return fmt.Errorf("forward-fd %d: no stream socket (%v)", fd, err)
+		return nil, nil, fmt.Errorf("forward-fd %d: no stream socket (%v)", fd, err)
 	}
 	sa, err := unix.Getsockname(fd)
 	in, ok := sa.(*unix.SockaddrInet4)
 	if err != nil || !ok || netip.AddrPortFrom(netip.AddrFrom4(in.Addr), uint16(in.Port)).String() != fw.Local {
-		return fmt.Errorf("forward-fd %d: not bound to %s (%v)", fd, fw.Local, err)
+		return nil, nil, fmt.Errorf("forward-fd %d: not bound to %s (%v)", fd, fw.Local, err)
 	}
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if _, ok := n.forwards[fw.Local]; ok {
-		return fmt.Errorf("%s is forwarded already", fw.Local)
-	}
-	var release func()
-	if n.cfg.Ports != nil {
-		if release, err = n.cfg.Ports.Claim(uint16(in.Port)); err != nil {
-			return fmt.Errorf("forward %s: %w", fw, err)
+	if p != nil {
+		if release, err = p.Claim(uint16(in.Port)); err != nil {
+			return nil, nil, fmt.Errorf("forward %s: %w", fw, err)
 		}
 	}
-	fail := func(err error) error {
+	if err = unix.Listen(fd, 128); err == nil {
+		ln, err = net.FileListener(f) // a dup: f closes
+	}
+	if err != nil {
 		if release != nil {
 			release()
 		}
-		return fmt.Errorf("forward %s: %w", fw, err)
+		return nil, nil, fmt.Errorf("forward %s: %w", fw, err)
 	}
-	if err := unix.Listen(fd, 128); err != nil {
-		return fail(err)
-	}
-	ln, err := net.FileListener(f) // a dup: f closes
-	if err != nil {
-		return fail(err)
-	}
-	n.forwards[fw.Local] = &forward{fw, ln, release}
-	go n.accept(fw, ln)
-	return nil
+	return ln, release, nil
 }

@@ -261,17 +261,29 @@ func (n *Net) ListenAndServe(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	stop := context.AfterFunc(ctx, func() { ln.Close() })
-	conn, err := ln.Accept()
-	stop()
-	ln.Close()
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil
+	return n.ServeListener(ctx, ln, false)
+}
+
+// ServeListener serves the VM that connects to ln until it disconnects;
+// with again the next one after it, one at a time, until ctx ends.
+func (n *Net) ServeListener(ctx context.Context, ln net.Listener, again bool) error {
+	defer ln.Close()
+	defer context.AfterFunc(ctx, func() { ln.Close() })()
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
 		}
-		return err
+		if !again {
+			ln.Close()
+		}
+		if err := n.Serve(ctx, conn); !again || ctx.Err() != nil {
+			return err
+		}
 	}
-	return n.Serve(ctx, conn)
 }
 
 // Close stops the forwards and the stack.

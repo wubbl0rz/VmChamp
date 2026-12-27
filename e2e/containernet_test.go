@@ -67,6 +67,10 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		}
 	})
 	st.check("dns", func(t *testing.T) { internetDNS(t, m) })
+	st.check("netd-cage", func(t *testing.T) {
+		pid, dir := m.netd()
+		netdCage(t, pid, dir)
+	})
 	st.step("kill-tap-client", func(t *testing.T) {
 		out, err := engineCmd(m.backend, 30*time.Second, "exec", m.vmName(), "sh", "-c", killTapClient)
 		if !strings.Contains(out, "killed") {
