@@ -256,12 +256,19 @@ func ownRules(p *project.Project, b []byte) string {
 	lines := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
 	made := strings.Split(rulesTemplate(p), "\n")
 	if lines[0] == made[0] {
-		// The whole head: an older vmchamp's lists other groups.
-		i := slices.IndexFunc(lines, func(l string) bool { return !strings.HasPrefix(l, "#") })
-		if i < 0 {
-			return ""
+		// The whole head up to its last line there is now too: an older
+		// vmchamp's lists other groups. Comments after it are the user's.
+		end := slices.IndexFunc(lines, func(l string) bool { return !strings.HasPrefix(l, "#") })
+		if end < 0 {
+			end = len(lines)
 		}
-		lines = lines[i:]
+		last := 0
+		for i, l := range lines[:end] {
+			if slices.Contains(made, l) {
+				last = i
+			}
+		}
+		lines = lines[last+1:]
 	}
 	lines = slices.DeleteFunc(lines, func(l string) bool {
 		return strings.HasPrefix(l, "# From the template ") || strings.HasPrefix(l, "#") && slices.Contains(made, l)

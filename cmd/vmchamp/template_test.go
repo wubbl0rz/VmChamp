@@ -239,10 +239,11 @@ func TestOwnRules(t *testing.T) {
 		"":                                "",
 		head:                              "",
 		head + "\n# mine\n" + rule + "\n": "# mine\n" + rule + "\n",
-		strings.SplitAfter(head, "\n")[0] + "# older text\n" + rule:       rule + "\n",
-		"# From the template web.\n" + rule + "\n\n# b\n":                 rule + "\n\n# b\n",
-		"# mine\r\n" + rule + "  # x\r\n":                                 "# mine\n" + rule + "  # x\n",
-		rule + "  # asked by app · until stop\nallow ip/icmp @internet\n": "allow ip/icmp @internet\n",
+		head + "# mine\n" + rule + "\n":   "# mine\n" + rule + "\n",
+		strings.Replace(head, "\n#\n", "\n# @old  a group of an older one\n#\n", 1) + rule: rule + "\n",
+		"# From the template web.\n" + rule + "\n\n# b\n":                                  rule + "\n\n# b\n",
+		"# mine\r\n" + rule + "  # x\r\n":                                                  "# mine\n" + rule + "  # x\n",
+		rule + "  # asked by app · until stop\nallow ip/icmp @internet\n":                  "allow ip/icmp @internet\n",
 	} {
 		if got := ownRules(p, []byte(in)); got != want {
 			t.Errorf("%.60q: %q, want %q", in, got, want)
