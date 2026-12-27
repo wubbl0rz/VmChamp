@@ -66,6 +66,7 @@ func noTemplate(cmd, what string) {
 	h := settings.DetectHost()
 	h.Git = true // whether it fits the project shows when it is used
 	var rows [][]string
+	var unfit []string // why, below the table: a cell cuts it
 	own := false
 	for _, t := range ts {
 		own = own || t.Path != ""
@@ -78,17 +79,17 @@ func noTemplate(cmd, what string) {
 		}
 		about := t.Summary
 		if _, err := fromTemplate(t, settings.Defaults(h), h, nil); err != nil {
-			why := err.Error()
-			if what, _ := ui.SplitFix(why); what != "" {
-				why = what
-			}
-			about = ui.Yellow("not here") + ui.Aside(strings.TrimPrefix(why, "template "+t.Name+": "))
+			unfit = append(unfit, t.Name+" does not fit this host: "+strings.TrimPrefix(err.Error(), "template "+t.Name+": "))
+			about = ui.Yellow("not here") + ui.Aside(t.Summary)
 		}
 		rows = append(rows, []string{t.Name, get("backend"), get("distro"), get("network"), rulesCell(t), get("features"), about})
 	}
 	ui.Table(w, []string{"template", "backend", "linux", "network", "rules", "features", "about"}, rows, 4)
 	for _, err := range errs {
 		ui.Warn(w, "%v", err)
+	}
+	for _, why := range unfit {
+		ui.Hint(w, "%s", why)
 	}
 	if dir, err := project.TemplatesDir(); err == nil && own {
 		ui.Hint(w, "yours are files in %s: delete one to remove it", tildeHome(dir, homeDir()))

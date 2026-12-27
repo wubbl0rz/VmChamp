@@ -182,7 +182,7 @@ func TestTemplateRefused(t *testing.T) {
 			t.Errorf("%s: %d, want %d %q:\n%s", c.args, code, c.code, c.want, errOut)
 		}
 		if c.list {
-			wantSaid(t, c.args, errOut, "  web ", "  gpu-desktop ", "broken.toml")
+			wantSaid(t, c.args, errOut, "  web ", "  gpu-desktop ", "broken.toml", "hint: gone does not fit this host: no feature nosuch")
 		}
 		if s, _ := settingsOf(b); s != nil {
 			t.Fatalf("%s: settings saved", c.args)
