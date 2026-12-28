@@ -106,7 +106,7 @@ tested; the others come from their docs and source.
   mounted folder.
 
 What libkrun costs: a helper built and signed on a Mac, outside the Docker
-build ([build it](install.md#build-it)); the sandbox above; and eight patches.
+build ([build it](install.md#build-it)); the sandbox above; and nine patches.
 
 ### Patches to libkrun
 
@@ -119,6 +119,7 @@ of them would suit libkrun itself.
 | `hypervisor-node` | systemd takes the vm for a real machine and skips vmchamp's units: no ssh |
 | `power-button` | the button is `KEY_RESTART`: `stop` reboots the guest, or does nothing |
 | `shares-stale` | a file replaced on the Mac (git, editors) is "No such file" in the guest for 5 s |
+| `shares-symlinks` | `ln` of a symlink links the file it names; attributes of a symlink are those of that file, stopped only by the sandbox when it is outside the share |
 | `shares-mode` | files made in the guest are `0600` on the Mac: not executable, git shows them as changed |
 | `gpu-2d` | a screen without virglrenderer panics the helper (`SET_SCANOUT_BLOB`) |
 | `gpu-damage` | every frame sends the whole screen to the viewer |

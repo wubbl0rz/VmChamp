@@ -34,6 +34,13 @@ section after the version it tags).
   next start; a container with `nix` is rebuilt once for it (start asks). The
   store starts empty: `devbox global install`. More: guide/macos.md.
 
+### Fixed
+
+- macOS: a vm machine can no longer tell whether a file exists on the Mac
+  through a symlink in a shared folder; the shares do not follow links any
+  more (the sandbox had kept the files themselves closed). Restart it to apply.
+- macOS: `ln` of a symlink in `/work` links the symlink, as on Linux.
+
 ## v0.1.0-beta.5 — 2026-12-27
 
 ### New

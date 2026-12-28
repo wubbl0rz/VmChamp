@@ -1,0 +1,351 @@
+libkrun: shares never follow a symbolic link of the guest.
+
+A guest's request for a link itself (its xattrs, a hard link to it, opening
+or truncating it) went to the file on the host that the link names, also
+one outside the share: without the sandbox, ln of a link gave a guest any
+file of the user's to read. Names with "/" or "..", and a link as the parent, which
+only another kernel than Linux sends, led out too. The helper's sandbox
+(internal/krun/sandbox.go) refused all of it, but told a file that is there
+(EPERM) from one that is not (ENOENT). macOS's link(2) follows links,
+unlike Linux's.
+
+--- a/src/devices/src/virtio/fs/macos/passthrough.rs
++++ b/src/devices/src/virtio/fs/macos/passthrough.rs
+@@ -257,6 +257,16 @@ fn get_xattr_lstat(
+     get_xattr_common(&buf)
+ }
+ 
++/// chmod that changes a symbolic link itself, never what it leads to.
++unsafe fn chmod_nofollow(path: &CString, mode: libc::mode_t) -> libc::c_int {
++    libc::fchmodat(
++        libc::AT_FDCWD,
++        path.as_ptr(),
++        mode,
++        libc::AT_SYMLINK_NOFOLLOW,
++    )
++}
++
+ fn is_valid_owner(owner: Option<(u32, u32)>) -> bool {
+     if let Some(owner) = owner {
+         if owner.0 < UID_MAX && owner.1 < UID_MAX {
+@@ -397,7 +407,7 @@ fn set_host_stat(
+ 
+     if let Some(mode) = mode {
+         let res = match file {
+-            InodeHandle::Path(path) => unsafe { libc::chmod(path.as_ptr(), mode as u16) },
++            InodeHandle::Path(path) => unsafe { chmod_nofollow(path, mode as u16) },
+             InodeHandle::Fd(fd) => unsafe { libc::fchmod(*fd, mode as u16) },
+         };
+ 
+@@ -789,6 +799,21 @@ impl PassthroughFs {
+             .cloned()
+             .ok_or_else(ebadf)?;
+ 
++        // One name in a directory: "../x", or a link as the parent, would lead out of the share. No
++        // Linux sends them, but root in the guest can run something else.
++        if name.to_bytes().contains(&b'/') || name == c"." || name == c".." {
++            return Err(einval());
++        }
++        let parent_path =
++            CString::new(format!("/.vol/{}/{}", data.dev, data.ino)).map_err(|_| einval())?;
++        let mut st = MaybeUninit::<bindings::stat64>::zeroed();
++        // Safe because the kernel will only write data in `st`, and it is read only if it did.
++        if unsafe { libc::lstat(parent_path.as_ptr(), st.as_mut_ptr()) } == 0
++            && unsafe { st.assume_init() }.st_mode & libc::S_IFMT == libc::S_IFLNK
++        {
++            return Err(linux_error(io::Error::from_raw_os_error(libc::ENOTDIR)));
++        }
++
+         let cstr = CString::new(format!(
+             "/.vol/{}/{}/{}",
+             data.dev,
+@@ -825,7 +850,9 @@ impl PassthroughFs {
+             InodeHandle::Path(c_path) => unsafe {
+                 libc::open(
+                     c_path.as_ptr(),
+-                    (flags | libc::O_CLOEXEC) & (!libc::O_NOFOLLOW) & (!libc::O_EXLOCK),
++                    // An inode is what it was looked up as: a link is not opened, and never
++                    // what it leads to.
++                    (flags | libc::O_CLOEXEC | libc::O_NOFOLLOW) & (!libc::O_EXLOCK),
+                 )
+             },
+             // Check if we have recently unlinked the inode and kept open a file descriptor to it.
+@@ -1043,6 +1070,7 @@ impl PassthroughFs {
+         name: &CStr,
+         flags: libc::c_int,
+     ) -> io::Result<()> {
++        self.name_to_path(parent, name)?; // checks the name
+         let ihandle = self.inode_to_handle(parent, true)?;
+ 
+         let (fd, close_fd) = match ihandle {
+@@ -1229,7 +1257,7 @@ fn do_set_secctx(file: &InodeHandle, secctx: &SecContext, options: i32) -> io::R
+                 secctx.secctx.as_ptr() as *const libc::c_void,
+                 secctx.secctx.len(),
+                 0,
+-                options,
++                options | libc::XATTR_NOFOLLOW,
+             )
+         },
+         InodeHandle::Fd(fd) => unsafe {
+@@ -1278,7 +1306,7 @@ fn set_secctx(file: &InodeHandle, secctx: SecContext, symlink: bool) -> io::Resu
+ 
+     let tmp_mode = st.st_mode | libc::S_IWUSR;
+     let ret = match file {
+-        InodeHandle::Path(path) => unsafe { libc::chmod(path.as_ptr(), tmp_mode) },
++        InodeHandle::Path(path) => unsafe { chmod_nofollow(path, tmp_mode) },
+         InodeHandle::Fd(fd) => unsafe { libc::fchmod(*fd, tmp_mode) },
+     };
+     if ret < 0 {
+@@ -1290,7 +1318,7 @@ fn set_secctx(file: &InodeHandle, secctx: SecContext, symlink: bool) -> io::Resu
+     let secctx_ret = do_set_secctx(file, &secctx, options);
+ 
+     let ret = match file {
+-        InodeHandle::Path(path) => unsafe { libc::chmod(path.as_ptr(), st.st_mode) },
++        InodeHandle::Path(path) => unsafe { chmod_nofollow(path, st.st_mode) },
+         InodeHandle::Fd(fd) => unsafe { libc::fchmod(*fd, st.st_mode) },
+     };
+     if ret < 0 {
+@@ -1310,7 +1338,11 @@ fn set_secctx(file: &InodeHandle, secctx: SecContext, symlink: bool) -> io::Resu
+ fn remove_security_capability(file: &InodeHandle) {
+     let ret = match file {
+         InodeHandle::Path(path) => unsafe {
+-            libc::removexattr(path.as_ptr(), SECURITY_CAPABILITY.as_ptr() as *const i8, 0)
++            libc::removexattr(
++                path.as_ptr(),
++                SECURITY_CAPABILITY.as_ptr() as *const i8,
++                libc::XATTR_NOFOLLOW,
++            )
+         },
+         InodeHandle::Fd(fd) => unsafe {
+             libc::fremovexattr(*fd, SECURITY_CAPABILITY.as_ptr() as *const i8, 0)
+@@ -2222,7 +2254,16 @@ impl FileSystem for PassthroughFs {
+         let link_c_path = self.name_to_path(newparent, newname)?;
+ 
+         // Safe because this doesn't modify any memory and we check the return value.
+-        let res = unsafe { libc::link(orig_c_path.as_ptr(), link_c_path.as_ptr()) };
++        // macOS's link follows a link at orig_c_path, linkat without AT_SYMLINK_FOLLOW does not.
++        let res = unsafe {
++            libc::linkat(
++                libc::AT_FDCWD,
++                orig_c_path.as_ptr(),
++                libc::AT_FDCWD,
++                link_c_path.as_ptr(),
++                0,
++            )
++        };
+         if res == 0 {
+             self.lookup(ctx, newparent, newname)
+         } else {
+@@ -2456,7 +2497,7 @@ impl FileSystem for PassthroughFs {
+                     value.as_ptr() as *const libc::c_void,
+                     value.len(),
+                     0,
+-                    mflags as libc::c_int,
++                    mflags | libc::XATTR_NOFOLLOW,
+                 )
+             },
+             InodeHandle::Fd(fd) => unsafe {
+@@ -2511,7 +2552,7 @@ impl FileSystem for PassthroughFs {
+                         std::ptr::null_mut(),
+                         size as libc::size_t,
+                         0,
+-                        0,
++                        libc::XATTR_NOFOLLOW,
+                     )
+                 } else {
+                     libc::getxattr(
+@@ -2520,7 +2561,7 @@ impl FileSystem for PassthroughFs {
+                         buf.as_mut_ptr() as *mut libc::c_void,
+                         size as libc::size_t,
+                         0,
+-                        0,
++                        libc::XATTR_NOFOLLOW,
+                     )
+                 }
+             },
+@@ -2572,7 +2613,7 @@ impl FileSystem for PassthroughFs {
+                     c_path.as_ptr(),
+                     buf.as_mut_ptr() as *mut libc::c_char,
+                     512,
+-                    0,
++                    libc::XATTR_NOFOLLOW,
+                 )
+             },
+             InodeHandle::Fd(fd) => unsafe {
+@@ -2641,7 +2682,7 @@ impl FileSystem for PassthroughFs {
+         // Safe because this doesn't modify any memory and we check the return value.
+         let res = match self.inode_to_handle(inode, true)? {
+             InodeHandle::Path(c_path) => unsafe {
+-                libc::removexattr(c_path.as_ptr(), name.as_ptr(), 0)
++                libc::removexattr(c_path.as_ptr(), name.as_ptr(), libc::XATTR_NOFOLLOW)
+             },
+             InodeHandle::Fd(fd) => unsafe { libc::fremovexattr(fd, name.as_ptr(), 0) },
+         };
+@@ -2918,3 +2959,167 @@ impl FileSystem for PassthroughFs {
+         Ok(())
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::virtio::fs::fuse;
++    use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
++    use std::path::PathBuf;
++    use std::process::Command;
++
++    const NAME: &CStr = c"trusted.probe";
++
++    /// A share with a link to a file beside it, which has the attribute NAME.
++    struct Share {
++        fs: PassthroughFs,
++        base: PathBuf,
++        outside: PathBuf,
++        link: Inode,
++    }
++
++    impl Drop for Share {
++        fn drop(&mut self) {
++            let _ = std::fs::remove_dir_all(&self.base);
++        }
++    }
++
++    fn ctx() -> Context {
++        Context {
++            uid: 0,
++            gid: 0,
++            pid: 1,
++        }
++    }
++
++    fn xattrs(path: &Path) -> String {
++        let out = Command::new("/usr/bin/xattr").arg("-l").arg(path).output();
++        String::from_utf8(out.unwrap().stdout).unwrap()
++    }
++
++    fn share(test: &str) -> Share {
++        let base = std::env::temp_dir().join(format!("krun-fs-{}-{test}", std::process::id()));
++        let root = base.join("share");
++        std::fs::create_dir_all(&root).unwrap();
++        let outside = base.join("outside");
++        std::fs::write(&outside, "secret").unwrap();
++        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o644)).unwrap();
++        let set = Command::new("/usr/bin/xattr")
++            .args(["-w", "trusted.probe", "SECRET"])
++            .arg(&outside)
++            .status();
++        assert!(set.unwrap().success());
++        symlink(&outside, root.join("link")).unwrap();
++        symlink(&base, root.join("dirlink")).unwrap();
++        let fs = PassthroughFs::new(
++            Config {
++                root_dir: root.to_str().unwrap().to_string(),
++                ..Default::default()
++            },
++            Arc::new(InodeAllocator::new()),
++        )
++        .unwrap();
++        fs.init(FsOptions::empty()).unwrap();
++        let link = fs.lookup(ctx(), fuse::ROOT_ID, c"link").unwrap().inode;
++        Share {
++            fs,
++            base,
++            outside,
++            link,
++        }
++    }
++
++    #[test]
++    fn xattrs_of_a_link_are_its_own() {
++        let s = share("xattr");
++        let before = xattrs(&s.outside);
++        assert!(before.contains("SECRET"));
++
++        assert!(s.fs.getxattr(ctx(), s.link, NAME, 64).is_err());
++        assert!(s.fs.getxattr(ctx(), s.link, NAME, 0).is_err());
++        match s.fs.listxattr(ctx(), s.link, 512).unwrap() {
++            ListxattrReply::Names(names) => assert!(names.is_empty(), "{names:?}"),
++            ListxattrReply::Count(n) => panic!("{n}"),
++        }
++        assert!(s.fs.removexattr(ctx(), s.link, NAME).is_err());
++        let _ = s.fs.setxattr(ctx(), s.link, c"trusted.guest", b"x", 0);
++        remove_security_capability(&s.fs.inode_to_handle(s.link, true).unwrap());
++        assert_eq!(xattrs(&s.outside), before);
++        match s.fs.getxattr(ctx(), s.link, c"trusted.guest", 64).unwrap() {
++            GetxattrReply::Value(v) => assert_eq!(v, b"x"),
++            GetxattrReply::Count(n) => panic!("{n}"),
++        }
++    }
++
++    #[test]
++    fn a_link_is_not_opened_nor_linked_through() {
++        let s = share("open");
++        let ino = std::fs::metadata(&s.outside).unwrap().ino();
++        for flags in [libc::O_RDONLY, libc::O_WRONLY | bindings::LINUX_O_TRUNC] {
++            assert!(s.fs.open(ctx(), s.link, false, flags as u32).is_err());
++        }
++        let mut attr: bindings::stat64 = unsafe { MaybeUninit::zeroed().assume_init() };
++        attr.st_mode = 0o777;
++        assert!(s
++            .fs
++            .setattr(ctx(), s.link, attr, None, SetattrValid::SIZE)
++            .is_err());
++        let _ = s
++            .fs
++            .setattr(ctx(), s.link, attr, None, SetattrValid::MODE | SetattrValid::MTIME);
++        let _ = s.fs.setattr(ctx(), s.link, attr, None, SetattrValid::UID);
++
++        let hard = s.fs.link(ctx(), s.link, fuse::ROOT_ID, c"hard").unwrap();
++        assert_eq!(hard.attr.st_mode & libc::S_IFMT, libc::S_IFLNK);
++
++        let after = std::fs::metadata(&s.outside).unwrap();
++        assert_eq!((after.ino(), after.nlink(), after.mode() & 0o777), (ino, 1, 0o644));
++        assert!(after.mtime() > 0);
++        assert_eq!(std::fs::read(&s.outside).unwrap(), b"secret");
++    }
++
++    #[test]
++    fn names_and_parents_stay_in_the_share() {
++        let s = share("names");
++        let root = fuse::ROOT_ID;
++        for name in [c"../outside", c"..", c".", c"dirlink/outside"] {
++            assert!(s.fs.lookup(ctx(), root, name).is_err(), "{name:?}");
++            assert!(s.fs.unlink(ctx(), root, name).is_err(), "{name:?}");
++        }
++        let dirlink = s.fs.lookup(ctx(), root, c"dirlink").unwrap().inode;
++        assert!(s.fs.lookup(ctx(), dirlink, c"outside").is_err());
++        assert!(s.fs.unlink(ctx(), dirlink, c"outside").is_err());
++        assert!(s
++            .fs
++            .rename(ctx(), dirlink, c"outside", root, c"in", 0)
++            .is_err());
++        assert!(s.outside.exists());
++    }
++
++    #[test]
++    fn plain_files_work_as_before() {
++        let s = share("plain");
++        let root = fuse::ROOT_ID;
++        let (f, h, _) = s
++            .fs
++            .create(ctx(), root, c"f", 0o640, false, libc::O_RDWR as u32, 0, Extensions::default())
++            .unwrap();
++        s.fs.release(ctx(), f.inode, 0, h.unwrap(), false, false, None)
++            .unwrap();
++        s.fs.setxattr(ctx(), f.inode, NAME, b"v", 0).unwrap();
++        match s.fs.getxattr(ctx(), f.inode, NAME, 64).unwrap() {
++            GetxattrReply::Value(v) => assert_eq!(v, b"v"),
++            GetxattrReply::Count(n) => panic!("{n}"),
++        }
++        s.fs.removexattr(ctx(), f.inode, NAME).unwrap();
++        let (h, _) = s
++            .fs
++            .open(ctx(), f.inode, false, bindings::LINUX_O_NOFOLLOW as u32)
++            .unwrap();
++        s.fs.release(ctx(), f.inode, 0, h.unwrap(), false, false, None)
++            .unwrap();
++        s.fs.link(ctx(), f.inode, root, c"g").unwrap();
++        s.fs.unlink(ctx(), root, c"f").unwrap();
++        assert!(s.fs.lookup(ctx(), root, c"g").is_ok());
++    }
++}
