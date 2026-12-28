@@ -26,6 +26,14 @@ section after the version it tags).
 - macOS: `vmchamp-code`, `-zed`, `-cursor` and `-jetbrains` find the app in
   the Applications folder too, without its shell command. More: guide/macos.md.
 
+### Fixed
+
+- macOS: the feature `nix` works. In a vm its setup failed without a word, in
+  a container `ncurses`, `gcc` and others did not install. `/nix` is a disk of
+  its own (vm) or a volume of the engine (container) now. A vm takes it at its
+  next start; a container with `nix` is rebuilt once for it (start asks). The
+  store starts empty: `devbox global install`. More: guide/macos.md.
+
 ## v0.1.0-beta.5 — 2026-12-27
 
 ### New

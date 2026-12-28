@@ -561,6 +561,16 @@ func (pl *uninstallPlan) remove(ctx context.Context, out io.Writer) error {
 			fail("machine "+project.NameOf(m.Name), err)
 		}
 	}
+	if len(pl.kept) == 0 {
+		// Their notes are in the homes dir, which goes below.
+		homes, _ := project.HomesDir()
+		notes, _ := filepath.Glob(filepath.Join(homes, "*"+project.NixVolumeExt))
+		for _, n := range notes {
+			if err := engine.RemoveNixVolume(ctx, strings.TrimSuffix(n, project.NixVolumeExt)); err != nil {
+				fail("a Nix store", err)
+			}
+		}
+	}
 	task.Phase("removing the images")
 	for _, s := range pl.images {
 		imgs := slices.Clone(s.imgs)

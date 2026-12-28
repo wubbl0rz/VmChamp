@@ -581,6 +581,12 @@ func (b DockerBackend) Up(ctx context.Context, log io.Writer, o UpOptions) error
 		// Created anyway, with the engine's default ping range.
 		fmt.Fprintf(log, "%v: ping in the machine only as the engine's default allows\n", err)
 	}
+	ep, _ := endpointFor(ctx)
+	vols, nixVol, err := nixVolumes(ctx, cli, ep, log, o.Volumes)
+	if err != nil {
+		return err
+	}
+	o.Volumes = vols
 	var unlock func()
 	if k.boot, unlock, err = ensureBootVolume(ctx, cli, o.Image); err != nil {
 		return err
@@ -600,6 +606,9 @@ func (b DockerBackend) Up(ctx context.Context, log io.Writer, o UpOptions) error
 		o.Labels = map[string]string{}
 	}
 	o.Labels[HostKeyLabel] = pub
+	if nixVol != "" {
+		o.Labels[NixVolumeLabel] = nixVol
+	}
 	err = createContainer(ctx, cli, o, k)
 	if err == nil {
 		// Prune boot volumes of other vmchamp builds whose machines are gone.

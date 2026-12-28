@@ -336,6 +336,8 @@ type Machine struct {
 	// Logins is the setting auth: whose missing program the shell names
 	// (notFoundScript).
 	Logins []string
+	// NixDisk: /nix is a disk or a volume of its own (nixDiskScript).
+	NixDisk bool
 	// UserFeatures are the user's own feature manifests by name, for
 	// vmchamp-info (guest.UserFeaturesDir).
 	UserFeatures map[string][]byte
@@ -370,6 +372,9 @@ func Setup(m Machine) string {
 	lines = append(lines, themeSetup())
 	lines = append(lines, fastfetchSetup(m)...)
 	lines = append(lines, repairSetup, notFoundSetup(m.Logins))
+	if m.NixDisk {
+		lines = append(lines, nixDiskSetup(m.User, "/home/"+m.User))
+	}
 	lines = append(lines, podmanSetup(!m.OwnKernel)...)
 	lines = append(lines, usbSetup(m.OwnKernel)...)
 	if m.CanNest {

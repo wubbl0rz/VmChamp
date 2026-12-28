@@ -47,6 +47,14 @@ carries QEMU on Linux, and unpacks it into its cache.
 - **Kernels:** each distro's own arm64 kernel, unpacked once per base to the
   plain Image that libkrun boots (Ubuntu's gzip and EFI zboot, Fedora's zstd
   zboot, EL's gzip zboot).
+- **Nix** (feature `nix`): `/nix` is an ext4 disk of its own, not a folder of
+  the home. A Mac's file system ignores case, and common packages
+  (`ncurses`, the Linux headers) have files whose names differ only in case.
+  The disk is the file `<home>.nix.qcow2` beside the home on the Mac
+  (100 GiB for the machine, on the Mac what is used); it stays when the
+  machine is rebuilt, moves with `vmchamp move`, counts as part of the home
+  and goes with it at `vmchamp rm`. `vmchamp fork` leaves it out: the
+  other machine starts with an empty store.
 - **The builder vm** is powered off over its ssh: Debian's cloud kernel has
   no driver for libkrun's power button.
 - **A reboot inside** ends libkrun's vm; the bridge starts the machine again,
@@ -143,6 +151,18 @@ or `open -a Docker`).
 All container machines share the engine VM and its kernel, as on Linux they
 share the host's; files in `/work` belong to you on the Mac, whatever user
 writes them.
+
+With the feature `nix`, `/nix` is a volume of the engine
+(`vmchamp-nix-…`), not a folder of the home: a Mac's file system ignores
+case, and common packages (`ncurses`, `gcc`) have files whose names differ
+only in case. The file `<home>.nix.volume` beside the home on the Mac notes
+which volume it is. It stays when the machine is rebuilt, moves with `vmchamp
+move` and goes with the home at `vmchamp rm`; `vmchamp fork` leaves it out.
+On another engine, or after the volume was removed (a reset of Docker
+Desktop, `colima delete`), start says that the store is empty: `devbox
+global install` in the machine brings back what `devbox global` lists. What
+an earlier vmchamp left in `~/.nix` of the home is not used any more and
+can be deleted.
 
 ## USB devices
 
