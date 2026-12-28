@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -186,6 +187,24 @@ func (q *qmpClient) SystemPowerdown(ctx context.Context) error {
 // failed disk write (io-error): the write is tried again.
 func (q *qmpClient) Cont(ctx context.Context) error {
 	return q.Execute(ctx, "cont", nil, nil)
+}
+
+// PauseOnce stops the guest for a moment; QEMU lets it go on by itself. The
+// dump that does it goes to null, /dev/null.
+func (q *qmpClient) PauseOnce(ctx context.Context, null *os.File) error {
+	const fd = "vmchamp-null"
+	if err := q.ExecuteFD(ctx, "getfd", map[string]any{"fdname": fd}, nil, null); err != nil {
+		return err
+	}
+	return q.Execute(ctx, "dump-guest-memory", map[string]any{"paging": false, "protocol": "fd:" + fd, "begin": guestRAM(runtime.GOARCH), "length": 4096}, nil)
+}
+
+// guestRAM is where the guest's memory starts: q35's, arm64's virt.
+func guestRAM(arch string) int64 {
+	if arch == "arm64" {
+		return 1 << 30
+	}
+	return 0
 }
 
 // SystemWakeup wakes a guest that sleeps (suspended).

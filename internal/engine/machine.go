@@ -105,9 +105,11 @@ type Machine struct {
 	// Vsock: a vm without NIC (network closed), ssh over vsock. VsockDown:
 	// it runs but vsockd is gone; start restarts it (RestartVsockd).
 	Vsock, VsockDown bool `json:"-"`
-	// NetdDown: a running container's netd is gone, so no network and no ssh
-	// port; start restarts it (RestartContainerNetd).
-	NetdDown bool `json:"-"`
+	// NetdDown: a running machine's netd is gone, so no network and no ssh
+	// port; the bridge and start restart it (RestartNetd). NetdLost: it is,
+	// and the machine takes no new one while it runs (a vm on macOS, or
+	// started by an older vmchamp): stop, then start.
+	NetdDown, NetdLost bool `json:"-"`
 	// Net is the guest network netd gives the machine, if known.
 	Net netd.Network `json:"-"`
 }

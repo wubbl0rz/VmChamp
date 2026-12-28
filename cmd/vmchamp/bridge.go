@@ -117,7 +117,7 @@ func runBridge(ctx context.Context, args []string) error {
 	}
 	say("serving %s (pid %d)", p.Name, os.Getpid())
 	desk := bridge.NewDesktop()
-	if m != nil && engine.OnNetd(m) {
+	if m != nil && engine.HasNetd(m) {
 		go watchNetd(ctx, b, p, netdWatch, say)
 	}
 	if m != nil {
@@ -332,21 +332,70 @@ func lockMachineBriefly(ctx context.Context, p *project.Project) (unlock func(),
 	return unlock, err
 }
 
-const netdWatch = 5 * time.Second
+// How watchNetd restarts a netd: looked for every netdWatch, at most netdTries
+// times in a row, waiting twice as long before each; one that ran for
+// netdStable starts the count anew.
+const (
+	netdWatch  = 5 * time.Second
+	netdTries  = 6
+	netdStable = time.Minute
+)
 
-// watchNetd restarts the netd of p's container when it is gone while the
-// container runs, under the machine lock and on its old port (the ssh config
-// names it).
+// netdRetry counts the restarts of a netd that does not stay up.
+type netdRetry struct {
+	every, stable time.Duration
+
+	n    int       // restarts in a row
+	next time.Time // the earliest next one
+	up   time.Time // since when it runs; zero: it does not
+	quit bool      // given up, and said so
+}
+
+// alive notes that netd runs.
+func (r *netdRetry) alive(now time.Time) {
+	if r.up.IsZero() {
+		r.up = now
+	}
+	if now.Sub(r.up) >= r.stable {
+		r.n, r.next, r.quit = 0, time.Time{}, false
+	}
+}
+
+// due tells whether to restart a netd that is gone, and with last, once,
+// that it was tried often enough.
+func (r *netdRetry) due(now time.Time) (due, last bool) {
+	r.up = time.Time{}
+	if r.n >= netdTries {
+		last = !r.quit && !now.Before(r.next)
+		r.quit = r.quit || last
+		return false, last
+	}
+	return !now.Before(r.next), false
+}
+
+// tried notes a restart.
+func (r *netdRetry) tried(now time.Time) {
+	r.n++
+	r.next = now.Add(r.every << r.n)
+}
+
+// watchNetd restarts the netd of p's machine when it is gone while the
+// machine runs, under the machine lock (so no stop or start runs meanwhile).
+// The ssh forward gets a new port, which ssh looks up at each connect.
 func watchNetd(ctx context.Context, b engine.Backend, p *project.Project, every time.Duration, say func(string, ...any)) {
-	down := func() *engine.Machine {
+	// look is p's running machine, nil if not known.
+	look := func() *engine.Machine {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		m, err := b.VM(ctx, io.Discard, p.VM())
-		if err != nil || m == nil || !m.NetdDown {
+		if err != nil || m == nil || !m.Running() {
 			return nil
 		}
 		return m
 	}
+	r := &netdRetry{every: every, stable: netdStable}
+	lost := false
+	why := "" // the last end or error
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -355,7 +404,29 @@ func watchNetd(ctx context.Context, b engine.Backend, p *project.Project, every 
 			return
 		case <-t.C:
 		}
-		if down() == nil {
+		m := look()
+		if m == nil {
+			continue
+		}
+		if !m.NetdDown {
+			r.alive(time.Now())
+			continue
+		}
+		if m.NetdLost {
+			if !lost {
+				say("its network (netd) is gone, and the machine takes no new one while it runs: vmchamp stop%s, then start", projectOpt(p))
+			}
+			lost = true
+			continue
+		}
+		due, last := r.due(time.Now())
+		if last {
+			if s := netdEnd(ctx, m); s != "" {
+				why = " (" + oneLogLine(s) + ")"
+			}
+			say("its network (netd) did not stay up in %d tries: not started again%s · vmchamp start%s tries once more", r.n, why, projectOpt(p))
+		}
+		if !due {
 			continue
 		}
 		// A start, stop or rm holds the lock and deals with it; retry next tick.
@@ -363,12 +434,18 @@ func watchNetd(ctx context.Context, b engine.Backend, p *project.Project, every 
 		if err != nil {
 			continue
 		}
-		if m := down(); m != nil {
+		if m := look(); m != nil && m.NetdDown && !m.NetdLost {
+			why = ""
+			if s := netdEnd(ctx, m); s != "" {
+				why = " (" + oneLogLine(s) + ")"
+			}
 			if err := netdRestart(ctx, m); err != nil {
+				why = " (" + oneLogLine(err.Error()) + ")"
 				say("its network (netd) is gone, starting it again: %v", err)
 			} else {
-				say("its network (netd) was gone: started it again")
+				say("its network (netd) was gone%s: started it again", why)
 			}
+			r.tried(time.Now())
 		}
 		unlock()
 	}

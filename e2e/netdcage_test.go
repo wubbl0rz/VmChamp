@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 )
@@ -63,14 +65,7 @@ func netdCageProbe(dir string) int {
 // reads no ~/.ssh, writes and starts nothing, and connects to no unix
 // socket: ssh agent, D-Bus, the container engine's.
 func netdCage(t *testing.T, pid int, run string) {
-	child := 0
-	kids, _ := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/children", pid))
-	for _, k := range kids {
-		b, _ := os.ReadFile(k)
-		if f := strings.Fields(string(b)); len(f) > 0 {
-			child, _ = strconv.Atoi(f[0])
-		}
-	}
+	child := netdChild(pid)
 	proc := func(name string) string {
 		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/%s", child, name))
 		if err != nil {
@@ -127,4 +122,102 @@ func netdCage(t *testing.T, pid int, run string) {
 	if got := strings.TrimSpace(string(out)); got != strings.Join(want, "\n") {
 		t.Errorf("confined as netd:\n%s\nwant:\n%s", indent(got), indent(strings.Join(want, "\n")))
 	}
+}
+
+// netdChild is the caged half of the netd whose keeper is pid, 0 if none.
+func netdChild(pid int) int {
+	kids, _ := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/children", pid))
+	for _, k := range kids {
+		b, _ := os.ReadFile(k)
+		if f := strings.Fields(string(b)); len(f) > 0 {
+			n, _ := strconv.Atoi(f[0])
+			return n
+		}
+	}
+	return 0
+}
+
+// killVMNetd: the netd of the filtered vm m, killed (either half, idle and
+// while the guest sends and receives as fast as it can), comes back without a
+// stop: the same boot, ssh, the rules, and a switch until stop.
+func killVMNetd(t *testing.T, m *machine) {
+	boot := m.bootID(t)
+	kill := func(t *testing.T, caged bool) {
+		t.Helper()
+		pid := m.pidOf("netd.pid")
+		victim := pid
+		if caged {
+			victim = netdChild(pid)
+		}
+		if victim == 0 || !pidAlive(victim) {
+			t.Fatalf("no netd to kill: %d of %d", victim, pid)
+		}
+		mark := m.bridgeMark()
+		t0 := time.Now()
+		syscall.Kill(victim, syscall.SIGKILL)
+		waitUntil(t, 2*time.Minute, "a new netd", func() (bool, string) {
+			n := m.pidOf("netd.pid")
+			return n != 0 && n != pid && pidAlive(n), fmt.Sprintf("netd %d", n)
+		})
+		m.sshBack(t, time.Minute)
+		t.Logf("ssh back %v after the kill", time.Since(t0).Round(100*time.Millisecond))
+		m.waitBridge(t, mark, time.Minute, `its network \(netd\) was gone.*: started it again`)
+		if got := m.bootID(t); got != boot {
+			t.Errorf("another boot: %s, was %s", got, boot)
+		}
+	}
+	works := func(t *testing.T) {
+		t.Helper()
+		if ok, _ := hostOnline(); !ok {
+			return
+		}
+		if code, out := curl(t, m, "", allowedURL()); !okCode(code) {
+			t.Errorf("%s: %s", allowedURL(), out)
+		}
+		if code, out := curl(t, m, "", cfg.denied); okCode(code) {
+			t.Errorf("%s, which no rule allows: %s", cfg.denied, out)
+		}
+	}
+	// The filtered checks before leave a rule for all of the internet.
+	saveRules(t, m, []string{allowedRule()})
+	works(t)
+	// Few kills: the bridge waits longer before each start (netdRetry).
+	t.Run("keeper", func(t *testing.T) {
+		kill(t, false)
+		works(t)
+	})
+	for _, half := range []string{"keeper", "caged"} {
+		// The guest's sends fill QEMU's socket: a half sent packet must not
+		// outlive the connection.
+		t.Run(half+"-busy", func(t *testing.T) {
+			for _, c := range []string{"cat /dev/zero", "cat > /dev/null"} {
+				cmd := exec.Command("ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=2", m.alias(), c)
+				cmd.Env = m.env
+				if strings.HasSuffix(c, "null") {
+					zero, err := os.Open("/dev/zero")
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer zero.Close()
+					cmd.Stdin = zero
+				}
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				defer func() { cmd.Process.Kill(); cmd.Wait() }()
+			}
+			time.Sleep(3 * time.Second)
+			kill(t, half == "caged")
+			works(t)
+		})
+	}
+	t.Run("until-stop", func(t *testing.T) {
+		m.must(t, cmdTimeout, "setup", "network=internet-until-stop")
+		kill(t, false)
+		if us := m.statusJSON(t).NetworkUntilStop; us == nil || us.Mode != "internet" {
+			t.Errorf("the switch until stop is gone with netd: %+v", us)
+		}
+		m.must(t, cmdTimeout, "setup", "network=filtered")
+		works(t)
+	})
 }

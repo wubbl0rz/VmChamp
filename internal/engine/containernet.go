@@ -53,6 +53,12 @@ func netdNetwork(mode string) bool {
 	return mode == NetInternet || mode == NetAll || mode == NetFiltered
 }
 
+// HasNetd tells whether m has a netd while it runs: in network internet,
+// all or filtered.
+func HasNetd(m *Machine) bool {
+	return !m.Vsock && netdNetwork(m.Labels[SettingLabel("network")])
+}
+
 // OnNetd tells whether m, a machine whose netd runs apart from it
 // (Caps.NetdApart: a container), is on netd's network now: in network
 // internet, all or filtered.
@@ -356,8 +362,8 @@ func (DockerBackend) recordNetwork(ctx context.Context, m *Machine, mode string)
 	return setNetwork(eng, m.Name, mode)
 }
 
-// RestartContainerNetd starts the netd of the running container m again.
-func RestartContainerNetd(ctx context.Context, m *Machine) error {
+// restartNetd of a container starts its tap client again too.
+func (DockerBackend) restartNetd(ctx context.Context, m *Machine) error {
 	cli, err := dockerClient(ctx)
 	if err != nil {
 		return err
@@ -366,7 +372,11 @@ func RestartContainerNetd(ctx context.Context, m *Machine) error {
 	if err != nil {
 		return err
 	}
-	return startContainerNetd(ctx, eng, m.Name, ctrNetdOf(m.Labels[SettingLabel("network")], m.Labels))
+	run, err := containerRunDirRead(eng, m.Name)
+	if err != nil {
+		return err
+	}
+	return startContainerNetd(ctx, eng, m.Name, ctrNetdOf(netdModeNow(run, m.Labels[SettingLabel("network")]), m.Labels))
 }
 
 // readPort reads a port file, 0 if there is none.

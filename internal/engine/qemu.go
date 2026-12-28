@@ -7,8 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
+
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 )
 
 // qemu is the hypervisor of Linux: QEMU with KVM, a virtiofsd per share and
@@ -118,6 +122,9 @@ func (qemu) quit(ctx context.Context, run string) error {
 func (qemu) status(ctx context.Context, run string) (st string, err error) {
 	err = qmpDo(ctx, run, func(q *qmpClient, ctx context.Context) error {
 		st, err = q.QueryStatus(ctx)
+		if st == "save-vm" {
+			st = "running" // dropNet: it goes on by itself
+		}
 		return err
 	})
 	return st, err
@@ -134,6 +141,42 @@ func (qemu) wakeup(ctx context.Context, run string) error {
 func (qemu) use(_ context.Context, _ string, pid int) (vmUse, error) { return procUse(pid) }
 
 func (qemu) vsockUp(run string) bool { return vsockUp(run) }
+
+// netReturns: a qemu an older vmchamp started runs on without reconnect-ms.
+func (qemu) netReturns(run string) bool {
+	pid, ok := vmAlive(run)
+	if !ok {
+		return false
+	}
+	b, err := hostproc.Cmdline(pid)
+	return err == nil && netReturnsArgs(hostproc.Args(b))
+}
+
+// dropNet: a frame QEMU could not send whole stays first in the NIC's queue
+// when the connection ends, and nothing sends it on the next one: the guest
+// sends no more. Only a stop of the guest empties the queue (net/net.c,
+// net_vm_change_state_handler). It is QEMU's own stop and go on around a dump
+// (here of one page, to /dev/null), one command: after the commands stop and
+// cont the guest stays paused if vmchamp ends between them.
+func (qemu) dropNet(ctx context.Context, run string) error {
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer null.Close()
+	ctx, cancel := context.WithTimeout(ctx, dropNetWait)
+	defer cancel()
+	return qmpDo(ctx, run, func(q *qmpClient, ctx context.Context) error { return q.PauseOnce(ctx, null) })
+}
+
+// dropNetWait: the stop flushes the disks first.
+const dropNetWait = 30 * time.Second
+
+// netReturnsArgs tells whether the qemu argv has a NIC that reconnects.
+func netReturnsArgs(argv []string) bool {
+	i := slices.Index(argv, "-netdev")
+	return i >= 0 && i+1 < len(argv) && strings.Contains(argv[i+1], netReconnect)
+}
 
 func (qemu) dialVsock(ctx context.Context, run string, port uint32) (net.Conn, error) {
 	return DialHybridVsock(ctx, filepath.Join(vsockdDir(run), vsockUDSSock), port)
