@@ -14,6 +14,11 @@ section after the version it tags).
 - A vm whose network process (netd) dies gets it back by itself within
   seconds, as containers do, without stop and start (Linux; vms started anew).
 
+### Fixed
+
+- A vm that was paused while it uploaded (e.g. the host's disk was full) could
+  lose its network until stop and start.
+
 ## v0.1.0-beta.5 — 2026-12-27
 
 ### New
