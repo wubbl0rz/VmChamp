@@ -332,3 +332,40 @@ func TestCodexRmRightAfterAdd(t *testing.T) {
 	}
 	eventually(t, "taken out", func() bool { _, err := os.Stat(path); return os.IsNotExist(err) })
 }
+
+// setup auth=claude,codex hands the logins to the running machine before it
+// returns, as auth add does; a tool it had already is not handed again, and
+// a machine that does not run gets them at its start.
+func TestSetupHandsLoginsNow(t *testing.T) {
+	e := fakeProject(t)
+	codexPath, _ := codexTest(t)
+	loginPath := filepath.Join(filepath.Dir(filepath.Dir(codexPath)), ".claude", ".credentials.json")
+	tok := fakeClaudeToken(1, 8*time.Hour)
+	fakeLogin(t, loginPath, tok, farEnds())
+	fakeCodexLogin(t, codexPath, freshCodex(1), fakeCodexRefresh)
+	claude, claudePath := fakeClaudeMachine(t)
+	codex, codexIn := fakeCodexMachine(t)
+	claude, looks := countRun(claude, "look")
+	running := true
+	claudeMachineRun = func(context.Context, *project.Project) (claudeRun, bool, error) { return claude, running, nil }
+	codexMachineRun = func(context.Context, *project.Project) (claudeRun, bool, error) { return codex, running, nil }
+
+	out := e.run(t, setup, "-m", e.p.Dir, "auth=claude")
+	if got := machineToken(claudePath); !got.Same(tok) {
+		t.Errorf("after setup the machine has %v; said\n%s", got, out)
+	}
+	wantSaid(t, "setup auth=claude", out, "auth: claude login handed on", "settings saved")
+	noTokens(t, "setup", out)
+	n := looks.Load()
+	out = e.run(t, setup, "-m", e.p.Dir, "auth=claude,codex")
+	if _, err := os.Stat(codexIn); err != nil || looks.Load() != n {
+		t.Errorf("codex added: %v, claude looked at %d times again; said\n%s", err, looks.Load()-n, out)
+	}
+
+	e.run(t, setup, "-m", e.p.Dir, "auth=none")
+	os.Remove(claudePath)
+	running = false
+	if out = e.run(t, setup, "-m", e.p.Dir, "auth=claude"); strings.Contains(out, "handed on") {
+		t.Errorf("a stopped machine:\n%s", out)
+	}
+}

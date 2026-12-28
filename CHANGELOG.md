@@ -25,8 +25,8 @@ section after the version it tags).
 
 ### Fixed
 
-- Claude Code asked for a login although `vmchamp auth` had one: `auth add` now
-  hands it over before it returns, and a start replaces any older token. What
+- Claude Code asked for a login although `vmchamp auth` had one: `auth add` and
+  `setup auth=…` now hand it over before they return, and a start replaces any older token. What
   else can be the reason: guide/auth.md.
 - A Claude sign-in that Anthropic ended was shown as `not logged in`;
   `vmchamp auth claude login` did nothing when only the token had expired.

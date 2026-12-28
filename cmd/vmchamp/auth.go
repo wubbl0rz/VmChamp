@@ -830,27 +830,52 @@ func authChange(ctx context.Context, w io.Writer, add bool, machine string, tool
 	if err := saveSettings(p, s); err != nil {
 		return err
 	}
+	if !add {
+		return nil
+	}
 	// The problems of all tools come last: warnings, then hints.
 	var r authReport
-	defer func() {
-		r.list(w)
-		if add {
-			toolMissingHints(ctx, w, p, s, tools)
-		}
-	}()
-	if add {
-		authHandNow(ctx, w, &r, p, slices.DeleteFunc(slices.Clone(tools), func(t string) bool { return old[t] }))
-	}
-	if add && s.AuthClaude() && slices.Contains(tools, "claude") {
-		claudeAddHints(&r, p, s)
-	}
-	if add && s.AuthCodex() && slices.Contains(tools, "codex") {
-		codexAddHints(&r, p, s)
-	}
-	if add && slices.Contains(tools, "ssh") {
+	authHandNow(ctx, w, &r, p, slices.DeleteFunc(slices.Clone(tools), func(t string) bool { return old[t] }))
+	loginAddHints(&r, p, s, tools)
+	if slices.Contains(tools, "ssh") {
 		sshAddHints(&r, p, s)
 	}
+	r.list(w)
+	toolMissingHints(ctx, w, p, s, tools)
 	return nil
+}
+
+// loginAddHints are claude's and codex's hints after they were turned on
+// (tools), to r.
+func loginAddHints(r *authReport, p *project.Project, s *settings.Settings, tools []string) {
+	if s.AuthClaude() && slices.Contains(tools, "claude") {
+		claudeAddHints(r, p, s)
+	}
+	if s.AuthCodex() && slices.Contains(tools, "codex") {
+		codexAddHints(r, p, s)
+	}
+}
+
+// setupLogins hands the logins that setup just turned on (s, cur before) to
+// p's machine if it runs, as auth add does (authHandNow): the same
+// Claude Code may be started right after it. say prints the problems, for
+// the end of setup. A machine that does not run gets all that at its start.
+func setupLogins(ctx context.Context, w io.Writer, p *project.Project, cur, s *settings.Settings) (say func()) {
+	var tools []string
+	for _, t := range s.Auth {
+		if t != "ssh" && (cur == nil || !slices.Contains(cur.Auth, t)) {
+			tools = append(tools, t)
+		}
+	}
+	var r authReport
+	if len(tools) == 0 || !authHandNow(ctx, w, &r, p, tools) {
+		return func() {}
+	}
+	loginAddHints(&r, p, s, tools)
+	return func() {
+		r.list(w)
+		toolMissingHints(ctx, w, p, s, tools)
+	}
 }
 
 // addOut is where authHandNow says what a start says: the steps on its
@@ -868,7 +893,9 @@ func (o addOut) Hint(f string, a ...any) { o.r.add(ui.KindHint, fmt.Sprintf(f, a
 // command returns. Its bridge would do it too, but only within seconds, or
 // a minute with a renewal: a Claude Code started meanwhile in a new home
 // asks for a login and does not see the token that comes later.
-func authHandNow(ctx context.Context, w io.Writer, r *authReport, p *project.Project, tools []string) {
+// It tells whether the machine runs, as far as it was asked: without a login
+// to hand on it is not.
+func authHandNow(ctx context.Context, w io.Writer, r *authReport, p *project.Project, tools []string) (runs bool) {
 	hand := func(n loginNotes, noLogin string, reach func(context.Context, *project.Project) (claudeRun, bool, error), start func(context.Context, startOut, claudeRun, string)) {
 		if !slices.Contains(tools, string(n)) || noLogin != "" {
 			return // without a login the hints say so
@@ -877,6 +904,7 @@ func authHandNow(ctx context.Context, w io.Writer, r *authReport, p *project.Pro
 		if err != nil || !running {
 			return // its next start, or its bridge
 		}
+		runs = true
 		t := authTaskOf(p.Name, w, time.Now())
 		start(ctx, addOut{t, r}, run, p.VM())
 		t.Stop()
@@ -889,6 +917,7 @@ func authHandNow(ctx context.Context, w io.Writer, r *authReport, p *project.Pro
 	}
 	hand(claudeNotes, claudeNoLogin(time.Now()), claudeMachineRun, claudeStart)
 	hand(codexNotes, codexLoginWarning(time.Now()), codexMachineRun, codexStart)
+	return runs
 }
 
 // changeAuth adds tools to s's setting auth (add) or removes them,
