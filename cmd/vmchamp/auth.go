@@ -453,11 +453,12 @@ type startOut interface {
 // that holds, so Claude Code starts with a valid token (one that starts
 // with an invalid one exits): claudeStart. Problems are warnings: the
 // machine works without it.
-func startClaudeAuth(ctx context.Context, t *ui.Task, p *project.Project, s *settings.Settings, m *engine.Machine) {
+func startClaudeAuth(ctx context.Context, t *ui.Task, p *project.Project, s *settings.Settings, m *engine.Machine, had map[loginNotes]bool) {
 	if !s.AuthClaude() || isAuthMachine(p) {
 		return
 	}
 	claudeStart(ctx, t, claudeRunner(engine.BackendOf(m), p), p.VM())
+	startToolHint(ctx, t, claudeNotes, had[claudeNotes], p, s, m)
 }
 
 // claudeStartWait bounds what a machine's start does in the login machine
@@ -767,7 +768,12 @@ func authChange(ctx context.Context, w io.Writer, add bool, machine string, tool
 	}
 	// The problems of all tools come last: warnings, then hints.
 	var r authReport
-	defer r.list(w)
+	defer func() {
+		r.list(w)
+		if add {
+			toolMissingHints(ctx, w, p, s, tools)
+		}
+	}()
 	if add && s.AuthClaude() && slices.Contains(tools, "claude") {
 		claudeAddHints(&r, p, s)
 	}
@@ -918,8 +924,9 @@ func authCmd(ctx context.Context, args []string) error {
 // A machine of its name that is not the scratch machine of this setup (a
 // project in a directory named auth, made before the first login) is a
 // loginTakenError: no login is run, read or ended in a project machine.
+// One on an engine that does not answer is a loginEngineError, not none.
 var authMachine = func(ctx context.Context, p *project.Project) (*engine.Machine, error) {
-	m, err := findVM(ctx, p, savedBackend(p), io.Discard)
+	m, err := findLogin(ctx, p)
 	if err != nil || m == nil {
 		return nil, err
 	}
@@ -951,16 +958,6 @@ func (e *loginTakenError) Error() string {
 		return e.what() + ": remove that machine, then run this again"
 	}
 	return e.what() + ": " + ui.Cyan(e.fix()) + " · removes that machine, then run this again"
-}
-
-// loginTaken adds the loginTakenError in err to r, once, and tells whether
-// err is one: the status goes on as without a login machine.
-func loginTaken(r *authReport, err error) bool {
-	e, ok := errors.AsType[*loginTakenError](err)
-	if ok && !slices.ContainsFunc(r.problems, func(p authProblem) bool { return p.what == e.what() }) {
-		r.add(ui.KindError, e.what(), e.fix())
-	}
-	return ok
 }
 
 // vmchampSelf runs this vmchamp with args, on the user's terminal.
@@ -1224,6 +1221,10 @@ func loginStop(ctx context.Context, args []string) error {
 		return errors.New("usage: vmchamp internal login-stop")
 	}
 	p := authProject()
+	// Its engine, also when this run's does not answer.
+	if ep, ok := loginEngine(p); ok {
+		engine.UseEndpoint(ep)
+	}
 	engine.SetLockOwner("stop " + p.Name)
 	return stopProject(ctx, p)
 }
@@ -1436,6 +1437,9 @@ func claudeRefreshCmd(ctx context.Context, w io.Writer) error {
 		return err
 	}
 	if run == nil {
+		if _, err := claudeHostLogin(); err == nil {
+			return errNoLoginMachine // gone, its login is not
+		}
 		return errNotLoggedIn
 	}
 	var c claudeToldCmd

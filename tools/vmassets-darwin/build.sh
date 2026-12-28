@@ -116,9 +116,10 @@ export LIBCLANG_PATH
 mkdir "$tmp/lib"
 cp "$tmp/target/release/libkrun.a" "$tmp/lib/"
 # The tests our patches bring for the gpu and input devices (a guest must
-# not reach a panic there) and for the display resize.
+# not reach a panic there), for the shares (a guest's links lead nowhere) and
+# for the display resize.
 (cd "$src" && CARGO_TARGET_DIR="$tmp/target-test" \
-	cargo test --locked -q -p krun-devices --no-default-features --features gpu,input --lib -- virtio::gpu virtio::input >&2 &&
+	cargo test --locked -q -p krun-devices --no-default-features --features gpu,input --lib -- virtio::gpu virtio::input virtio::fs >&2 &&
 	CARGO_TARGET_DIR="$tmp/target-test" \
 	cargo test --locked -q -p libkrun --no-default-features --features blk,net,gpu,input --lib -- display_resize >&2)
 

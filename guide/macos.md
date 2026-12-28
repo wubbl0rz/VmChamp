@@ -47,6 +47,14 @@ carries QEMU on Linux, and unpacks it into its cache.
 - **Kernels:** each distro's own arm64 kernel, unpacked once per base to the
   plain Image that libkrun boots (Ubuntu's gzip and EFI zboot, Fedora's zstd
   zboot, EL's gzip zboot).
+- **Nix** (feature `nix`): `/nix` is an ext4 disk of its own, not a folder of
+  the home. A Mac's file system ignores case, and common packages
+  (`ncurses`, the Linux headers) have files whose names differ only in case.
+  The disk is the file `<home>.nix.qcow2` beside the home on the Mac
+  (100 GiB for the machine, on the Mac what is used); it stays when the
+  machine is rebuilt, moves with `vmchamp move`, counts as part of the home
+  and goes with it at `vmchamp rm`. `vmchamp fork` leaves it out: the
+  other machine starts with an empty store.
 - **The builder vm** is powered off over its ssh: Debian's cloud kernel has
   no driver for libkrun's power button.
 - **A reboot inside** ends libkrun's vm; the bridge starts the machine again,
@@ -98,7 +106,7 @@ tested; the others come from their docs and source.
   mounted folder.
 
 What libkrun costs: a helper built and signed on a Mac, outside the Docker
-build ([build it](install.md#build-it)); the sandbox above; and eight patches.
+build ([build it](install.md#build-it)); the sandbox above; and nine patches.
 
 ### Patches to libkrun
 
@@ -111,6 +119,7 @@ of them would suit libkrun itself.
 | `hypervisor-node` | systemd takes the vm for a real machine and skips vmchamp's units: no ssh |
 | `power-button` | the button is `KEY_RESTART`: `stop` reboots the guest, or does nothing |
 | `shares-stale` | a file replaced on the Mac (git, editors) is "No such file" in the guest for 5 s |
+| `shares-symlinks` | `ln` of a symlink links the file it names; attributes of a symlink are those of that file, stopped only by the sandbox when it is outside the share |
 | `shares-mode` | files made in the guest are `0600` on the Mac: not executable, git shows them as changed |
 | `gpu-2d` | a screen without virglrenderer panics the helper (`SET_SCANOUT_BLOB`) |
 | `gpu-damage` | every frame sends the whole screen to the viewer |
@@ -144,6 +153,18 @@ All container machines share the engine VM and its kernel, as on Linux they
 share the host's; files in `/work` belong to you on the Mac, whatever user
 writes them.
 
+With the feature `nix`, `/nix` is a volume of the engine
+(`vmchamp-nix-…`), not a folder of the home: a Mac's file system ignores
+case, and common packages (`ncurses`, `gcc`) have files whose names differ
+only in case. The file `<home>.nix.volume` beside the home on the Mac notes
+which volume it is. It stays when the machine is rebuilt, moves with `vmchamp
+move` and goes with the home at `vmchamp rm`; `vmchamp fork` leaves it out.
+On another engine, or after the volume was removed (a reset of Docker
+Desktop, `colima delete`), start says that the store is empty: `devbox
+global install` in the machine brings back what `devbox global` lists. What
+an earlier vmchamp left in `~/.nix` of the home is not used any more and
+can be deleted.
+
 ## USB devices
 
 A vm machine gets the Mac's USB devices of the setting `devices`, as on
@@ -176,6 +197,19 @@ it a USB device again (`lsusb`, `/dev/ttyACM0`, …).
   the device); a vm only (a
   container machine's engine VM has no USB). The machine boots with the
   helper's port only when `devices` was set before its start.
+
+## Editors
+
+`vmchamp-open` and `vmchamp-code`, `vmchamp-zed`, `vmchamp-cursor` and
+`vmchamp-jetbrains` in a machine find the editor on the Mac by its command
+on the PATH, in Homebrew's folders, or in the app itself in `/Applications`
+or `~/Applications`: the app's "install the shell command" is not needed.
+A shell alias (`alias code=codium`) does not count, vmchamp runs no shell.
+
+- **VS Code** needs the extension Remote - SSH.
+- **VSCodium** opens with `vmchamp-code` when VS Code is not there; it needs
+  the extension [Open Remote - SSH](https://open-vsx.org/extension/jeanp413/open-remote-ssh).
+- **JetBrains** needs the Toolbox App.
 
 ## The desktop
 

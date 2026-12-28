@@ -146,7 +146,12 @@ var (
 	homeUsage    = func(ctx context.Context, dir string) (int64, error) {
 		ctx, cancel := context.WithTimeout(ctx, engine.TreeSizeTimeout)
 		defer cancel()
-		return engine.TreeSize(ctx, dir)
+		n, err := engine.TreeSize(ctx, dir)
+		if _, serr := os.Lstat(dir + project.NixDiskExt); err != nil || serr != nil {
+			return n, err
+		}
+		disk, err := engine.TreeSize(ctx, dir+project.NixDiskExt)
+		return n + disk, err
 	}
 )
 
@@ -629,7 +634,24 @@ var removeTree, emptyDir = project.RemoveHome, engine.EmptyDir
 // removeHome removes a home on the host. A container machine's home may hold
 // files the user cannot remove (root's with a rootful engine, rootless
 // Podman's subordinate ids); then the engine empties it as root first.
+//
+// Its Nix store goes too, a disk beside it or a volume of the engine on a
+// Mac (project.NixDiskExt, NixVolumeExt); the volume first: while its engine
+// does not answer, the home stays to try again.
 func removeHome(ctx context.Context, dir string) error {
+	if err := engine.RemoveNixVolume(ctx, dir); err != nil {
+		return err
+	}
+	if err := removeHomeDir(ctx, dir); err != nil {
+		return err
+	}
+	if err := os.Remove(dir + project.NixDiskExt); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func removeHomeDir(ctx context.Context, dir string) error {
 	err := removeTree(dir)
 	if err == nil || !errors.Is(err, fs.ErrPermission) {
 		return err

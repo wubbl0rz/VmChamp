@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -20,9 +21,9 @@ type Editor struct {
 	// Command is the command in the machine that opens in this editor,
 	// a symlink to vmchamp-open.
 	Command string
-	// What it takes: the programs tried on PATH, then paths under the
-	// home, for an error.
-	Needs string
+	// Needs is what it takes, for an error: the programs looked for, where.
+	// MacNeeds is Needs on a Mac, "" for the same.
+	Needs, MacNeeds string
 	// find returns the program to run, an absolute path.
 	find func() (string, error)
 	// argv opens path of the ssh host alias with prog (from find); Args
@@ -61,29 +62,41 @@ var Editors = []Editor{Zed, VSCode, Cursor, JetBrains}
 // it was. Starting with "ssh://", it is never taken for an option.
 var Zed = Editor{
 	Name: "zed", Command: "vmchamp-zed",
-	Needs: "zed or zeditor (Arch and others) on PATH, or ~/.local/bin/zed",
+	Needs:    "zed or zeditor (Arch and others) on PATH, or ~/.local/bin/zed",
+	MacNeeds: "Zed.app in " + macAppsText + ", or zed on PATH",
 	// Zed's install script puts it in ~/.local/bin, not always on the PATH
 	// of whatever started vmchamp.
-	find: func() (string, error) { return findProgram([]string{"zed", "zeditor"}, ".local/bin/zed") },
+	find: program{names: []string{"zed", "zeditor"}, home: ".local/bin/zed", app: "Zed.app/Contents/MacOS/cli"}.find,
 	argv: func(prog, alias, path string) []string { return []string{prog, "ssh://" + alias + escapePath(path)} },
 }
 
 // VSCode opens a folder or file of an ssh host with Microsoft's Remote -
 // SSH extension: --remote ssh-remote+<alias> <path>. The path is an
 // argument of its own, absolute, so it never starts with '-'.
+//
+// Without VS Code it is VSCodium, the same program with the same command
+// line; its extension Open Remote - SSH (jeanp413.open-remote-ssh)
+// resolves the same ssh-remote+<alias>.
 var VSCode = Editor{
 	Name: "vscode", Command: "vmchamp-code",
-	Needs: "code on PATH, with the Remote - SSH extension",
-	find:  func() (string, error) { return findProgram([]string{"code"}) },
-	argv:  remoteSSH,
+	Needs:    "code or codium on PATH (a shell alias does not count), with the extension Remote - SSH (VSCodium: Open Remote - SSH)",
+	MacNeeds: "Visual Studio Code.app or VSCodium.app in " + macAppsText + ", or code or codium on PATH (a shell alias does not count), with the extension Remote - SSH (VSCodium: Open Remote - SSH)",
+	find: func() (string, error) {
+		if p, err := (program{names: []string{"code"}, app: "Visual Studio Code.app/Contents/Resources/app/bin/code"}).find(); err == nil {
+			return p, nil
+		}
+		return program{names: []string{"codium"}, app: "VSCodium.app/Contents/Resources/app/bin/codium"}.find()
+	},
+	argv: remoteSSH,
 }
 
 // Cursor is VS Code's fork, with the same command line.
 var Cursor = Editor{
 	Name: "cursor", Command: "vmchamp-cursor",
-	Needs: "cursor on PATH",
-	find:  func() (string, error) { return findProgram([]string{"cursor"}) },
-	argv:  remoteSSH,
+	Needs:    "cursor on PATH",
+	MacNeeds: "Cursor.app in " + macAppsText + ", or cursor on PATH",
+	find:     program{names: []string{"cursor"}, app: "Cursor.app/Contents/Resources/app/bin/cursor"}.find,
+	argv:     remoteSSH,
 }
 
 func remoteSSH(prog, alias, path string) []string {
@@ -93,19 +106,26 @@ func remoteSSH(prog, alias, path string) []string {
 // JetBrains hands the machine to the Toolbox App, which runs the remote
 // IDE in it and opens the project, through its universal link
 // (jetbrains.com/help/toolbox-app/gettings-started-with-ssh.html), opened
-// with xdg-open. h is the alias, so the Toolbox takes user, port and key
+// with xdg-open (open on a Mac). h is the alias, so the Toolbox takes user, port and key
 // from ~/.ssh/config.
 //
 // shortcut: no ideHint, the Toolbox asks which IDE; and not tried against
 // a real Toolbox yet. Add a hint once vmchamp knows the project's IDE.
 var JetBrains = Editor{
 	Name: "jetbrains", Command: "vmchamp-jetbrains",
-	Needs: "the JetBrains Toolbox App (jetbrains-toolbox on PATH or in ~/.local/share/JetBrains/Toolbox/bin) and xdg-open",
+	Needs:    "the JetBrains Toolbox App (jetbrains-toolbox on PATH or in ~/.local/share/JetBrains/Toolbox/bin) and xdg-open",
+	MacNeeds: "JetBrains Toolbox.app in " + macAppsText,
 	find: func() (string, error) {
-		if _, err := findProgram([]string{"jetbrains-toolbox"}, ".local/share/JetBrains/Toolbox/bin/jetbrains-toolbox"); err != nil {
+		if onMac {
+			if !macApp("JetBrains Toolbox.app") {
+				return "", errors.New("not found")
+			}
+			return program{names: []string{"open"}}.find()
+		}
+		if _, err := (program{names: []string{"jetbrains-toolbox"}, home: ".local/share/JetBrains/Toolbox/bin/jetbrains-toolbox"}).find(); err != nil {
 			return "", err
 		}
-		return findProgram([]string{"xdg-open"})
+		return program{names: []string{"xdg-open"}}.find()
 	},
 	argv: func(prog, alias, path string) []string {
 		q := url.Values{"h": {alias}, "launchIde": {"true"}, "projectHint": {path}}
@@ -164,7 +184,7 @@ func Pick(env, want string) (ed Editor, prog string, choices []string, err error
 		return Editor{}, "", nil, fmt.Errorf("unknown editor %s; known: %s", want, editorNames())
 	}
 	if prog, err = e.find(); err != nil {
-		return Editor{}, "", nil, fmt.Errorf("no %s on the host: it needs %s", want, e.Needs)
+		return Editor{}, "", nil, fmt.Errorf("no %s on the host: it needs %s", want, e.needs())
 	}
 	return e, prog, nil, nil
 }
@@ -179,7 +199,7 @@ func FindEditor(name string) (Editor, string, error) {
 		}
 		prog, err := e.find()
 		if err != nil {
-			return Editor{}, "", fmt.Errorf("%s=%s, but the host has no %s: it needs %s", EditorEnv, name, name, e.Needs)
+			return Editor{}, "", fmt.Errorf("%s=%s, but the host has no %s: it needs %s", EditorEnv, name, name, e.needs())
 		}
 		return e, prog, nil
 	}
@@ -208,8 +228,76 @@ func editorNames() string {
 	return strings.Join(names, ", ")
 }
 
+// macAppsText is macAppDirs for an error: in words, as the machine sees
+// no paths of the host.
+const macAppsText = "the Applications folder"
+
+// The Mac's part of program.find, vars for tests: whether this is one, and
+// where programs are that the PATH of whatever started vmchamp may lack
+// (Homebrew's, on Apple Silicon and Intel) and apps ("~": the home).
+var (
+	onMac      = runtime.GOOS == "darwin"
+	macBinDirs = []string{"/opt/homebrew/bin", "/usr/local/bin"}
+	macAppDirs = []string{"/Applications", "~/Applications"}
+)
+
+func (e Editor) needs() string {
+	if onMac && e.MacNeeds != "" {
+		return e.MacNeeds
+	}
+	return e.Needs
+}
+
+// program is a program of the host and where to look for it.
+type program struct {
+	names []string // on PATH, the first there wins
+	home  string   // a path under the home, "" for none
+	// app is the program inside its app bundle on a Mac, below macAppDirs:
+	// there too when the app's "install the shell command" was not run.
+	app string
+}
+
+// find finds p on PATH, else under the home, else on a Mac in macBinDirs
+// and its app bundle: an executable file, absolute.
+func (p program) find() (string, error) {
+	var paths []string
+	if p.home != "" {
+		paths = append(paths, "~/"+p.home)
+	}
+	if onMac {
+		for _, d := range macBinDirs {
+			for _, name := range p.names {
+				paths = append(paths, d+"/"+name)
+			}
+		}
+		if p.app != "" {
+			for _, d := range macAppDirs {
+				paths = append(paths, d+"/"+p.app)
+			}
+		}
+	}
+	return findProgram(p.names, paths...)
+}
+
+// macApp tells whether the app bundle name is in one of macAppDirs.
+func macApp(name string) bool {
+	home, herr := os.UserHomeDir()
+	for _, d := range macAppDirs {
+		if rel, ok := strings.CutPrefix(d, "~/"); ok {
+			if herr != nil {
+				continue
+			}
+			d = filepath.Join(home, rel)
+		}
+		if fi, err := os.Stat(filepath.Join(d, name)); err == nil && fi.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
 // findProgram finds the first of names on PATH, else the first of paths
-// (under the home) that is an executable file; absolute.
+// ("~/…" under the home) that is an executable file; absolute.
 func findProgram(names []string, paths ...string) (string, error) {
 	for _, name := range names {
 		if p, err := exec.LookPath(name); err == nil {
@@ -218,12 +306,16 @@ func findProgram(names []string, paths ...string) (string, error) {
 			}
 		}
 	}
-	if home, err := os.UserHomeDir(); err == nil {
-		for _, rel := range paths {
-			p := filepath.Join(home, rel)
-			if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
-				return p, nil
+	home, herr := os.UserHomeDir()
+	for _, p := range paths {
+		if rel, ok := strings.CutPrefix(p, "~/"); ok {
+			if herr != nil {
+				continue
 			}
+			p = filepath.Join(home, rel)
+		}
+		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
+			return p, nil
 		}
 	}
 	return "", errors.New("not found")

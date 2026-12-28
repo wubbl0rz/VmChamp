@@ -278,7 +278,7 @@ Each has `--help` in the machine; `vmchamp-info` lists the first four.
 
 | helper | does | needs on the host |
 |---|---|---|
-| `vmchamp-open` | open a path in your editor on the host | `VMCHAMP_EDITOR`: `zed`, `vscode`, `cursor` or `jetbrains` |
+| `vmchamp-open` | open a path in your editor on the host | `VMCHAMP_EDITOR`: `zed`, `vscode` (VS Code, else VSCodium), `cursor` or `jetbrains`; its program on the PATH of `vmchamp start` (a shell alias does not count), on a Mac also the app alone ([macos](macos.md#editors)) |
 | `vmchamp-copy` | copy its input to the host's clipboard | wl-copy, xclip, xsel or pbcopy; setting `clipboard` |
 | `vmchamp-forward` | forward ports to the host's 127.0.0.1 | `vmchamp status` lists the forwards |
 | `vmchamp-notify` | show a notice: "build done", an agent's hook; `-` reads it from stdin | a notification server on the desktop, else your ssh login terminal (OSC 777); setting `notify` |

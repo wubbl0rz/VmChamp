@@ -559,6 +559,9 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 	if err := writeHostKeyDisk(dir, run); err != nil {
 		return fmt.Errorf("vm %s: %w", s.Name, err)
 	}
+	if err := s.makeNixDisks(); err != nil {
+		return fmt.Errorf("vm %s: the disk of its Nix store: %w", s.Name, err)
+	}
 	spec, err := vmSpecOf(s, dir, run, pub, rootPub, guestBin)
 	if err != nil {
 		return err
@@ -630,7 +633,11 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 		spec.Shares = append(spec.Shares, VMShare{Tag: plan.GuestBinTag, Dir: guestBin, ReadOnly: true})
 		mounts = append(mounts, plan.GuestBinTag+":"+plan.GuestBinDir)
 	}
+	spec.Disks = append(spec.Disks, s.nixDisks()...)
 	for i, m := range s.Mounts {
+		if _, ok := nixDiskOf(m); ok {
+			continue // plan.nixDiskSetup mounts it
+		}
 		tag := "vol" + strconv.Itoa(i)
 		spec.Shares = append(spec.Shares, VMShare{Tag: tag, Dir: m.Host, Pin: true, ReadOnly: m.ReadOnly})
 		mounts = append(mounts, tag+":"+m.Guest)
@@ -781,8 +788,16 @@ func (VMBackend) Stop(ctx context.Context, log io.Writer, name string) error {
 	if dir, err := vmDir(name); err == nil {
 		// A vm process still ending holds its disk: the next start trims.
 		var busy *diskBusyError
-		if err := trimDisk(filepath.Join(dir, vmOverlayFile)); err != nil && !errors.Is(err, os.ErrNotExist) && !errors.As(err, &busy) {
-			ui.Sub(log, "giving back the disk's free space: %v", err)
+		disks := []string{filepath.Join(dir, vmOverlayFile)}
+		if s, err := loadVMState(dir); err == nil && s != nil {
+			for _, d := range s.nixDisks() {
+				disks = append(disks, d.Path)
+			}
+		}
+		for _, d := range disks {
+			if err := trimDisk(d); err != nil && !errors.Is(err, os.ErrNotExist) && !errors.As(err, &busy) {
+				ui.Sub(log, "giving back the disk's free space: %v", err)
+			}
 		}
 	}
 	return nil
