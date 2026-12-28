@@ -141,7 +141,7 @@ func SplitFix(msg string) (what, fix string) {
 // fixCommands are the first words of a fix that is a command to run:
 // FixText colours it.
 var fixCommands = []string{"vmchamp ", "sudo ", "chmod ", "rm ", "ssh-keygen ", "docker ", "podman ",
-	"systemctl ", "unset ", "export ", "ssh ", "git ", "mkdir "}
+	"systemctl ", "unset ", "export ", "ssh ", "git ", "mkdir ", "colima ", "orbctl ", "open -a "}
 
 // IsCommand tells whether s starts with a command to run.
 func IsCommand(s string) bool {

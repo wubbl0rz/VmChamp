@@ -333,6 +333,9 @@ type Machine struct {
 	Mounts []InfoMount
 	// Theme is dark or light for the prompt and vmchamp-info; "": auto.
 	Theme string
+	// Logins is the setting auth: whose missing program the shell names
+	// (notFoundScript).
+	Logins []string
 	// UserFeatures are the user's own feature manifests by name, for
 	// vmchamp-info (guest.UserFeaturesDir).
 	UserFeatures map[string][]byte
@@ -366,7 +369,7 @@ func Setup(m Machine) string {
 	lines = append(lines, infoSetup(m)...)
 	lines = append(lines, themeSetup())
 	lines = append(lines, fastfetchSetup(m)...)
-	lines = append(lines, repairSetup)
+	lines = append(lines, repairSetup, notFoundSetup(m.Logins))
 	lines = append(lines, podmanSetup(!m.OwnKernel)...)
 	lines = append(lines, usbSetup(m.OwnKernel)...)
 	if m.CanNest {

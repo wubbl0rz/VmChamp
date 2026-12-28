@@ -950,6 +950,7 @@ func setupOf(p *project.Project, s *settings.Settings, m *engine.Machine, pub st
 		Name:     p.Name, Network: network, HostAlias: alias, SSH: thisSetup().Alias(p.Name),
 		Linux:        s.Linux().Name,
 		UserFeatures: userFeatures,
+		Logins:       s.Auth,
 	}
 	if path, err := p.SafeCustomFile(); err == nil {
 		// For the machine to read (CustomFile); start checked it.
