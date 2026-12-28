@@ -394,7 +394,9 @@ func (w *claudeWatch) round(ctx context.Context) {
 		// A stale one too, whatever the setting and the login say now:
 		// both may have gone while the machine was stopped, or before
 		// the first look at it worked.
-		if w.have.ID != "" && !w.have.Own || !w.checked {
+		// So may one that auth add or a start handed on since that look:
+		// its mark says so.
+		if m, marked := claudeNotes.markLoad(w.vm); w.have.ID != "" && !w.have.Own || !w.checked || marked && !m.Own {
 			w.takeOut(ctx)
 		}
 		return

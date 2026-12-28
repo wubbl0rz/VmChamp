@@ -291,3 +291,44 @@ func TestBridgeFindsMachineLater(t *testing.T) {
 		t.Errorf("machine %v, log %q", m, log)
 	}
 }
+
+// auth add hands the login on itself: taken away again before the bridge
+// looked, the bridge takes it out all the same (seen live).
+func TestAuthRmRightAfterAdd(t *testing.T) {
+	loginPath, log := authTest(t)
+	tok := fakeClaudeToken(1, 8*time.Hour)
+	fakeLogin(t, loginPath, tok, farEnds())
+	machine, path := fakeClaudeMachine(t)
+	machine, removes := countRun(machine, "remove")
+	off := func() (bool, error) { return false, nil }
+	runWatcher(t, func(ctx context.Context) { watchClaudeMachine(ctx, machine, "vmchamp-api", off, log.say) })
+	eventually(t, "the bridge's first look", func() bool { return removes.Load() == 1 })
+	time.Sleep(20 * time.Millisecond)
+	if _, err := claudeHand(context.Background(), machine, "vmchamp-api", tok); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "taken out", func() bool { _, err := os.Stat(path); return os.IsNotExist(err) })
+	time.Sleep(50 * time.Millisecond)
+	if n := removes.Load(); n != 2 {
+		t.Errorf("%d looks to take it out, want 2", n)
+	}
+}
+
+func TestCodexRmRightAfterAdd(t *testing.T) {
+	loginPath, log := codexTest(t)
+	fakeCodexLogin(t, loginPath, freshCodex(1), fakeCodexRefresh)
+	machine, path := fakeCodexMachine(t)
+	machine, removes := countRun(machine, "remove")
+	off := func() (bool, error) { return false, nil }
+	runWatcher(t, func(ctx context.Context) { watchCodexMachine(ctx, machine, "vmchamp-api", off, log.say) })
+	eventually(t, "the bridge's first look", func() bool { return removes.Load() == 1 })
+	time.Sleep(20 * time.Millisecond)
+	l, err := codexHostLogin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := codexHand(context.Background(), machine, "vmchamp-api", l.Token); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "taken out", func() bool { _, err := os.Stat(path); return os.IsNotExist(err) })
+}
