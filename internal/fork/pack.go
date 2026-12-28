@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
 // Stats is what a tree (a home, a project directory) holds, as Pack sends it.
@@ -33,6 +35,25 @@ type Stats struct {
 // (The access token vmchamp hands to a machine with auth = claude or
 // codex is there too: the target hands its own.)
 var leftOut = map[string][]string{PartHome: {".claude/.credentials.json", ".codex/auth.json"}}
+
+// nixLinks lead into the Nix store of a home (feature nix). Where the
+// store is a disk or a volume (project.NixDiskExt, NixVolumeExt: on a Mac) it
+// does not go along, and they would lead nowhere: the target makes the
+// store anew, and what devbox global has listed comes back with it.
+var nixLinks = []string{".nix-profile", ".nix-defexpr", ".local/state/nix"}
+
+// leftOutOf is what fork leaves out of dir, the part name.
+func leftOutOf(name, dir string) []string {
+	out := leftOut[name]
+	if name == PartHome {
+		for _, ext := range []string{project.NixDiskExt, project.NixVolumeExt} {
+			if _, err := os.Lstat(dir + ext); err == nil {
+				return slices.Concat(out, nixLinks)
+			}
+		}
+	}
+	return out
+}
 
 // skip tells whether rel (a path in a tree, as filepath.Rel has it) is
 // one of skip; then it notes it in st.Left.
@@ -60,7 +81,7 @@ func Measure(dir string) (Stats, error) { return measure(dir, nil) }
 
 // MeasurePart is Measure for the part name of a Manifest: without what
 // fork leaves out of it (Stats.Left), as Send packs it.
-func MeasurePart(name, dir string) (Stats, error) { return measure(dir, leftOut[name]) }
+func MeasurePart(name, dir string) (Stats, error) { return measure(dir, leftOutOf(name, dir)) }
 
 func measure(dir string, skip []string) (Stats, error) {
 	var st Stats

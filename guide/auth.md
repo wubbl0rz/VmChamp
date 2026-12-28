@@ -144,6 +144,12 @@ browser login per machine. With it you log in once:
 2. `vmchamp auth add -m NAME claude` for each machine that should use it
    (none by default; it sets the setting `auth`, the row `logins` of
    the setup form). It applies at once, also to a running machine.
+3. Install Claude Code in that machine yourself, in the way you like
+   ([Anthropic's page](https://code.claude.com/docs/en/setup)): vmchamp hands
+   over only the login. With the feature `mise`, for example, `mise use -g
+   claude-code@latest`; with `nix`, `devbox global add claude-code`. Where it
+   is missing, `auth add` (or the start that first hands the login over) says
+   so once, and bash in the machine does when you type `claude`.
 
 Claude Code in the login machine is the only one that logs in and refreshes
 the login, and the only one that keeps it; vmchamp never talks to Anthropic
@@ -155,6 +161,15 @@ it holds the refresh token and needs root for nothing. Only one command or
 renewal uses the login machine at a time: `login`, `refresh`, `status` and
 `logout` wait up to 3 minutes for another, then say
 `the login machine is in use`.
+
+A login machine that is a container needs its engine. When that engine is
+not running (on a Mac OrbStack quit, say, while Docker Desktop runs), the
+login still holds in your machines until its token ends, but nothing renews
+it: `vmchamp auth` shows `vmchamp-auth · on OrbStack · not running` with the
+command that starts it, and `login`, `refresh` and `logout` stop with the
+same. `gone` means that the engine runs and the login machine was removed:
+`vmchamp auth claude login` makes it again, without a new browser login while
+the old one holds.
 
 ### Install and updates
 

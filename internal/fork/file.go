@@ -89,7 +89,7 @@ func writeStream(w io.Writer, m *Manifest, trees map[string]string, progress fun
 	var sent int64
 	for _, pt := range m.Parts {
 		base := sent
-		st, err := pack(z, trees[pt.Name], leftOut[pt.Name], func(n int64) {
+		st, err := pack(z, trees[pt.Name], leftOutOf(pt.Name, trees[pt.Name]), func(n int64) {
 			if progress != nil {
 				progress(base + n)
 			}

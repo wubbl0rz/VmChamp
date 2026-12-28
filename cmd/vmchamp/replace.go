@@ -33,6 +33,9 @@ func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh s
 	if olderMachine(m) {
 		why = append(why, m.Caps().Noun+" of an older vmchamp")
 	}
+	if engine.NixVolumeMissing(m) {
+		why = append(why, "the Nix store gets a volume of its own")
+	}
 	userChanged := m.Labels[userLabel] != "" && m.Labels[userLabel] != user
 	if userChanged {
 		why = append(why, "user name "+m.Labels[userLabel]+" → "+user)
