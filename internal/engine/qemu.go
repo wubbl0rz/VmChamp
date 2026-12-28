@@ -122,6 +122,9 @@ func (qemu) quit(ctx context.Context, run string) error {
 func (qemu) status(ctx context.Context, run string) (st string, err error) {
 	err = qmpDo(ctx, run, func(q *qmpClient, ctx context.Context) error {
 		st, err = q.QueryStatus(ctx)
+		if st == "save-vm" {
+			st = "running" // dropNet: it goes on by itself
+		}
 		return err
 	})
 	return st, err

@@ -6,8 +6,11 @@ import (
 	"encoding/binary"
 	"io"
 	"testing"
+	"time"
 
+	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"gvisor.dev/gvisor/pkg/tcpip"
+	"gvisor.dev/gvisor/pkg/tcpip/header"
 )
 
 // The first frame is found after the rest of one cut off, whatever that
@@ -49,5 +52,38 @@ func TestLinkAlign(t *testing.T) {
 				t.Errorf("%s after %s: %d bytes left, want %d", name, what, len(got), 2*len(first))
 			}
 		}
+	}
+}
+
+// A guest paused while it sends does not cost it its network: netd goes on
+// with the next whole frame.
+func TestServeCutFrame(t *testing.T) {
+	_, c, _ := vm(t, Config{Policy: egress.All()})
+	ch := frames(c)
+	ask := func() {
+		t.Helper()
+		b := append([]byte("\xff\xff\xff\xff\xff\xff"), "\x02\x00\x00\x00\x00\x01\x08\x06\x00\x01\x08\x00\x06\x04\x00\x01\x02\x00\x00\x00\x00\x01"...)
+		b = append(append(b, testNet.Guest().AsSlice()...), make([]byte, 6)...)
+		writeFrame(t, c, append(b, testNet.Gateway().AsSlice()...))
+		for {
+			select {
+			case f, ok := <-ch:
+				if !ok {
+					t.Fatal("netd ended")
+				}
+				if h := header.ARP(f[header.EthernetMinimumSize:]); header.Ethernet(f).Type() == header.ARPProtocolNumber && h.Op() == header.ARPReply {
+					return
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("no answer")
+			}
+		}
+	}
+	ask()
+	for _, rest := range [][]byte{make([]byte, 1001), bytes.Repeat([]byte{0xff}, 60000)} {
+		if _, err := c.Write(rest); err != nil {
+			t.Fatal(err)
+		}
+		ask()
 	}
 }

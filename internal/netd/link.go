@@ -11,7 +11,6 @@ import (
 	"bufio"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"sync"
@@ -264,15 +263,20 @@ func (l *link) serve(conn net.Conn) error {
 	if err := l.align(r); err != nil {
 		return err
 	}
-	var hdr [4]byte
 	for {
-		if _, err := io.ReadFull(r, hdr[:]); err != nil {
+		hdr, err := r.Peek(4)
+		if err != nil {
 			return err
 		}
-		size := int(binary.BigEndian.Uint32(hdr[:]))
-		if size > maxFrame {
-			return fmt.Errorf("netd: a frame of %d bytes", size)
+		size := int(binary.BigEndian.Uint32(hdr))
+		if size < header.EthernetMinimumSize || size > maxFrame {
+			// QEMU was paused while it sent a frame.
+			if err := l.align(r); err != nil {
+				return err
+			}
+			continue
 		}
+		r.Discard(4)
 		v := buffer.NewViewSize(size)
 		if _, err := io.ReadFull(r, v.AsSlice()); err != nil {
 			v.Release()
@@ -282,8 +286,9 @@ func (l *link) serve(conn net.Conn) error {
 	}
 }
 
-// align skips what comes before the first frame on r: a QEMU whose last
-// netd was killed in the middle of a frame sends this one its rest first.
+// align skips what comes before the next frame on r. QEMU drops the frame it
+// is sending when the guest is paused or its netd dies, but not the count of
+// bytes it sent of it: it leaves out as many of the next one.
 func (l *link) align(r *bufio.Reader) error {
 	for {
 		b, err := r.Peek(4 + header.EthernetMinimumSize + 4)
