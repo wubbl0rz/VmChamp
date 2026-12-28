@@ -69,6 +69,8 @@ Shell completion (bash, zsh, fish): `vmchamp completion --help`.
 
 Update with `vmchamp self upgrade` (it verifies the signature first).
 
+For Nix and NixOS, see the [Nix installation guide](guide/install.md#nix-and-nixos).
+
 <details>
 <summary>RPM/DEB/AUR Repo</summary>
 
