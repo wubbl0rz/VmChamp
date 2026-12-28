@@ -26,9 +26,6 @@ section after the version it tags).
 
 - A vm that was paused while it uploaded (e.g. the host's disk was full) could
   lose its network until stop and start.
-
-### Fixed
-
 - The login machine on an engine that is not running (OrbStack quit, Docker
   Desktop on) was called `not made yet`, and `refresh` asked for a new login:
   `vmchamp auth` now names the engine and how to start it.
