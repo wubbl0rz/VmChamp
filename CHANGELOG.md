@@ -12,6 +12,13 @@ section after the version it tags).
   machine's traffic reads no files of yours, starts no program and reaches
   no ssh agent, D-Bus or Docker socket. Takes effect at the next start.
 
+### Fixed
+
+- macOS: a vm machine can no longer tell whether a file exists on the Mac
+  through a symlink in a shared folder; the shares do not follow links any
+  more (the sandbox had kept the files themselves closed). Restart it to apply.
+- macOS: `ln` of a symlink in `/work` links the symlink, as on Linux.
+
 ## v0.1.0-beta.5 — 2026-12-27
 
 ### New
