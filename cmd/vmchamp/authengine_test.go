@@ -122,6 +122,10 @@ func TestLoginEngineDown(t *testing.T) {
 			continue
 		}
 		out := plainText(b.String())
+		if i := strings.Index(out, "\nlast events\n"); i >= 0 {
+			// What was, not what is: the failure may be named there.
+			out = out[:i] + out[i+strings.Index(out[i:], "\nwarning: "):]
+		}
 		if strings.Contains(out, "not made yet") || strings.Contains(out, "gone") || strings.Contains(out, "said the same") || !strings.Contains(out, " · not running\n") || !strings.Contains(out, "login machine  vmchamp-auth · on ") || strings.Count(out, "warning: "+what) != 1 {
 			t.Errorf("%s:\n%s", name, out)
 		}

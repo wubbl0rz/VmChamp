@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/user"
@@ -37,6 +38,12 @@ import (
 // claudeAuthOwnLogin is the exit code the host tells from a failure without
 // parsing text: install's and remove's for a file with a login of its own.
 const claudeAuthOwnLogin = 3
+
+// install's exit codes for a file it could not write: no right to
+// (claudeAuthNoRight: ~/.claude or the file belongs to root, say), or
+// something else is at its path (claudeAuthNotPlain: a symlink). The host
+// shows no text of a call that had a token on stdin.
+const claudeAuthNoRight, claudeAuthNotPlain = 8, 9
 
 // check's exit codes: Claude Code calls its login expired or revoked
 // (claudeAuthEnded), or says neither that nor an answer (claudeAuthUnknown;
@@ -122,10 +129,14 @@ func guestClaudeAuth(path, what string, in io.Reader, out io.Writer) error {
 			return err
 		}
 		changed, err := claudeauth.Install(path, t)
-		if errors.Is(err, claudeauth.ErrOwnLogin) {
+		switch {
+		case errors.Is(err, claudeauth.ErrOwnLogin):
 			return &claudeExit{claudeAuthOwnLogin, err}
-		}
-		if err == nil {
+		case errors.Is(err, fs.ErrPermission):
+			return &claudeExit{claudeAuthNoRight, err}
+		case errors.Is(err, claudeauth.ErrNotPlain):
+			return &claudeExit{claudeAuthNotPlain, err}
+		case err == nil:
 			fmt.Fprintln(out, map[bool]string{true: "installed", false: "unchanged"}[changed])
 		}
 		return err

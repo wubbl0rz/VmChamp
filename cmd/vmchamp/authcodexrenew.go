@@ -223,6 +223,7 @@ func codexRenewIn(ctx context.Context, run claudeRun, before codexauth.Login) (c
 	}
 	codexNotes.failClear()
 	codexNotes.endClear()
+	codexNotes.event(authName, "renewed the token, "+tokenUntil(nl.Stamp()))
 	return nl, nil
 }
 

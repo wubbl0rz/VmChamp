@@ -90,7 +90,7 @@ func TestEveryText(t *testing.T) {
 	for d, want := range map[time.Duration]string{
 		claudeRenewGap:     "every minute",
 		claudeRenewSlowGap: "every 5 minutes",
-		30 * time.Second:   "every minute",
+		claudeRenewFastGap: "every 20 seconds",
 	} {
 		if got := everyText(d); got != want {
 			t.Errorf("everyText(%v) = %q, want %q", d, got, want)

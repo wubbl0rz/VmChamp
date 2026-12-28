@@ -109,12 +109,9 @@ func runBridge(ctx context.Context, args []string) error {
 	conf := sshConfigPath(home, p.Name)
 	// The backend of the machine start started; VM and Stop go there.
 	var b engine.Backend = engine.VMBackend{}
-	fctx, cancel := context.WithTimeout(ctx, bridgeLookup)
-	m, err := findVM(fctx, p, savedBackend(p), io.Discard)
-	cancel()
-	if err != nil {
-		m = nil
-	}
+	m := bridgeMachine(ctx, func(ctx context.Context) (*engine.Machine, error) {
+		return findVM(ctx, p, savedBackend(p), io.Discard)
+	}, say)
 	if m != nil {
 		b = engine.BackendOf(m)
 	}
@@ -286,6 +283,32 @@ func holderText(lockPath string) string {
 
 // bridgeLookup bounds the bridge's look for its machine as it starts.
 const bridgeLookup = 30 * time.Second
+
+// bridgeMachine finds the machine of a bridge that starts, asking again
+// while the engine fails, for bridgeLookup in all: without it the bridge
+// serves, but looks after none of the logins, devices and the network for
+// as long as it lives. nil, and a line in the log, when it is not found.
+func bridgeMachine(ctx context.Context, find func(context.Context) (*engine.Machine, error), say func(string, ...any)) *engine.Machine {
+	ctx, cancel := context.WithTimeout(ctx, bridgeLookup)
+	defer cancel()
+	for wait := engineRetryMin; ; wait = min(2*wait, engineRetryMax) {
+		m, err := find(ctx)
+		if err == nil && m != nil {
+			return m
+		}
+		if err == nil {
+			err = errors.New("the engine does not list it")
+		} else {
+			select {
+			case <-time.After(wait):
+				continue
+			case <-ctx.Done():
+			}
+		}
+		say("machine not found: %v: its logins, devices and network are not looked after until the next vmchamp start", err)
+		return nil
+	}
+}
 
 // machineLockWait bounds the bridge's waits for the machine lock: start,
 // stop or rm win (they may be waiting for this very bridge, startBridge).

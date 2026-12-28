@@ -39,6 +39,11 @@ import (
 var claudeRenewEvery, claudeRenewBefore = 30 * time.Second, 10 * time.Minute
 var claudeRenewGap, claudeRenewSlowAfter, claudeRenewSlowGap = time.Minute, 30 * time.Minute, 5 * time.Minute
 
+// The first tries come faster: after the host slept, the token has
+// expired and the network needs some seconds, and until the renewal Claude
+// Code in the machines says "Please run /login".
+var claudeRenewFastFor, claudeRenewFastGap = 2 * time.Minute, 20 * time.Second
+
 // claudeLockWait is how long a command waits for the login machine while
 // another uses it.
 var claudeLockWait = 3 * time.Minute
@@ -166,6 +171,9 @@ func claudeFailClear() { claudeNotes.failClear() }
 func claudeFailWait(f claudeFail) time.Duration {
 	if f.Last.Sub(f.Since) >= claudeRenewSlowAfter {
 		return claudeRenewSlowGap
+	}
+	if f.Last.Sub(f.Since) < claudeRenewFastFor {
+		return min(claudeRenewFastGap, claudeRenewGap)
 	}
 	return claudeRenewGap
 }
@@ -501,7 +509,7 @@ func (w *claudeWatch) renew(ctx context.Context, l claudeauth.Login) {
 	case errors.Is(err, errNoLogin):
 		// Logged out there: every bridge takes its machine's out.
 		claudeFailClear()
-		w.say("auth claude: %v: login taken back from the machines", errNoLogin)
+		w.say("auth claude: %v: login taken back from the machines", err)
 		w.stop(ctx, run)
 	case err != nil:
 		if ctx.Err() == nil {
