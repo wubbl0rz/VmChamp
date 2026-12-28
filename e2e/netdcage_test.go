@@ -178,6 +178,9 @@ func killVMNetd(t *testing.T, m *machine) {
 			t.Errorf("%s, which no rule allows: %s", cfg.denied, out)
 		}
 	}
+	// The filtered checks before leave a rule for all of the internet.
+	saveRules(t, m, []string{allowedRule()})
+	works(t)
 	// Few kills: the bridge waits longer before each start (netdRetry).
 	t.Run("keeper", func(t *testing.T) {
 		kill(t, false)
