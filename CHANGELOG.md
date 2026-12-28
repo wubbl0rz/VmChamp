@@ -14,9 +14,11 @@ section after the version it tags).
 
 ### Fixed
 
-- macOS: the feature `nix` works in a vm machine; its setup failed without a
-  word. `/nix` is a disk of its own beside the home now, also for machines
-  that are there already (at their next start). More: guide/macos.md.
+- macOS: the feature `nix` works. In a vm its setup failed without a word, in
+  a container `ncurses`, `gcc` and others did not install. `/nix` is a disk of
+  its own (vm) or a volume of the engine (container) now. A vm takes it at its
+  next start; a container with `nix` is rebuilt once for it (start asks). The
+  store starts empty: `devbox global install`. More: guide/macos.md.
 
 ## v0.1.0-beta.5 — 2026-12-27
 

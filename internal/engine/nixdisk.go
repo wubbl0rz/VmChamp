@@ -19,25 +19,42 @@ import (
 // of the user's there, which its next boot would open as the disk. Like
 // the home it outlives a new machine, and goes with it (rm, move).
 
+//
+// A container machine there shares the home from the same file system: its
+// /nix is a volume of the engine (nixVolumes), noted in
+// <home>.nix.volume beside the home.
+
 // nixDiskSize is the disk's size for the guest; the file grows with use.
 const nixDiskSize = 100 << 30
 
-// nixOnDisk tells whether a vm's /nix is a disk here; a var for tests.
+// nixOnDisk tells whether /nix is no share here but a disk (vm) or a
+// volume (container); a var for tests.
 var nixOnDisk = hostOS == "darwin"
 
-// NixOnDisk tells whether m has the feature nix with /nix on its own disk.
+// NixOnDisk tells whether m has the feature nix with /nix on a disk or
+// volume of its own.
 func NixOnDisk(m *Machine) bool {
-	return nixOnDisk && m.Backend == BackendVM && hasFeature(m.Labels, "nix")
+	return nixOnDisk && hasFeature(m.Labels, "nix") && (m.Backend == BackendVM || m.Labels[NixVolumeLabel] != "")
+}
+
+// nixHome is the home whose store the volume host:guest is, where it must
+// not be a share: "" for any other. The path comes from the host alone (the
+// machine's as made).
+func nixHome(host, guest string) string {
+	if !nixOnDisk || path.Clean(guest) != "/nix" || filepath.Base(host) != ".nix" {
+		return ""
+	}
+	return filepath.Dir(host)
 }
 
 // nixDiskOf is the disk that takes the place of the share m: false for any
-// but the store of a home on a host that needs it. The path comes from
-// the host's alone (m is the machine's as made).
+// but the store of a home on a host that needs it.
 func nixDiskOf(m vmMount) (VMDisk, bool) {
-	if !nixOnDisk || m.Extra || path.Clean(m.Guest) != "/nix" || filepath.Base(m.Host) != ".nix" {
+	home := nixHome(m.Host, m.Guest)
+	if home == "" || m.Extra {
 		return VMDisk{}, false
 	}
-	return VMDisk{Path: filepath.Dir(m.Host) + project.NixDiskExt, Format: FormatQcow2, Serial: plan.NixDiskSerial}, true
+	return VMDisk{Path: home + project.NixDiskExt, Format: FormatQcow2, Serial: plan.NixDiskSerial}, true
 }
 
 // nixDisks are s's.

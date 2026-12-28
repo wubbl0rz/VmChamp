@@ -635,8 +635,13 @@ var removeTree, emptyDir = project.RemoveHome, engine.EmptyDir
 // files the user cannot remove (root's with a rootful engine, rootless
 // Podman's subordinate ids); then the engine empties it as root first.
 //
-// The disk beside it goes too (project.NixDiskExt): its Nix store.
+// Its Nix store goes too, a disk beside it or a volume of the engine on a
+// Mac (project.NixDiskExt, NixVolumeExt); the volume first: while its engine
+// does not answer, the home stays to try again.
 func removeHome(ctx context.Context, dir string) error {
+	if err := engine.RemoveNixVolume(ctx, dir); err != nil {
+		return err
+	}
 	if err := removeHomeDir(ctx, dir); err != nil {
 		return err
 	}

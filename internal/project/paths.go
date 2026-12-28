@@ -38,6 +38,19 @@ func (p *Project) HomeDir() (string, error) {
 // where the machine cannot replace it. It belongs to the home.
 const NixDiskExt = ".nix.qcow2"
 
+// NixVolumeExt ends the name of the note which volume of which engine holds
+// the Nix store of a home for a container machine on a Mac.
+const NixVolumeExt = ".nix.volume"
+
+// NixVolumeFile is the project's file of that kind.
+func (p *Project) NixVolumeFile() (string, error) {
+	dir, err := p.HomeDir()
+	if err != nil {
+		return "", err
+	}
+	return dir + NixVolumeExt, nil
+}
+
 // NixDiskFile is the project's file of that kind.
 func (p *Project) NixDiskFile() (string, error) {
 	dir, err := p.HomeDir()

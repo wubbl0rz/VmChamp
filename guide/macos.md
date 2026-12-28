@@ -152,6 +152,18 @@ All container machines share the engine VM and its kernel, as on Linux they
 share the host's; files in `/work` belong to you on the Mac, whatever user
 writes them.
 
+With the feature `nix`, `/nix` is a volume of the engine
+(`vmchamp-nix-…`), not a folder of the home: a Mac's file system ignores
+case, and common packages (`ncurses`, `gcc`) have files whose names differ
+only in case. The file `<home>.nix.volume` beside the home on the Mac notes
+which volume it is. It stays when the machine is rebuilt, moves with `vmchamp
+move` and goes with the home at `vmchamp rm`; `vmchamp fork` leaves it out.
+On another engine, or after the volume was removed (a reset of Docker
+Desktop, `colima delete`), start says that the store is empty: `devbox
+global install` in the machine brings back what `devbox global` lists. What
+an earlier vmchamp left in `~/.nix` of the home is not used any more and
+can be deleted.
+
 ## USB devices
 
 A vm machine gets the Mac's USB devices of the setting `devices`, as on
@@ -236,7 +248,6 @@ Possible, but missing so far:
 | what | instead |
 |---|---|
 | a full Mac disk pauses the machine until there is space, as QEMU does | the guest gets I/O errors: keep space free (`vmchamp self status` warns) |
-| the feature `nix` in a container machine: Nix and devbox run, but packages with names that differ only in case (`ncurses`, `gcc`) do not install | a vm machine |
 | `vmchamp fork` to another host | not tested yet |
 | bash completion with macOS's bash 3.2 | zsh, or a newer bash ([install](install.md#macos)) |
 | the e2e suite (`e2e/`) | it reads QEMU's pidfiles and `/proc` |

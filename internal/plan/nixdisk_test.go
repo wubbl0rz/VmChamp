@@ -8,25 +8,32 @@ import (
 	"testing"
 )
 
-// Only a machine with the disk gets the script. It makes a file system on
-// an empty disk alone: one with a file system is mounted as it is, one with
-// anything else on it is left alone.
+// Only a machine with the disk or volume gets the script. It makes a file
+// system on an empty disk alone, gives a new store to the user, clears links
+// into another store, and has a store that is ready left alone.
 func TestNixDiskSetup(t *testing.T) {
 	m := Machine{User: "max", PubKey: "k"}
 	if strings.Contains(Setup(m), NixDiskSerial) {
 		t.Error("Setup without the disk has the script")
 	}
 	m.NixDisk = true
-	if !strings.Contains(Setup(m), "\n"+nixDiskSetup("max")+"\n") {
+	if !strings.Contains(Setup(m), "\n"+nixDiskSetup("max", "/home/max")+"\n") {
 		t.Error("Setup lacks the script")
 	}
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
 	}
-	run := func(disk string, blkid int, mounted bool) string {
+	type state struct {
+		disk          string // "" for none: a container
+		blkid         int
+		mounted       bool
+		owner         string
+		link, leadsOn bool // the home's .nix-profile, and whether it leads anywhere
+	}
+	run := func(s state) string {
 		t.Helper()
 		root := t.TempDir()
-		bin := filepath.Join(root, "bin")
+		bin, home := filepath.Join(root, "bin"), filepath.Join(root, "home")
 		put := func(path, text string) {
 			t.Helper()
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -37,15 +44,30 @@ func TestNixDiskSetup(t *testing.T) {
 			}
 		}
 		put(root+"/sys/block/vda/serial", "vmchamp-root")
-		put(root+"/sys/block/vdc/serial", NixDiskSerial)
-		put(root+"/dev/vdc", disk)
+		if s.disk != "" {
+			put(root+"/sys/block/vdc/serial", NixDiskSerial)
+			put(root+"/dev/vdc", s.disk)
+		}
+		put(home+"/.bashrc", "")
+		if s.link {
+			to := root + "/nowhere"
+			if s.leadsOn {
+				to = root + "/dev"
+			}
+			if err := os.Symlink(to, home+"/.nix-profile"); err != nil {
+				t.Fatal(err)
+			}
+		}
 		log := root + "/log"
-		for _, c := range []string{"mkfs.ext4", "mount", "chown", "rmdir", "runuser", "systemctl", "mkdir"} {
+		for _, c := range []string{"mkfs.ext4", "mount", "chown", "systemctl"} {
 			put(bin+"/"+c, "#!/bin/sh\necho "+c+" >> "+log+"\n")
 		}
-		put(bin+"/blkid", "#!/bin/sh\nexit "+string(rune('0'+blkid))+"\n")
-		put(bin+"/mountpoint", "#!/bin/sh\n"+map[bool]string{true: "exit 0", false: "exit 1"}[mounted]+"\n")
-		script := strings.NewReplacer("/sys/block", root+"/sys/block", "/dev/$", root+"/dev/$").Replace(nixDiskSetup("max"))
+		put(bin+"/mkdir", "#!/bin/sh\n")
+		put(bin+"/stat", "#!/bin/sh\necho "+s.owner+"\n")
+		put(bin+"/blkid", "#!/bin/sh\nexit "+string(rune('0'+s.blkid))+"\n")
+		put(bin+"/mountpoint", "#!/bin/sh\n"+map[bool]string{true: "exit 0", false: "exit 1"}[s.mounted]+"\n")
+		put(bin+"/runuser", "#!/bin/sh\nshift 3\nif [ $1 = rm ]; then echo clear >> "+log+"; exit 0; fi\nexec \"$@\"\n")
+		script := strings.NewReplacer("/sys/block", root+"/sys/block", "/dev/$", root+"/dev/$").Replace(nixDiskSetup("max", home))
 		c := exec.Command("sh", "-ec", script)
 		c.Env = []string{"PATH=" + bin + ":/usr/bin:/bin"}
 		if out, err := c.CombinedOutput(); err != nil {
@@ -55,17 +77,19 @@ func TestNixDiskSetup(t *testing.T) {
 		return strings.Join(strings.Fields(string(b)), " ")
 	}
 	for _, c := range []struct {
-		name, disk string
-		blkid      int
-		mounted    bool
-		want       string
+		name string
+		s    state
+		want string
 	}{
-		{"empty", strings.Repeat("\x00", 4096), 2, false, "mkfs.ext4 mkdir mount rmdir chown runuser systemctl"},
-		{"a file system", "ext4", 0, false, "mkdir mount systemctl"},
-		{"something else", "\x00\x00data", 2, false, ""},
-		{"mounted already", "ext4", 0, true, ""},
+		{"a new disk", state{disk: strings.Repeat("\x00", 4096), blkid: 2, owner: "root"}, "mkfs.ext4 mount chown systemctl"},
+		{"a new disk, links of an old store", state{disk: strings.Repeat("\x00", 4096), blkid: 2, owner: "root", link: true}, "mkfs.ext4 mount chown clear systemctl"},
+		{"a disk with a store", state{disk: "ext4", owner: "max", link: true, leadsOn: true}, "mount systemctl"},
+		{"a disk with something else", state{disk: "\x00\x00data", blkid: 2, owner: "root"}, ""},
+		{"ready", state{disk: "ext4", mounted: true, owner: "max", link: true, leadsOn: true}, ""},
+		{"a new volume", state{mounted: true, owner: "root"}, "chown systemctl"},
+		{"a volume, links of another store", state{mounted: true, owner: "max", link: true}, "clear systemctl"},
 	} {
-		if got := run(c.disk, c.blkid, c.mounted); got != c.want {
+		if got := run(c.s); got != c.want {
 			t.Errorf("%s: ran %q, want %q", c.name, got, c.want)
 		}
 	}

@@ -37,7 +37,7 @@ type Stats struct {
 var leftOut = map[string][]string{PartHome: {".claude/.credentials.json", ".codex/auth.json"}}
 
 // nixLinks lead into the Nix store of a home (feature nix). Where the
-// store is a disk beside the home (project.NixDiskExt: a vm on a Mac) it
+// store is a disk or a volume (project.NixDiskExt, NixVolumeExt: on a Mac) it
 // does not go along, and they would lead nowhere: the target makes the
 // store anew, and what devbox global has listed comes back with it.
 var nixLinks = []string{".nix-profile", ".nix-defexpr", ".local/state/nix"}
@@ -46,8 +46,10 @@ var nixLinks = []string{".nix-profile", ".nix-defexpr", ".local/state/nix"}
 func leftOutOf(name, dir string) []string {
 	out := leftOut[name]
 	if name == PartHome {
-		if _, err := os.Lstat(dir + project.NixDiskExt); err == nil {
-			out = slices.Concat(out, nixLinks)
+		for _, ext := range []string{project.NixDiskExt, project.NixVolumeExt} {
+			if _, err := os.Lstat(dir + ext); err == nil {
+				return slices.Concat(out, nixLinks)
+			}
 		}
 	}
 	return out

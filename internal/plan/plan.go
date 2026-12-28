@@ -333,7 +333,7 @@ type Machine struct {
 	Mounts []InfoMount
 	// Theme is dark or light for the prompt and vmchamp-info; "": auto.
 	Theme string
-	// NixDisk: /nix is a disk of its own (nixDiskScript).
+	// NixDisk: /nix is a disk or a volume of its own (nixDiskScript).
 	NixDisk bool
 	// UserFeatures are the user's own feature manifests by name, for
 	// vmchamp-info (guest.UserFeaturesDir).
@@ -370,7 +370,7 @@ func Setup(m Machine) string {
 	lines = append(lines, fastfetchSetup(m)...)
 	lines = append(lines, repairSetup)
 	if m.NixDisk {
-		lines = append(lines, nixDiskSetup(m.User))
+		lines = append(lines, nixDiskSetup(m.User, "/home/"+m.User))
 	}
 	lines = append(lines, podmanSetup(!m.OwnKernel)...)
 	lines = append(lines, usbSetup(m.OwnKernel)...)

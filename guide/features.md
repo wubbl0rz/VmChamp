@@ -225,7 +225,8 @@ hint = "take podman"
   Single-user: no root daemon, root never runs Nix. The store lives in the
   machine home (`~/.nix`, mounted on `/nix`), so packages, `nix profile` and
   `devbox global` survive a new machine; `vmchamp rm` deletes it with the home.
-  In a vm on a Mac it is a disk beside the home instead ([macos](macos.md#how-a-vm-runs)).
+  On a Mac it is a disk (vm) or a volume of the engine (container) instead,
+  which goes with the home too ([macos](macos.md)).
   Nix is pinned and checked (version and sha256); packages come from
   `cache.nixos.org`, signatures required. devbox is nixpkgs' build (no
   telemetry), of a pinned nixpkgs release (sha256 checked). Pin a version with `devbox global add jq@1.7.1` or `nix profile
