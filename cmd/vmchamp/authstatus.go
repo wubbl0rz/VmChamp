@@ -290,10 +290,12 @@ func claudeAsk(ctx context.Context, w io.Writer, r *authReport, now time.Time) {
 	t.Pause() // the login machine's start shows its own lines
 	run, started, err := claudeLoginRun(ctx)
 	if err == nil && run == nil {
-		err = fmt.Errorf("no login machine %s", authName)
+		return // the status says that it is gone (loginGone)
 	}
 	if err != nil {
-		warn("the login machine was not asked whether the login is active", err)
+		if !loginProblem(r, err) {
+			warn("the login machine was not asked whether the login is active", err)
+		}
 		return
 	}
 	// Another may have renewed it while this waited: that one is asked of.
@@ -332,8 +334,8 @@ func claudeAsk(ctx context.Context, w io.Writer, r *authReport, now time.Time) {
 // it was found ended (claudeEndNoted), then the machines with auth =
 // claude (claudeMachinesStatus); its problems go to r. It asks no machine.
 func claudePart(ctx context.Context, w io.Writer, r *authReport, p *project.Project, now time.Time) error {
-	m, err := authMachine(ctx, p)
-	if err != nil && !loginTaken(r, err) {
+	m, merr := authMachine(ctx, p)
+	if err := merr; err != nil && !loginProblem(r, err) {
 		return err
 	}
 	l, lerr := claudeHostLogin()
@@ -378,24 +380,15 @@ func claudePart(ctx context.Context, w io.Writer, r *authReport, p *project.Proj
 		if renewing {
 			what += " · tried again " + everyText(claudeFailWait(fail))
 		}
-		r.add(kind, what+" · "+fail.What, "vmchamp auth claude refresh")
+		r.add(kind, what+failWhat(merr, fail.What), "vmchamp auth claude refresh")
 	case !t.Valid(now, 0) && renewing:
 		r.add(ui.KindWarning, "the token expired "+ui.AgoAt(t.Expires(), now), "vmchamp auth claude refresh")
 	}
 	fmt.Fprintf(w, "%s  %s%s\n", ui.Bold("claude"), state, ui.Aside("experimental"))
 
 	var kv ui.KVList
-	switch {
-	case m == nil:
-		kv.Add("login machine", "%s", authName+ui.Aside("not made yet"))
-	case m.State == "running":
-		kv.Add("login machine", "%s", authName+ui.Aside(m.State)+ui.Aside("stops after the renewal"))
-	case !have || ended:
-		// Nothing to renew: it starts for the next login.
-		kv.Add("login machine", "%s", authName+ui.Aside(m.State))
-	default:
-		kv.Add("login machine", "%s", authName+ui.Aside(m.State)+ui.Aside("starts to renew"))
-	}
+	kv.Add("login machine", "%s", loginMachineRow(p, m, merr, have && !ended))
+	loginGone(r, p, "claude", m, merr, have && !ended)
 	if v := claudeVersionLine(now); v != "" && m != nil {
 		kv.Add("claude code", "%s", v)
 	}

@@ -177,6 +177,19 @@ it a USB device again (`lsusb`, `/dev/ttyACM0`, …).
   container machine's engine VM has no USB). The machine boots with the
   helper's port only when `devices` was set before its start.
 
+## Editors
+
+`vmchamp-open` and `vmchamp-code`, `vmchamp-zed`, `vmchamp-cursor` and
+`vmchamp-jetbrains` in a machine find the editor on the Mac by its command
+on the PATH, in Homebrew's folders, or in the app itself in `/Applications`
+or `~/Applications`: the app's "install the shell command" is not needed.
+A shell alias (`alias code=codium`) does not count, vmchamp runs no shell.
+
+- **VS Code** needs the extension Remote - SSH.
+- **VSCodium** opens with `vmchamp-code` when VS Code is not there; it needs
+  the extension [Open Remote - SSH](https://open-vsx.org/extension/jeanp413/open-remote-ssh).
+- **JetBrains** needs the Toolbox App.
+
 ## The desktop
 
 With the feature `desktop`, `start --desktop` opens the machine's desktop
@@ -228,6 +241,7 @@ Possible, but missing so far:
 | what | instead |
 |---|---|
 | a full Mac disk pauses the machine until there is space, as QEMU does | the guest gets I/O errors: keep space free (`vmchamp self status` warns) |
+| the feature `nix` in a vm machine: its store is on a share, where Nix cannot move its read-only folders | a container machine (`vmchamp setup backend=container`), where it works |
 | `vmchamp fork` to another host | not tested yet |
 | bash completion with macOS's bash 3.2 | zsh, or a newer bash ([install](install.md#macos)) |
 | the e2e suite (`e2e/`) | it reads QEMU's pidfiles and `/proc` |
