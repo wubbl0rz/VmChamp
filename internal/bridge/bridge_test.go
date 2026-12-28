@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -352,8 +353,88 @@ func TestOtherEditorArgs(t *testing.T) {
 	}
 }
 
+// hostOnMac makes the host a Mac (on) for the test, without its own
+// Homebrew and apps.
+func hostOnMac(t *testing.T, on bool, bins, apps []string) {
+	t.Helper()
+	oldMac, oldBins, oldApps := onMac, macBinDirs, macAppDirs
+	t.Cleanup(func() { onMac, macBinDirs, macAppDirs = oldMac, oldBins, oldApps })
+	onMac, macBinDirs, macAppDirs = on, bins, apps
+}
+
+// putProgram puts an executable file at path.
+func putProgram(t *testing.T, path string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// VSCodium stands in for VS Code, which wins when both are there, with the
+// same command line.
+func TestVSCodium(t *testing.T) {
+	hostOnMac(t, false, nil, nil)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", t.TempDir())
+	if _, _, err := FindEditor("vscode"); err == nil || !strings.Contains(err.Error(), "code or codium on PATH (a shell alias does not count)") {
+		t.Errorf("none: %v", err)
+	}
+	codium := putProgram(t, bin+"/codium")
+	e, p, err := FindEditor("")
+	if err != nil || e.Name != "vscode" || p != codium {
+		t.Fatalf("codium only: %s %s %v", e.Name, p, err)
+	}
+	if argv, err := e.Args(p, "m", "/work"); err != nil || strings.Join(argv, "|") != codium+"|--remote|ssh-remote+m|/work" {
+		t.Errorf("argv %q %v", argv, err)
+	}
+	code := putProgram(t, bin+"/code")
+	if _, p, err := FindEditor("vscode"); err != nil || p != code {
+		t.Errorf("both: %s %v", p, err)
+	}
+}
+
+// On a Mac an editor is found in Homebrew's dirs and in its app bundle,
+// in /Applications or the home's, without a shell command on PATH.
+func TestFindEditorMac(t *testing.T) {
+	bin, brew, apps, home := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	hostOnMac(t, true, []string{brew}, []string{apps, "~/Applications"})
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", home)
+	for _, e := range Editors {
+		if _, _, err := FindEditor(e.Name); err == nil || !strings.Contains(err.Error(), ".app in the Applications folder") {
+			t.Errorf("%s, not there: %v", e.Name, err)
+		}
+	}
+	want := func(name, path string) {
+		t.Helper()
+		if _, p, err := FindEditor(name); err != nil || p != path {
+			t.Errorf("%s: %s %v, want %s", name, p, err, path)
+		}
+	}
+	want("vscode", putProgram(t, home+"/Applications/VSCodium.app/Contents/Resources/app/bin/codium"))
+	want("vscode", putProgram(t, brew+"/codium"))
+	want("vscode", putProgram(t, apps+"/Visual Studio Code.app/Contents/Resources/app/bin/code"))
+	want("vscode", putProgram(t, bin+"/code"))
+	want("cursor", putProgram(t, apps+"/Cursor.app/Contents/Resources/app/bin/cursor"))
+	want("zed", putProgram(t, apps+"/Zed.app/Contents/MacOS/cli"))
+	open := putProgram(t, bin+"/open")
+	if _, _, err := FindEditor("jetbrains"); err == nil {
+		t.Error("jetbrains without the Toolbox")
+	}
+	if err := os.MkdirAll(apps+"/JetBrains Toolbox.app", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want("jetbrains", open)
+}
+
 // FindEditor takes the first editor on the host, or the one named.
 func TestFindEditor(t *testing.T) {
+	hostOnMac(t, false, nil, nil)
 	bin, home := t.TempDir(), t.TempDir()
 	t.Setenv("PATH", bin)
 	t.Setenv("HOME", home)
@@ -404,6 +485,7 @@ func TestFindEditor(t *testing.T) {
 // Pick: the request's editor, else the host's choice; Ask offers the
 // editors on the host unless EditorEnv is set or there is only one.
 func TestPick(t *testing.T) {
+	hostOnMac(t, false, nil, nil)
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
 	t.Setenv("HOME", t.TempDir())
