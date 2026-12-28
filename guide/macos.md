@@ -47,6 +47,14 @@ carries QEMU on Linux, and unpacks it into its cache.
 - **Kernels:** each distro's own arm64 kernel, unpacked once per base to the
   plain Image that libkrun boots (Ubuntu's gzip and EFI zboot, Fedora's zstd
   zboot, EL's gzip zboot).
+- **Nix** (feature `nix`): `/nix` is an ext4 disk of its own, not a folder of
+  the home. A Mac's file system ignores case, and common packages
+  (`ncurses`, the Linux headers) have files whose names differ only in case.
+  The disk is the file `<home>.nix.qcow2` beside the home on the Mac
+  (100 GiB for the machine, on the Mac what is used); it stays when the
+  machine is rebuilt, moves with `vmchamp move`, counts as part of the home
+  and goes with it at `vmchamp rm`. `vmchamp fork` leaves it out: the
+  other machine starts with an empty store.
 - **The builder vm** is powered off over its ssh: Debian's cloud kernel has
   no driver for libkrun's power button.
 - **A reboot inside** ends libkrun's vm; the bridge starts the machine again,
@@ -228,6 +236,7 @@ Possible, but missing so far:
 | what | instead |
 |---|---|
 | a full Mac disk pauses the machine until there is space, as QEMU does | the guest gets I/O errors: keep space free (`vmchamp self status` warns) |
+| the feature `nix` in a container machine: Nix and devbox run, but packages with names that differ only in case (`ncurses`, `gcc`) do not install | a vm machine |
 | `vmchamp fork` to another host | not tested yet |
 | bash completion with macOS's bash 3.2 | zsh, or a newer bash ([install](install.md#macos)) |
 | the e2e suite (`e2e/`) | it reads QEMU's pidfiles and `/proc` |

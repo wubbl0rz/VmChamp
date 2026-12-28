@@ -45,6 +45,7 @@ func keyedFiles(p *project.Project) []struct {
 		{"git hooks seen", p.GitSeenFile},
 		{"mounts record", p.MountsFile},
 		{"home", p.HomeDir},
+		{"nix store", p.NixDiskFile},
 		{"build log", p.BuildLogFile},
 		{"bridge log", p.BridgeLogFile},
 		{"custom log", p.CustomLogFile},

@@ -33,6 +33,20 @@ func (p *Project) HomeDir() (string, error) {
 	return dataPath("home", p.key())
 }
 
+// NixDiskExt ends the name of the disk that holds the Nix store of a home
+// (feature nix) for a vm on a Mac: HomeDir + NixDiskExt, beside the home,
+// where the machine cannot replace it. It belongs to the home.
+const NixDiskExt = ".nix.qcow2"
+
+// NixDiskFile is the project's file of that kind.
+func (p *Project) NixDiskFile() (string, error) {
+	dir, err := p.HomeDir()
+	if err != nil {
+		return "", err
+	}
+	return dir + NixDiskExt, nil
+}
+
 // loginDir holds the login machine's files (IsLogin) in DataDir: in
 // AuthDir, not among the projects', so nothing that lists projects,
 // homes or leftovers sees it. Its cache files go to CacheDir/auth.

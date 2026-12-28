@@ -12,6 +12,12 @@ section after the version it tags).
   machine's traffic reads no files of yours, starts no program and reaches
   no ssh agent, D-Bus or Docker socket. Takes effect at the next start.
 
+### Fixed
+
+- macOS: the feature `nix` works in a vm machine; its setup failed without a
+  word. `/nix` is a disk of its own beside the home now, also for machines
+  that are there already (at their next start). More: guide/macos.md.
+
 ## v0.1.0-beta.5 — 2026-12-27
 
 ### New
