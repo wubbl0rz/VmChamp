@@ -13,8 +13,7 @@ import (
 // /nix (cmd/vmchamp's nixVolume). On a Mac that share cannot hold one for
 // a vm: APFS ignores case, and packages as common as ncurses (terminfo's
 // e/ and E/) and the kernel's headers have names that differ only in
-// case; macOS also refuses to move a read-only folder, which Nix does with
-// each build. So there /nix is a disk of its own, ext4 made in the guest
+// case. So there /nix is a disk of its own, ext4 made in the guest
 // (plan.nixDiskSetup): a qcow2 file beside the home, <home>.nix.qcow2, not
 // in it: the machine writes its home and could put a link to another file
 // of the user's there, which its next boot would open as the disk. Like
