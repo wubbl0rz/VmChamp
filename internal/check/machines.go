@@ -147,6 +147,9 @@ func machineProblem(m *engine.Machine, pr probes) (it Item, ok bool) {
 	case m.VsockDown:
 		it.Detail = "a helper (" + engine.VsockdName + ") stopped · ssh cannot reach the machine"
 		it.Hint = "vmchamp start -m " + target + " · starts it again"
+	case m.NetdLost:
+		it.Detail = "its network helper stopped · it has no network, ssh cannot reach it"
+		it.Hint = "vmchamp stop -m " + target + " && vmchamp start -m " + target
 	case m.NetdDown:
 		it.Detail = "its network helper stopped · it has no network, ssh cannot reach it"
 		it.Hint = "vmchamp start -m " + target + " · starts it again"

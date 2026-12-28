@@ -47,7 +47,7 @@ func TestQemuArgsGolden(t *testing.T) {
 -device virtio-blk-pci,drive=disk0,disable-legacy=on
 -drive file=/m/a,,b.raw,format=raw,if=none,id=disk1,cache=writeback,aio=threads,discard=unmap,detect-zeroes=unmap,readonly=on
 -device virtio-blk-pci,drive=disk1,disable-legacy=on,serial=vmchamp-data
--netdev stream,id=net0,server=off,addr.type=unix,addr.path=/r/net.sock
+-netdev stream,id=net0,server=off,addr.type=unix,addr.path=/r/net.sock,reconnect-ms=500
 -device virtio-net-pci,netdev=net0,host_mtu=65520,romfile=,disable-legacy=on,ctrl_vlan=off,ctrl_rx_extra=off
 -chardev socket,id=fs0,path=/r/fs-vol0.sock
 -device vhost-user-fs-pci,chardev=fs0,tag=vol0

@@ -17,8 +17,10 @@ var (
 	netdState = engine.NetworkState
 	// netdUntilStop switches a running machine's netd alone, until it stops.
 	netdUntilStop = engine.SwitchNetworkUntilStop
-	// netdRestart restarts a container's netd that is gone.
-	netdRestart = engine.RestartContainerNetd
+	// netdRestart restarts a machine's netd that is gone.
+	netdRestart = engine.RestartNetd
+	// netdEnd is what it said as it ended.
+	netdEnd = engine.NetdEnd
 
 	// self rebuild
 	rebuildConnect = connectFor

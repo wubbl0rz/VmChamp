@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -138,5 +140,40 @@ func TestQMPContext(t *testing.T) {
 func TestQMPNoServer(t *testing.T) {
 	if _, err := dialQMP(context.Background(), filepath.Join(t.TempDir(), "none")); err == nil {
 		t.Fatal("dialled nothing")
+	}
+}
+
+// The guest goes on by QEMU's own doing: never the commands stop and cont,
+// which leave it paused if vmchamp ends between them.
+func TestQMPPauseOnce(t *testing.T) {
+	sock, cmds := fakeQMP(t, func(string, json.RawMessage) (any, string, bool) { return map[string]any{}, "", false })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	q, err := dialQMP(ctx, sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	if err := q.PauseOnce(ctx, null); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-cmds; got != `getfd {"fdname":"vmchamp-null"}` {
+		t.Errorf("sent %q", got)
+	}
+	var a struct {
+		Protocol string
+		Length   int
+	}
+	name, args, _ := strings.Cut(<-cmds, " ")
+	if json.Unmarshal([]byte(args), &a); name != "dump-guest-memory" || a.Protocol != "fd:vmchamp-null" || a.Length != 4096 {
+		t.Errorf("sent %s %s", name, args)
+	}
+	if len(cmds) != 0 {
+		t.Errorf("more commands: %s", <-cmds)
 	}
 }

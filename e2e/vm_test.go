@@ -513,6 +513,7 @@ func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time, host bool
 		copyNow(t, c)
 	})
 	if host {
+		st.step("kill-netd", func(t *testing.T) { killVMNetd(t, f) })
 		st.check("vsockd-cage", func(t *testing.T) { vsockCage(t, c) })
 		st.check("netd-cage", func(t *testing.T) { netdCage(t, f.pidOf("netd.pid"), f.runtimeDir()) })
 	}

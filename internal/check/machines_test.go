@@ -42,6 +42,11 @@ func TestMachinesSection(t *testing.T) {
 	ms[5].Backend, ms[5].Vsock, ms[5].VsockDown = engine.BackendVM, true, true
 	// A container in network internet whose netd is gone.
 	ms[6].Backend, ms[6].NetdDown = engine.BackendContainer, true
+	lost := machine("vmchamp-lost", "running", "/src/lost", 0)
+	lost.Backend, lost.NetdDown, lost.NetdLost = engine.BackendVM, true, true
+	if it, ok := machineProblem(&lost, probes{dirExists: func(string) bool { return true }}); !ok || it.Hint != "vmchamp stop -m /src/lost && vmchamp start -m /src/lost" {
+		t.Errorf("a vm that takes no new netd: %+v", it)
+	}
 	pr := probes{
 		dirExists: func(d string) bool { return d != "/src/my gone" },
 		sshUp:     map[string]bool{"vmchamp-web": true, "vmchamp-api": false, "vmchamp-tmp": false},

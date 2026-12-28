@@ -11,7 +11,6 @@ import (
 	"bufio"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"sync"
@@ -261,15 +260,23 @@ func (l *link) serve(conn net.Conn) error {
 		conn.Close()
 	}()
 	r := bufio.NewReaderSize(conn, 256<<10)
-	var hdr [4]byte
+	if err := l.align(r); err != nil {
+		return err
+	}
 	for {
-		if _, err := io.ReadFull(r, hdr[:]); err != nil {
+		hdr, err := r.Peek(4)
+		if err != nil {
 			return err
 		}
-		size := int(binary.BigEndian.Uint32(hdr[:]))
-		if size > maxFrame {
-			return fmt.Errorf("netd: a frame of %d bytes", size)
+		size := int(binary.BigEndian.Uint32(hdr))
+		if size < header.EthernetMinimumSize || size > maxFrame {
+			// QEMU was paused while it sent a frame.
+			if err := l.align(r); err != nil {
+				return err
+			}
+			continue
 		}
+		r.Discard(4)
 		v := buffer.NewViewSize(size)
 		if _, err := io.ReadFull(r, v.AsSlice()); err != nil {
 			v.Release()
@@ -277,6 +284,42 @@ func (l *link) serve(conn net.Conn) error {
 		}
 		l.receive(v)
 	}
+}
+
+// align skips what comes before the next frame on r. QEMU drops the frame it
+// is sending when the guest is paused or its netd dies, but not the count of
+// bytes it sent of it: it leaves out as many of the next one.
+func (l *link) align(r *bufio.Reader) error {
+	for {
+		b, err := r.Peek(4 + header.EthernetMinimumSize + 4)
+		if err != nil {
+			return err
+		}
+		if l.starts(b) {
+			return nil
+		}
+		r.Discard(1)
+	}
+}
+
+// starts tells whether b, a length and the first 18 bytes after it, is the
+// start of a frame a guest sends first: IPv4, ARP or IPv6 to the gateway or
+// a group.
+func (l *link) starts(b []byte) bool {
+	size, eth, p := binary.BigEndian.Uint32(b), header.Ethernet(b[4:]), b[4+header.EthernetMinimumSize:]
+	if size < header.EthernetMinimumSize || size > maxFrame || (eth[0]&1 == 0 && eth.DestinationAddress() != l.mac) {
+		return false
+	}
+	size -= header.EthernetMinimumSize
+	switch eth.Type() {
+	case header.IPv4ProtocolNumber:
+		return p[0]>>4 == 4 && uint32(binary.BigEndian.Uint16(p[2:])) <= size
+	case header.ARPProtocolNumber:
+		return size >= header.ARPSize && string(p[:4]) == "\x00\x01\x08\x00"
+	case header.IPv6ProtocolNumber:
+		return p[0]>>4 == 6
+	}
+	return false
 }
 
 // receive hands the frame v to the stack (taking v).

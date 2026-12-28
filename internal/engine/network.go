@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 )
@@ -56,7 +58,7 @@ func LiveNetwork(m *Machine, to string) (bool, string) {
 		return false, "a container leaves network " + from + " only by a restart"
 	case !netdNetwork(from) || m.Vsock:
 		return false, "the machine has no network card in network " + from
-	case ctr && m.NetdDown:
+	case m.NetdDown:
 		return false, "its network helper does not run"
 	}
 	return true, ""
@@ -88,6 +90,7 @@ func SwitchNetwork(ctx context.Context, m *Machine, to string) error {
 		netd.Control(ctx, ctl, "mode "+from)
 		return err
 	}
+	clearNetdMode(filepath.Dir(ctl))
 	l := maps.Clone(m.Labels)
 	l[SettingLabel("network")] = to
 	m.Labels = l
@@ -113,8 +116,8 @@ func NetworkState(ctx context.Context, m *Machine) (mode string, ok bool) {
 }
 
 // SwitchNetworkUntilStop switches running m to mode to in netd only: m's
-// record keeps its own mode, so its next start (and a netd that starts
-// again) has that one. to may be m's own mode: that ends such a switch.
+// record keeps its own mode, so its next start has that one. A netd that is
+// started again keeps to: a crash must not open what was closed. to may be m's own mode: that ends such a switch.
 func SwitchNetworkUntilStop(ctx context.Context, m *Machine, to string) error {
 	own := m.Labels[SettingLabel("network")]
 	if to != own {
@@ -135,7 +138,62 @@ func SwitchNetworkUntilStop(ctx context.Context, m *Machine, to string) error {
 	if _, err := netd.Control(ctx, ctl, "mode "+to); err != nil {
 		return fmt.Errorf("%s: netd: %w", m.Name, err)
 	}
+	run := filepath.Dir(ctl)
+	if to == own {
+		clearNetdMode(run)
+		return nil
+	}
+	if err := os.WriteFile(filepath.Join(run, netdModeFile), []byte(to+"\n"), 0o600); err != nil {
+		return fmt.Errorf("%s: network %s is on, but a restart of its network helper would end it: %w", m.Name, to, err)
+	}
 	return nil
+}
+
+// netdModeFile, in a machine's runtime dir, is the mode netd was switched to
+// until the machine stops.
+const netdModeFile = "netd.mode"
+
+// clearNetdMode ends the switch until stop recorded in run.
+func clearNetdMode(run string) { os.Remove(filepath.Join(run, netdModeFile)) }
+
+// netdModeNow is the mode a netd started again gets: the one it was switched
+// to until the machine stops, else own.
+func netdModeNow(run, own string) string {
+	b, err := os.ReadFile(filepath.Join(run, netdModeFile))
+	if mode := strings.TrimSpace(string(b)); err == nil && netdNetwork(mode) {
+		return mode
+	}
+	return own
+}
+
+// RestartNetd starts the netd of the running machine m again. The caller
+// holds the machine lock, so no stop runs meanwhile.
+func RestartNetd(ctx context.Context, m *Machine) error {
+	if b, ok := BackendOf(m).(netdBackend); ok {
+		return b.restartNetd(ctx, m)
+	}
+	return fmt.Errorf("%s has no netd", m.Name)
+}
+
+// NetdEnd is what m's netd said as it ended, one line; "" if nothing (it
+// was killed).
+func NetdEnd(ctx context.Context, m *Machine) string {
+	ctl, err := NetdControl(ctx, m)
+	if err != nil || ctl == "" {
+		return ""
+	}
+	b, _ := os.ReadFile(filepath.Join(filepath.Dir(ctl), "netd.err"))
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	last := lines[len(lines)-1]
+	return strings.ToValidUTF8(last[:min(len(last), 300)], "")
+}
+
+// netdDownFix is what to run for m, whose netd is gone.
+func netdDownFix(m *Machine) string {
+	if m.NetdLost {
+		return "vmchamp stop, then start, gives it a new one"
+	}
+	return "vmchamp start starts it again"
 }
 
 // netdBackend is a backend whose machines can be on netd's network.
@@ -144,6 +202,8 @@ type netdBackend interface {
 	netdControl(ctx context.Context, m *Machine) (string, error)
 	// recordNetwork records mode as m's network for its next start.
 	recordNetwork(ctx context.Context, m *Machine, mode string) error
+	// restartNetd is RestartNetd of its machine m.
+	restartNetd(ctx context.Context, m *Machine) error
 }
 
 // NetdControl is the path of m's netd control socket; "" if m has no netd.
