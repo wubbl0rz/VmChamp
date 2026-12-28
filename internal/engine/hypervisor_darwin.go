@@ -259,6 +259,8 @@ func (krunHV) vsockUp(string) bool { return true }
 // netReturns: libkrun connects to netd once, as the vm starts.
 func (krunHV) netReturns(string) bool { return false }
 
+func (krunHV) dropNet(context.Context, string) error { return nil }
+
 func (krunHV) dialVsock(ctx context.Context, run string, port uint32) (net.Conn, error) {
 	var d net.Dialer
 	c, err := d.DialContext(ctx, "unix", filepath.Join(run, krunVsockSock(port)))

@@ -149,6 +149,26 @@ func (qemu) netReturns(run string) bool {
 	return err == nil && netReturnsArgs(hostproc.Args(b))
 }
 
+// dropNet: a frame QEMU could not send whole stays first in the NIC's queue
+// when the connection ends, and nothing sends it on the next one: the guest
+// sends no more. Only a stop of the guest empties the queue (net/net.c,
+// net_vm_change_state_handler). It is QEMU's own stop and go on around a dump
+// (here of one page, to /dev/null), one command: after the commands stop and
+// cont the guest stays paused if vmchamp ends between them.
+func (qemu) dropNet(ctx context.Context, run string) error {
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer null.Close()
+	ctx, cancel := context.WithTimeout(ctx, dropNetWait)
+	defer cancel()
+	return qmpDo(ctx, run, func(q *qmpClient, ctx context.Context) error { return q.PauseOnce(ctx, null) })
+}
+
+// dropNetWait: the stop flushes the disks first.
+const dropNetWait = 30 * time.Second
+
 // netReturnsArgs tells whether the qemu argv has a NIC that reconnects.
 func netReturnsArgs(argv []string) bool {
 	i := slices.Index(argv, "-netdev")

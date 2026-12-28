@@ -261,6 +261,9 @@ func (l *link) serve(conn net.Conn) error {
 		conn.Close()
 	}()
 	r := bufio.NewReaderSize(conn, 256<<10)
+	if err := l.align(r); err != nil {
+		return err
+	}
 	var hdr [4]byte
 	for {
 		if _, err := io.ReadFull(r, hdr[:]); err != nil {
@@ -277,6 +280,41 @@ func (l *link) serve(conn net.Conn) error {
 		}
 		l.receive(v)
 	}
+}
+
+// align skips what comes before the first frame on r: a QEMU whose last
+// netd was killed in the middle of a frame sends this one its rest first.
+func (l *link) align(r *bufio.Reader) error {
+	for {
+		b, err := r.Peek(4 + header.EthernetMinimumSize + 4)
+		if err != nil {
+			return err
+		}
+		if l.starts(b) {
+			return nil
+		}
+		r.Discard(1)
+	}
+}
+
+// starts tells whether b, a length and the first 18 bytes after it, is the
+// start of a frame a guest sends first: IPv4, ARP or IPv6 to the gateway or
+// a group.
+func (l *link) starts(b []byte) bool {
+	size, eth, p := binary.BigEndian.Uint32(b), header.Ethernet(b[4:]), b[4+header.EthernetMinimumSize:]
+	if size < header.EthernetMinimumSize || size > maxFrame || (eth[0]&1 == 0 && eth.DestinationAddress() != l.mac) {
+		return false
+	}
+	size -= header.EthernetMinimumSize
+	switch eth.Type() {
+	case header.IPv4ProtocolNumber:
+		return p[0]>>4 == 4 && uint32(binary.BigEndian.Uint16(p[2:])) <= size
+	case header.ARPProtocolNumber:
+		return size >= header.ARPSize && string(p[:4]) == "\x00\x01\x08\x00"
+	case header.IPv6ProtocolNumber:
+		return p[0]>>4 == 6
+	}
+	return false
 }
 
 // receive hands the frame v to the stack (taking v).

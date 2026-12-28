@@ -155,7 +155,7 @@ func killVMNetd(t *testing.T, m *machine) {
 		mark := m.bridgeMark()
 		t0 := time.Now()
 		syscall.Kill(victim, syscall.SIGKILL)
-		waitUntil(t, time.Minute, "a new netd", func() (bool, string) {
+		waitUntil(t, 2*time.Minute, "a new netd", func() (bool, string) {
 			n := m.pidOf("netd.pid")
 			return n != 0 && n != pid && pidAlive(n), fmt.Sprintf("netd %d", n)
 		})
@@ -178,11 +178,12 @@ func killVMNetd(t *testing.T, m *machine) {
 			t.Errorf("%s, which no rule allows: %s", cfg.denied, out)
 		}
 	}
+	// Few kills: the bridge waits longer before each start (netdRetry).
+	t.Run("keeper", func(t *testing.T) {
+		kill(t, false)
+		works(t)
+	})
 	for _, half := range []string{"keeper", "caged"} {
-		t.Run(half, func(t *testing.T) {
-			kill(t, half == "caged")
-			works(t)
-		})
 		// The guest's sends fill QEMU's socket: a half sent packet must not
 		// outlive the connection.
 		t.Run(half+"-busy", func(t *testing.T) {
@@ -214,7 +215,6 @@ func killVMNetd(t *testing.T, m *machine) {
 			t.Errorf("the switch until stop is gone with netd: %+v", us)
 		}
 		m.must(t, cmdTimeout, "setup", "network=filtered")
-		kill(t, false)
 		works(t)
 	})
 }

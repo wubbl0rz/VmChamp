@@ -1209,6 +1209,8 @@ func (VMBackend) restartNetd(ctx context.Context, m *Machine) error {
 		return fmt.Errorf("vm %s: it takes no new network helper (netd) while it runs", m.Name)
 	}
 	killHelpers(run, "netd")
+	// Told only at the end: most likely the new netd works without it too.
+	dropErr := hyper.dropNet(ctx, run)
 	sock, port, err := netd.BindLoopback()
 	if err != nil {
 		return fmt.Errorf("vm %s: its ssh port: %w", m.Name, err)
@@ -1225,6 +1227,9 @@ func (VMBackend) restartNetd(ctx context.Context, m *Machine) error {
 		// It ended meanwhile: nobody will connect to this netd.
 		killHelpers(run, "netd")
 		return ended
+	}
+	if dropErr != nil {
+		return fmt.Errorf("vm %s: its network helper (netd) runs again, but the guest may not send: %w", m.Name, dropErr)
 	}
 	return nil
 }

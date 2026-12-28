@@ -48,6 +48,9 @@ type hypervisor interface {
 	// netReturns tells whether the running vm connects to a new netd once
 	// its own ended (VMSpec.NetSocket).
 	netReturns(run string) bool
+	// dropNet has the running vm, whose netd is gone, drop the frame it was
+	// sending to it: without, it may never send one to the next netd.
+	dropNet(ctx context.Context, run string) error
 	// host is what DetectVMHost finds; lack says why no vms run here, ""
 	// if they do; preflight checks what only a try tells, before a build.
 	host() VMHost
