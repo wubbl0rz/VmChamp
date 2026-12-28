@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wubbl0rz/VmChamp/internal/claudeauth"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
@@ -59,5 +60,24 @@ func TestToolThereScript(t *testing.T) {
 	put(filepath.Join(home, claudeShims, "vmchamp-no-such-tool"), "")
 	if got := run("vmchamp-no-such-tool"); got != 0 {
 		t.Errorf("a shim of mise: exit %d", got)
+	}
+}
+
+// A machine had a login when it is noted before the start's bridge hands
+// it on; one just made had none, whatever a machine of its name left.
+func TestHadLogins(t *testing.T) {
+	codexTest(t)
+	p := project.Scratch("api")
+	if had := hadLogins(p, false); had[claudeNotes] || had[codexNotes] {
+		t.Errorf("no note: %v", had)
+	}
+	if err := claudeNotes.markSave(p.VM(), claudeauth.Stamp{ID: "a"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if had := hadLogins(p, false); !had[claudeNotes] || had[codexNotes] {
+		t.Errorf("a login of Claude Code: %v", had)
+	}
+	if had := hadLogins(p, true); had[claudeNotes] {
+		t.Errorf("a new machine: %v", had)
 	}
 }

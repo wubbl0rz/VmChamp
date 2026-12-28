@@ -453,13 +453,12 @@ type startOut interface {
 // that holds, so Claude Code starts with a valid token (one that starts
 // with an invalid one exits): claudeStart. Problems are warnings: the
 // machine works without it.
-func startClaudeAuth(ctx context.Context, t *ui.Task, p *project.Project, s *settings.Settings, m *engine.Machine) {
+func startClaudeAuth(ctx context.Context, t *ui.Task, p *project.Project, s *settings.Settings, m *engine.Machine, had map[loginNotes]bool) {
 	if !s.AuthClaude() || isAuthMachine(p) {
 		return
 	}
-	_, had := claudeNotes.markLoad(p.VM())
 	claudeStart(ctx, t, claudeRunner(engine.BackendOf(m), p), p.VM())
-	startToolHint(ctx, t, claudeNotes, had, p, s, m)
+	startToolHint(ctx, t, claudeNotes, had[claudeNotes], p, s, m)
 }
 
 // claudeStartWait bounds what a machine's start does in the login machine

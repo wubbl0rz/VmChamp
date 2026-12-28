@@ -64,8 +64,21 @@ func toolMissingHints(ctx context.Context, w io.Writer, p *project.Project, s *s
 	}
 }
 
+// hadLogins tells whose login p's machine had before this start; none for
+// one just made: the note may be of a machine of that name before it. To
+// ask before the bridge starts, which hands a container the login (and
+// notes it) sooner than the start does.
+func hadLogins(p *project.Project, made bool) map[loginNotes]bool {
+	had := map[loginNotes]bool{}
+	for _, n := range []loginNotes{claudeNotes, codexNotes} {
+		_, ok := n.markLoad(p.VM())
+		had[n] = ok && !made
+	}
+	return had
+}
+
 // startToolHint is toolMissingHint at a start, once: at the one that first
-// hands the machine m the login of n (had: it had one before, or its own).
+// hands the machine m the login of n (had: hadLogins).
 // Later the shell says it, when the tool is typed (plan's notFoundScript).
 func startToolHint(ctx context.Context, t *ui.Task, n loginNotes, had bool, p *project.Project, s *settings.Settings, m *engine.Machine) {
 	if mark, ok := n.markLoad(p.VM()); had || !ok || mark.Own {

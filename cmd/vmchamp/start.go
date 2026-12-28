@@ -824,6 +824,7 @@ func (st *starter) connect() error {
 	// as told; said after the progress line, before the session.
 	var gitNews bytes.Buffer
 	gitCheck(ctx, &gitNews, p, startGitCould(p, m, st.made))
+	had := hadLogins(p, st.made)
 	// Before the clone: it may want the network.
 	if err := startNetwork(ctx, task, p, m, engine.BackendOf(m), func() error { return ensureBridge(task, p, st.booted) }); err != nil {
 		return err
@@ -837,8 +838,8 @@ func (st *starter) connect() error {
 	// With the network and /work: as the user would have them.
 	runCustomUser(ctx, task, p, st.s, m, st.custom)
 	// Before the session: Claude Code must start with a valid login.
-	startClaudeAuth(ctx, task, p, st.s, m)
-	startCodexAuth(ctx, task, p, st.s, m)
+	startClaudeAuth(ctx, task, p, st.s, m, had)
+	startCodexAuth(ctx, task, p, st.s, m, had)
 
 	task.Stop()
 	// While the machine runs, the bridge watches .git (gitwatch).

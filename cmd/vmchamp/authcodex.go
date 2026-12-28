@@ -349,13 +349,12 @@ func codexLoginWarning(time.Time) string {
 
 // startCodexAuth sees before the session that p's machine has the login
 // (codexStart). Problems are warnings: the machine works without it.
-func startCodexAuth(ctx context.Context, t *ui.Task, p *project.Project, s *settings.Settings, m *engine.Machine) {
+func startCodexAuth(ctx context.Context, t *ui.Task, p *project.Project, s *settings.Settings, m *engine.Machine, had map[loginNotes]bool) {
 	if !s.AuthCodex() || isAuthMachine(p) {
 		return
 	}
-	_, had := codexNotes.markLoad(p.VM())
 	codexStart(ctx, t, codexRunner(engine.BackendOf(m), p), p.VM())
-	startToolHint(ctx, t, codexNotes, had, p, s, m)
+	startToolHint(ctx, t, codexNotes, had[codexNotes], p, s, m)
 }
 
 // codexStart is startCodexAuth for the machine vm that run reaches. A
