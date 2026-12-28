@@ -262,7 +262,6 @@ Possible, but missing so far:
 | what | instead |
 |---|---|
 | a full Mac disk pauses the machine until there is space, as QEMU does | the guest gets I/O errors: keep space free (`vmchamp self status` warns) |
-| the feature `nix` in a vm machine: its store is on a share, where Nix cannot move its read-only folders | a container machine (`vmchamp setup backend=container`), where it works |
 | `vmchamp fork` to another host | not tested yet |
 | bash completion with macOS's bash 3.2 | zsh, or a newer bash ([install](install.md#macos)) |
 | the e2e suite (`e2e/`) | it reads QEMU's pidfiles and `/proc` |
