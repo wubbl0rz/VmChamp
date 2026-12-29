@@ -21,7 +21,7 @@ One page per command: its `--help` output, then the details.
 - [completion](completion.md): install or print shell completion (bash, zsh or fish)
 - [help](help.md): show the overview, or the whole guide
 - [unattended](unattended.md): print JSON for programs (agents, scripts, CI)
-- [fork](fork.md) (experimental): copy a project to another host over ssh, or export it to a file and import it
+- [fork](fork.md) (experimental): copy a project to a directory beside it, to another host over ssh, or to a file and out of it
 
 Also:
 

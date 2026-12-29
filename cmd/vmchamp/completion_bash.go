@@ -11,9 +11,11 @@ import (
 // registered with complete -F. It needs no bash-completion package.
 func bashCompletion(w io.Writer, cmds []compCommand) error {
 	var b strings.Builder
-	names := make([]string, len(cmds))
-	for i, c := range cmds {
-		names[i] = c.name
+	var names []string
+	for _, c := range cmds {
+		if !c.hidden {
+			names = append(names, c.name)
+		}
 	}
 	b.WriteString(`# bash completion for vmchamp, from: vmchamp completion bash
 

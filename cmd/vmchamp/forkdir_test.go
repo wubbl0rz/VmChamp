@@ -1,0 +1,435 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/fork"
+	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
+)
+
+// localFork is a setup with the project app in ~/src/app, more its settings'
+// last lines, the current directory ~/src, no machine and no engine.
+func localFork(t *testing.T, more string) (forkEnv, *project.Project) {
+	t.Helper()
+	e := fakeProject(t)
+	old := ui.SetColor(false)
+	t.Cleanup(func() { ui.SetColor(old) })
+	if err := e.vm.Down(e.ctx, io.Discard, e.p.VM()); err != nil {
+		t.Fatal(err)
+	}
+	se := newForkEnv(t, "one")
+	se.use(t)
+	t.Setenv("HOME", se.home)
+	p := sourceProject(t, se)
+	conf, _ := p.SettingsFile()
+	b, err := os.ReadFile(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(b), "engine = \"docker\"\nengine_host = \"unix:///run/docker.sock\"\n", "", 1)
+	if err := os.WriteFile(conf, []byte(text+more), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(se.home, "src"))
+	return se, p
+}
+
+// oneSpace is s with one space for each run of them.
+func oneSpace(s string) string { return regexp.MustCompile(` +`).ReplaceAllString(s, " ") }
+
+func runFork(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	return plainOut(t, func() error { return forkCmd(t.Context(), args) })
+}
+
+// entriesOf is every entry below dir: its mode, time and content.
+func entriesOf(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	m := map[string]string{}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		fi, err := d.Info()
+		if err != nil {
+			return err
+		}
+		switch {
+		case fi.IsDir():
+			m[path] = fi.Mode().String() // a new neighbour changes its time
+		case fi.Mode()&fs.ModeSymlink != 0:
+			to, _ := os.Readlink(path)
+			m[path] = "-> " + to
+		default:
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			m[path] = fi.Mode().String() + fi.ModTime().String() + string(b)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// unchanged checks that all of before is as it was; what is new is returned.
+func unchanged(t *testing.T, before map[string]string, dir string) []string {
+	t.Helper()
+	after := entriesOf(t, dir)
+	for path, was := range before {
+		if now, ok := after[path]; !ok {
+			t.Errorf("%s is gone", path)
+		} else if now != was {
+			t.Errorf("%s changed:\n%q\nwas\n%q", path, now, was)
+		}
+	}
+	var added []string
+	for path := range after {
+		if _, ok := before[path]; !ok {
+			added = append(added, path)
+		}
+	}
+	return added
+}
+
+// A renamed copy beside its source in one setup: all that carries the old
+// name or directory is the copy's own, and nothing of the source changes.
+func TestForkDirSideBySide(t *testing.T) {
+	e, p := localFork(t, "auth = [\"claude\", \"ssh\"]\nssh_keys = [\"gh\"]\nmounts = [\"/srv\"]\n")
+	custom, _ := p.CustomFile()
+	home, _ := p.HomeDir()
+	mkfiles(t, filepath.Dir(custom), map[string]string{filepath.Base(custom): "run_layer() { :; }\n"})
+	mkfiles(t, home, map[string]string{".claude/.credentials.json": "login"})
+	before := entriesOf(t, e.root)
+
+	out, err := runFork(t, "--yes", "-m", p.Dir, "--name", "fedora", "app two")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	unchanged(t, before, e.root)
+	dir := filepath.Join(e.home, "src/app two")
+	wantSaid(t, "fork", oneSpace(out), "app to ~/src/app two\n", "name fedora", "goes along", "mounts /srv · left out: set them up in the copy again",
+		"ssh keys gh · left out: add them to the copy again", "forked app to ~/src/app two as fedora · ",
+		"vmchamp start -m '"+dir+"' builds the machine", "mounts and ssh keys left out: set them up in the copy again")
+	for _, no := range []string{"groups", "features", "the target", "there again", "logins"} {
+		if strings.Contains(out, no) {
+			t.Errorf("says %q:\n%s", no, out)
+		}
+	}
+
+	c := project.At(dir)
+	conf, _ := c.SettingsFile()
+	b, err := os.ReadFile(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := settings.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Name != "fedora" || s.Mounts != "" || len(s.SSHKeys) != 0 || !s.AuthClaude() || !strings.HasPrefix(string(b), "# vmchamp setup for "+dir+";") {
+		t.Errorf("the copy's settings:\n%s", b)
+	}
+	for _, f := range []struct {
+		get  func() (string, error)
+		want string
+	}{{c.RulesFile, "allow name/https @office:@https\n"}, {c.CustomFile, "run_layer() { :; }\n"}} {
+		path, _ := f.get()
+		if b, _ := os.ReadFile(path); string(b) != f.want {
+			t.Errorf("%s: %q", path, b)
+		}
+	}
+	chome, _ := c.HomeDir()
+	if b, _ := os.ReadFile(filepath.Join(chome, ".ssh/id_ed25519")); string(b) != "secret" || chome == home {
+		t.Errorf("the copy's home %s: %q", chome, b)
+	}
+	if exists(filepath.Join(chome, ".claude/.credentials.json")) {
+		t.Error("the login went along")
+	}
+	// Both are found by their names.
+	if a, b := savedProject("app"), savedProject("fedora"); a == nil || a.Dir != p.Dir || b == nil || b.Dir != dir || a.VM() == b.VM() {
+		t.Errorf("app %+v, fedora %+v", a, b)
+	}
+
+	// What the copy does stays in it.
+	mkfiles(t, dir, map[string]string{"main.go": "changed"})
+	mkfiles(t, chome, map[string]string{".bashrc": "changed"})
+	unchanged(t, before, e.root)
+
+	// The names are taken now, in every form.
+	file := filepath.Join(t.TempDir(), "x.vmchamp")
+	if out, err := runFork(t, "-m", p.Dir, "--save", file); err != nil {
+		t.Fatalf("--save: %v\n%s", err, out)
+	}
+	before = entriesOf(t, e.root)
+	for _, args := range [][]string{
+		{"--yes", "-m", p.Dir, "--name", "fedora", "three"},
+		{"--yes", "-m", p.Dir, "fedora"}, // named like the directory
+		{"--yes", "--name", "fedora", "--from", file, "three"},
+		{"--yes", "--from", file, "three"},
+	} {
+		_, err := runFork(t, args...)
+		if err == nil || !strings.Contains(err.Error(), "this host has another project named ") || !strings.HasSuffix(err.Error(), "): --name NEW gives the copy another name") {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	src, err := forkSource(p, "~/src/three", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.rename("fedora")
+	if _, _, err := forkRun(t, src, e, nil); err == nil || err.Error() != "me@target has another project named fedora ("+dir+"): --name NEW gives the copy another name" {
+		t.Errorf("over ssh: %v", err)
+	}
+	if added := unchanged(t, before, e.root); len(added) > 0 {
+		t.Errorf("a refused fork made %v", added)
+	}
+	// And a free one from the file.
+	if out, err := runFork(t, "--yes", "--name", "four", "--from", file); err != nil || !strings.Contains(oneSpace(out), "name four · app in the file") || !strings.Contains(out, "forked four to ~/src/four") {
+		t.Errorf("--from --name: %v\n%s", err, out)
+	}
+	if q := savedProject("four"); q == nil || q.Dir != filepath.Join(e.home, "src/four") {
+		t.Errorf("four: %+v", q)
+	}
+}
+
+// --name over ssh: another setup's copy has the new name.
+func TestForkNameOtherSetup(t *testing.T) {
+	se, te := newForkEnv(t, "source"), newForkEnv(t, "target")
+	se.use(t)
+	p := sourceProject(t, se)
+	src, err := forkSource(p, "~/src/app", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.rename("new")
+	old := ui.SetColor(false)
+	defer ui.SetColor(old)
+	var shown bytes.Buffer
+	src.show(&shown, "target:src/app")
+	wantSaid(t, "the question", shown.String(), "app to target:src/app\n", "    name        new\n")
+	if _, _, err := forkRun(t, src, te, nil); err != nil {
+		t.Fatal(err)
+	}
+	if q := savedProject("new"); q == nil || q.Dir != filepath.Join(te.home, "src/app") || savedProject("app") != nil {
+		t.Errorf("new there: %+v", q)
+	}
+}
+
+// Without a yes, and where no copy may go, nothing changes.
+func TestForkDirRefused(t *testing.T) {
+	e, p := localFork(t, "")
+	home, _ := p.HomeDir()
+	mkfiles(t, e.home, map[string]string{"src/there/x": "", ".ssh/config": ""})
+	os.Symlink(p.Dir, filepath.Join(e.home, "src/link"))
+	before := entriesOf(t, e.root)
+	for _, c := range []struct {
+		want string
+		args []string
+	}{
+		{"is there already", []string{"there"}},
+		{"is the project directory of app itself", []string{"app"}},
+		{"is the project directory of app itself", []string{"--no-dir", p.Dir}},
+		{"lies in ~/src/app (the project directory of app)", []string{"app/sub"}},
+		{"lies in ~/src/app (the project directory of app)", []string{"--no-dir", "link"}},
+		{"lies in ~/src/app (the project directory of app)", []string{"link/sub"}},
+		{"holds ~/src/app (the project directory of app)", []string{"--no-dir", "."}},
+		{"(the home of app)", []string{home + "/copy"}},
+		{"a directory of vmchamp or ssh", []string{e.home + "/.ssh/copy"}},
+		{"with --no-dir it must be there already", []string{"--no-dir", "gone"}},
+		{"has no " + e.home + "/src/gone to put copy in: mkdir -p", []string{"gone/copy"}},
+		{"has a \":\" in its path", []string{"./a:b"}},
+		{"is the login machine of vmchamp auth: name the copy with --name NEW", []string{"vmchamp-auth"}},
+		{"no terminal to ask: vmchamp fork -m " + p.Dir + " copy --yes", nil},
+	} {
+		args := append([]string{"--yes", "-m", p.Dir}, c.args...)
+		if c.args == nil {
+			args = []string{"-m", p.Dir, "copy"}
+		}
+		out, err := runFork(t, args...)
+		if err == nil || !strings.Contains(err.Error(), c.want) && !(c.want == "is there already" && strings.Contains(err.Error(), "already, and fork never writes into it")) {
+			t.Errorf("%v: %v, want %q\n%s", args, err, c.want, out)
+		}
+	}
+	typeAnswer(t, "n\n")
+	if out, err := runFork(t, "-m", p.Dir, "copy"); err != nil || !strings.HasSuffix(strings.TrimSpace(out), "nothing forked") {
+		t.Errorf("no: %v\n%s", err, out)
+	}
+	if added := unchanged(t, before, e.root); len(added) > 0 {
+		t.Errorf("made %v", added)
+	}
+	for _, args := range [][]string{{"--name", "A b", "copy"}, {"--name", "vmchamp-auth", "copy"}, {"--name=", "h:copy"}} {
+		if _, stderr, code := runMain(t, append([]string{"fork"}, args...)...); code != 2 || !strings.Contains(stderr, "--name: ") {
+			t.Errorf("%v: exit %d %s", args, code, stderr)
+		}
+	}
+}
+
+// --no-dir: into a directory that is there, which stays as it is.
+func TestForkDirNoDir(t *testing.T) {
+	e, p := localFork(t, "")
+	mkfiles(t, e.home, map[string]string{"src/tree/kept": "x"})
+	before := entriesOf(t, filepath.Join(e.home, "src"))
+	if out, err := runFork(t, "--yes", "-m", p.Dir, "--no-dir", "tree"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if added := unchanged(t, before, filepath.Join(e.home, "src")); len(added) > 0 {
+		t.Errorf("made %v", added)
+	}
+	if q := savedProject("tree"); q == nil {
+		t.Error("no project tree")
+	}
+	if _, err := runFork(t, "--yes", "-m", p.Dir, "--no-dir", "tree"); err == nil || !strings.Contains(err.Error(), "this host has a project in "+filepath.Join(e.home, "src/tree")+" already (its home, rules, settings)") {
+		t.Errorf("again: %v", err)
+	}
+}
+
+// A scratch machine is copied under a new name, without a directory.
+func TestForkScratchHere(t *testing.T) {
+	e, _ := localFork(t, "")
+	sp := project.Scratch("try")
+	saveAs(t, sp)
+	home, _ := sp.HomeDir()
+	mkfiles(t, home, map[string]string{"notes": "x"})
+	before := entriesOf(t, e.root)
+	out, err := runFork(t, "--yes", "-m", "try", "--name", "try2")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	wantSaid(t, "fork", out, "forked try as try2 · ", "vmchamp scratch -m try2 builds the machine")
+	unchanged(t, before, e.root)
+	chome, _ := project.Scratch("try2").HomeDir()
+	if b, _ := os.ReadFile(filepath.Join(chome, "notes")); string(b) != "x" {
+		t.Error("the home")
+	}
+	if _, err := runFork(t, "--yes", "-m", "try", "--name", "try2"); err == nil || !strings.Contains(err.Error(), "the scratch machine try2 already") || !strings.Contains(err.Error(), "--name NEW") {
+		t.Errorf("again: %v", err)
+	}
+}
+
+// A cloned project's remote vmchamp names the machine: the copy's its own.
+func TestForkDirCloneRemote(t *testing.T) {
+	e, p := localFork(t, "clone = true\n")
+	os.RemoveAll(filepath.Join(p.Dir, ".git"))
+	gitRepo(t, p.Dir)
+	url := func(dir string) string {
+		out, err := exec.Command("git", "-C", dir, "remote", "get-url", "vmchamp").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if err := ensureRemote(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	was := url(p.Dir)
+	if out, err := runFork(t, "--yes", "-m", p.Dir, "two"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	two := project.At(filepath.Join(e.home, "src/two"))
+	if got := url(two.Dir); got != machineURL(two) || got == was || url(p.Dir) != was {
+		t.Errorf("the copy's remote %s, the project's %s (was %s)", got, url(p.Dir), was)
+	}
+}
+
+// A copy of a git worktree shares its index: fork warns.
+func TestForkDirWorktree(t *testing.T) {
+	_, p := localFork(t, "")
+	os.RemoveAll(filepath.Join(p.Dir, ".git"))
+	mkfiles(t, p.Dir, map[string]string{".git": "gitdir: /nowhere/.git/worktrees/app\n"})
+	typeAnswer(t, "n\n")
+	out, err := runFork(t, "-m", p.Dir, "two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSaid(t, "the question", out, "warning: the project is a git worktree", "git worktree add ", "then fork with --no-dir")
+}
+
+// The copy stays on the engine of the project; another host's does not.
+func TestForkDirEngine(t *testing.T) {
+	e, p := localFork(t, "")
+	dir := filepath.Join(e.home, "src/two")
+	src, err := forkSource(p, dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.local = true
+	src.rename("two")
+	src.s.Engine, src.s.EngineHost = engine.KindPodman, "unix:///run/x.sock"
+	if out, err := plainOut(t, func() error { return forkLocal(t.Context(), src, func() error { return nil }) }); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	conf, _ := project.At(dir).SettingsFile()
+	if b, _ := os.ReadFile(conf); !strings.Contains(string(b), "engine_host = \"unix:///run/x.sock\"") {
+		t.Errorf("settings:\n%s", b)
+	}
+}
+
+// Ctrl+C while the parts go leaves nothing.
+func TestForkDirCancelled(t *testing.T) {
+	e, p := localFork(t, "")
+	src, err := forkSource(p, filepath.Join(e.home, "src/two"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.local = true
+	src.rename("two")
+	before := entriesOf(t, e.root)
+	ctx, cancel := context.WithCancel(t.Context())
+	_, err = plainOut(t, func() error {
+		return forkLocal(ctx, src, func() error { cancel(); return nil })
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: %v", err)
+	}
+	for _, path := range unchanged(t, before, e.root) {
+		if fi, err := os.Lstat(path); err != nil || !fi.IsDir() || strings.Contains(path, "two") {
+			t.Errorf("left %s", path)
+		}
+	}
+	journals, _ := project.ForkDir()
+	if left := fork.Stale(journals); len(left) > 0 {
+		t.Errorf("journals left: %v", left)
+	}
+}
+
+func TestForkComplete(t *testing.T) {
+	isolatedProject(t)
+	for _, c := range []struct{ line, want string }{
+		{"", "\tdirs\n"},
+		{"--yes ~/s", "\tdirs\n"},
+		{"--name ", ""},
+		{"--name new ", "\tdirs\n"},
+		{"--name=new ", "\tdirs\n"},
+		{"host:sr", ""},
+		{"dir ", ""},
+		{"--from ", "\tkeyfiles\n"},
+		{"--from f ", "\tdirs\n"},
+		{"--save f ", ""},
+		{"-m ./", "\tdirs\n"},
+		{"-m app --na", "--name\tname the copy NEW\n"},
+		{"--name a --na", ""},
+	} {
+		var b strings.Builder
+		forkComplete(t.Context(), &b, strings.Split(c.line, " "))
+		if b.String() != c.want {
+			t.Errorf("fork %s: %q, want %q", c.line, b.String(), c.want)
+		}
+	}
+}

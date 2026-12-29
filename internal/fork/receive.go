@@ -122,16 +122,17 @@ func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 		return nil, &RemoteError{Msg: fmt.Sprintf("%q is not a machine name", m.Name)}
 	}
 	word := pl.words()
-	where := m.Name
-	if pl.Dir != "" {
-		where = pl.Dir
-	}
 	if len(pl.There) > 0 {
-		return nil, &RemoteError{Msg: fmt.Sprintf("%s has the project %s already (its %s): fork never replaces it", pl.Host, m.Name, strings.Join(pl.There, ", ")),
+		what, where, or := "a project in "+pl.Dir, pl.Dir, ""
+		if pl.Dir == "" {
+			// A scratch machine is its name: another one is a way out.
+			what, where, or = "the scratch machine "+m.Name, m.Name, " (--name NEW gives the copy another name)"
+		}
+		return nil, &RemoteError{Msg: fmt.Sprintf("%s has %s already (its %s): fork never replaces it%s", pl.Host, what, strings.Join(pl.There, ", "), or),
 			Fix: "vmchamp rm -m " + shq.Word(where)}
 	}
 	if pl.NameTakenBy != "" {
-		return nil, &RemoteError{Msg: fmt.Sprintf("%s has another project named %s (%s): vmchamp setup renames one of them", pl.Host, m.Name, pl.NameTakenBy)}
+		return nil, &RemoteError{Msg: fmt.Sprintf("%s has another project named %s (%s): --name NEW gives the copy another name", pl.Host, m.Name, pl.NameTakenBy)}
 	}
 	if !m.Scratch {
 		fi, err := os.Lstat(pl.Dir)

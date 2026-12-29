@@ -27,6 +27,9 @@ type compCommand struct {
 	args    []string   // fixed candidates for the first positional
 	// descs describes candidates in args and option values.
 	descs map[string]string
+	// hidden: its words are completed, the command itself is not offered
+	// (hiddenDocs).
+	hidden bool
 	// dynamic: vmchamp args that complete everything after the command,
 	// options included (runComplete); all fields but name and summary are
 	// then unused.
@@ -85,7 +88,8 @@ var compShells = map[string]func(w io.Writer, cmds []compCommand) error{
 	"fish": fishCompletion,
 }
 
-// compCommands returns all commands in overview order, then the aliases.
+// compCommands returns all commands in overview order, then fork (hidden)
+// and the aliases.
 func compCommands() []compCommand {
 	var cmds []compCommand
 	for _, d := range docs {
@@ -137,6 +141,7 @@ func compCommands() []compCommand {
 		}
 		cmds = append(cmds, c)
 	}
+	cmds = append(cmds, compCommand{name: "fork", hidden: true, dynamic: "internal complete fork"})
 	for _, a := range slices.Sorted(maps.Keys(aliases)) {
 		i := slices.IndexFunc(cmds, func(c compCommand) bool { return c.name == aliases[a] })
 		c := cmds[i]

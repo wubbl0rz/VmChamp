@@ -72,7 +72,7 @@ func TestHiddenCommands(t *testing.T) {
 		overview int
 		script   bool
 	}
-	cases := []hidden{{"internal", false, 0, true}, {"unattended", true, 1, true}, {"fork", true, 0, true}}
+	cases := []hidden{{"internal", false, 0, true}, {"unattended", true, 1, true}, {"fork", true, 0, false}}
 	for _, n := range internalNames {
 		cases = append(cases, hidden{n, false, -1, false})
 	}
@@ -84,7 +84,7 @@ func TestHiddenCommands(t *testing.T) {
 			t.Errorf("the overview names %s other than in its sentence:\n%s", tc.name, ov.String())
 		}
 		for _, c := range compCommands() {
-			if c.name == tc.name || slices.Contains(c.args, tc.name) {
+			if c.name == tc.name && !c.hidden || slices.Contains(c.args, tc.name) {
 				t.Errorf("%s in completion: %+v", tc.name, c)
 			}
 		}
