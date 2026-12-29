@@ -369,7 +369,7 @@ func unpack(r io.Reader, dir string, max int64, maxFiles int) (Stats, error) {
 			if err != nil {
 				return st, err
 			}
-			n, err := io.CopyN(f, tr, hdr.Size)
+			n, err := copyHoles(f, tr, hdr.Size)
 			if err == nil {
 				err = f.Chmod(mode)
 			}
