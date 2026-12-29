@@ -193,6 +193,10 @@ machines
 error: the Claude sign-in ended · Claude Code says expired or revoked · found just now
   vmchamp auth claude login
 `
+	// The last events follow the machines (TestClaudeStatusSaysWhy).
+	if i := strings.Index(got, "\nlast events\n"); i >= 0 {
+		got = got[:i] + got[i+strings.Index(got[i:], "\nerror: "):]
+	}
 	if got != want {
 		t.Errorf("ended:\n%s\nwant:\n%s", got, want)
 	}
@@ -250,7 +254,8 @@ error: the Claude sign-in ended · Claude Code says expired or revoked · found 
 	// Active after all: the note goes.
 	os.Remove(says)
 	got = status()
-	if _, ok := claudeEndLoad(); ok || !strings.Contains(got, "\nclaude  logged in · experimental\n") || strings.Contains(got, "ended") {
+	now, _, _ := strings.Cut(got, "\nlast events\n") // they still say that it was
+	if _, ok := claudeEndLoad(); ok || !strings.Contains(got, "\nclaude  logged in · experimental\n") || strings.Contains(now, "ended") {
 		t.Errorf("active again: note %v\n%s", ok, got)
 	}
 

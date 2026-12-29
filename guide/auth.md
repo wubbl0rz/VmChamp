@@ -211,9 +211,8 @@ takes uploads. Rules of your own are never touched.
   `~/.claude/.credentials.json` of the machine as the machine user: a new file
   of mode 0600, renamed over the old one, other entries kept (the logins
   of connectors). The host never writes into a home.
-- `vmchamp start` looks in the machine before the session: a token there
-  that still holds stays as it is. One that has expired while the machine
-  was stopped is replaced by the one of the login machine, so Claude Code starts
+- `vmchamp start` looks in the machine before the session: any token but the
+  current one of the login machine is replaced by it, so Claude Code starts
   with a valid login; the login machine is started for that only when its
   own token has expired too (below).
 - While a machine runs, its bridge looks every 10 seconds at the file
@@ -255,9 +254,9 @@ hours ahead, and the login machine need not run in between:
   running machine with `auth = claude` and stops the login machine again. A
   machine it did not reach gets the token from its own bridge within
   seconds.
-- A start or a renewal that fails is tried again every minute, the login
-  machine left up, also after the token has expired (after 30 minutes of
-  failing, every 5 minutes): the sign-in holds for weeks, so the first try
+- A start or a renewal that fails is tried again every 20 seconds, after 2
+  minutes every minute, the login machine left up, also after the token has
+  expired (after 30 minutes of failing, every 5 minutes): the sign-in holds for weeks, so the first try
   that works brings a new token to every machine, and only then the login
   machine stops. Meanwhile `vmchamp auth` says what fails, since when, and
   names `vmchamp auth claude refresh`.
@@ -279,6 +278,29 @@ of its own that vmchamp then leaves alone.
 A session ended at Anthropic ends that one login before its date. vmchamp
 does not see that by itself: Claude Code in the machines then fails to
 authenticate, and `vmchamp auth claude status` asks and says so.
+
+### When Claude Code asks for a login all the same
+
+`vmchamp auth claude status` names what is wrong with each machine and the
+command for it, and shows the last events of the login (handed over,
+renewed, changed in the machine, refused). What you may see in the machine
+(Claude Code 2.1.354):
+
+| Claude Code shows | why | what to do |
+|---|---|---|
+| `Select login method` at its first start | it started before a valid token was there, and does not look again | quit it (Ctrl+C twice) and start `claude` again; do not log in there |
+| `Not logged in · run /login` | the same, not its first start | just send a message: it reads the new token |
+| `Please run /login · API Error: 401` | the token expired, for example while the PC slept; the renewal takes up to a minute | send the message again; no restart needed |
+| the same, again and again | the sign-in was ended | `vmchamp auth claude status` |
+| `Unable to connect to Anthropic services` | network mode `filtered` without the rule | `vmchamp filter add -m NAME allow name/https @claude-code:@https` |
+
+A theme, security notes and `Trust this folder?` at the first start are no
+login. A `/login` in the machine works too, but gives it a login of its own,
+which vmchamp leaves alone from then on; `claude auth logout` in the machine
+ends that one, and within a minute it has the login of `vmchamp auth` again.
+
+Claude Code reads its login below `~/.claude`. With `CLAUDE_CONFIG_DIR` set in
+the machine it looks elsewhere, and `ANTHROPIC_API_KEY` goes before any login.
 
 ### What it does not do
 
@@ -505,8 +527,8 @@ that may do little (a deploy key, a signing key). Keys that are no files
 ```text
 Usage: vmchamp auth add [-m NAME|DIR] TOOL...
 
-Give a machine the login of a tool: claude and codex within seconds, ssh
-from the next vmchamp start.
+Give a machine the login of a tool: claude and codex at once if it runs,
+ssh from the next vmchamp start.
 
 Options:
   -m, --machine NAME|DIR  the machine, not the one of this directory
@@ -518,8 +540,9 @@ Examples:
 ```
 
 It adds the tools to the setting `auth` of the machine. `claude` and
-`codex`: its bridge
-hands the login on within seconds, no restart. `ssh`: the next
+`codex`: a running machine has the login when the command returns, no
+restart; an expired token is renewed first, which takes some seconds longer.
+`ssh`: the next
 `vmchamp start` writes the agent into the ssh entry of the machine, no restart
 ([ssh](#ssh-the-vmchamp-ssh-agent)); without keys it hints at
 `vmchamp auth ssh add`. In network mode `filtered` without a rule for
@@ -779,7 +802,8 @@ makes the login machine and installs Claude Code, then stops with
 `no terminal for the browser login`. The running machines with
 `auth = claude` get the token at once. Run again when already logged in, it
 starts the login machine, sees that it is logged in and stops it; it needs
-no terminal then.
+no terminal then. If the token has expired, it renews it first; if that is
+refused, the sign-in has ended and the browser login follows.
 A login machine made by an older vmchamp is stopped after its next use and
 replaced without a question at its next start when it is outdated; its
 home, with the login, stays.

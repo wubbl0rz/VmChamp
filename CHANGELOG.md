@@ -13,6 +13,9 @@ section after the version it tags).
   vmchamp hands over only the login. More: guide/auth.md.
 - `vmchamp-code` opens VSCodium when VS Code is not there (extension Open
   Remote - SSH).
+- `vmchamp auth claude status` and `codex status` show the last events of the
+  login per machine; `vmchamp auth` names a machine whose bridge does not run
+  or that has a login of its own, with the command.
 - `vmchamp fork DIR` copies a project into a directory on this host, `--name
   NEW` names the copy (also over ssh and `--from`). More: guide/fork.md.
 
@@ -26,6 +29,16 @@ section after the version it tags).
 
 ### Fixed
 
+- Claude Code asked for a login although `vmchamp auth` had one: `auth add` and
+  `setup auth=…` now hand it over before they return, and a start replaces any older token. What
+  else can be the reason: guide/auth.md.
+- A Claude sign-in that Anthropic ended was shown as `not logged in`;
+  `vmchamp auth claude login` did nothing when only the token had expired.
+- A renewal cut off by the end of a machine could lose the Claude login; a
+  bridge that started while the engine was busy never handed a login on.
+- A half-written credentials file in a machine is replaced; one that its user
+  may not write is said as that. Container machines are made anew once (start
+  asks).
 - A vm that was paused while it uploaded (e.g. the host's disk was full) could
   lose its network until stop and start.
 - The login machine on an engine that is not running (OrbStack quit, Docker

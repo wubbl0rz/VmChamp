@@ -121,7 +121,8 @@ func cmdlineScript(t *testing.T, dir, cmdline string, lines []string) string {
 	if err := os.WriteFile(f, []byte(cmdline+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return strings.ReplaceAll(strings.Join(lines, "\n"), "/proc/cmdline", f)
+	// Not this host's SELinux: a test that wants it makes the file.
+	return strings.NewReplacer("/proc/cmdline", f, "/sys/fs/selinux/enforce", filepath.Join(dir, "enforce")).Replace(strings.Join(lines, "\n"))
 }
 
 func TestMountsScript(t *testing.T) {

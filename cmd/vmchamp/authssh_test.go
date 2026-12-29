@@ -46,7 +46,7 @@ func TestClaudeMachinesStatus(t *testing.T) {
 		"  empty  running  none yet\n" +
 		"  own    running  own login\n" +
 		"  web    stopped  at its next start\n"
-	if out != want || len(r.problems) != 0 {
+	if out != want || len(r.problems) != 1 || !strings.HasPrefix(r.problems[0].what, "own has a claude login of its own") {
 		t.Errorf("status:\n%s\nwant:\n%s\nproblems %v", out, want, r.problems)
 	}
 

@@ -77,6 +77,23 @@ var ErrOwnLogin = errors.New("it holds a login of its own (a refresh token): lef
 // ErrNoLogin: there is no claude.ai login in the file.
 var ErrNoLogin = errors.New("no Claude login in it")
 
+// ErrEmptied: Claude Code found its login ended (its renewal was refused)
+// and emptied it: the entry is there without its tokens (seen with 2.1.346
+// and 2.1.354). An ErrNoLogin too; after a logout the entry is gone.
+var ErrEmptied = fmt.Errorf("%w: Claude Code emptied it, the sign-in ended", ErrNoLogin)
+
+// ErrNotPlain: what is at the path of the credentials file is nothing to
+// write to (a symlink, a directory).
+var ErrNotPlain = errors.New("not a regular file")
+
+// brokenAfter is how long a credentials file that is no JSON must be
+// untouched to count as no login: until then someone may be writing it.
+const brokenAfter = time.Minute
+
+// broken tells whether a file last written at mod, which is no JSON, is
+// one cut off for good: Claude Code reads no login from it either.
+func broken(mod time.Time) bool { return time.Since(mod) > brokenAfter }
+
 // Expires is when t expires.
 func (t Token) Expires() time.Time { return time.UnixMilli(t.ExpiresAt) }
 
@@ -171,6 +188,9 @@ func Look(path string) (Held, error) {
 	}
 	keys := map[string]json.RawMessage{}
 	if err := json.Unmarshal(data, &keys); err != nil {
+		if broken(fi.ModTime()) {
+			return Held{}, nil
+		}
 		return Held{}, fmt.Errorf("%s is not a credentials file", path)
 	}
 	raw, ok := keys[oauthKey]
@@ -275,7 +295,8 @@ type Login struct {
 // read is wiped. Nothing is written. The machine writes that home, so the
 // file is read as hostile (fsutil.ReadBeneath): no symlink below the home
 // is followed, and only a regular file of the user within MaxFile is
-// read. ErrNoLogin when there is no file or no login in it.
+// read. ErrNoLogin when there is no file or no login in it, ErrEmptied
+// (with Written) when its sign-in ended.
 func HostLogin(home string) (Login, error) {
 	data, written, err := fsutil.ReadBeneath(home, CredFile, MaxFile)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -286,6 +307,9 @@ func HostLogin(home string) (Login, error) {
 	}
 	defer clear(data)
 	t, err := FromLogin(data)
+	if errors.Is(err, ErrEmptied) {
+		return Login{Written: written}, err
+	}
 	if err != nil {
 		return Login{}, err
 	}
@@ -305,10 +329,11 @@ func FromLogin(data []byte) (Token, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return Token{}, fmt.Errorf("not a credentials file: %w", err)
 	}
-	// Claude Code empties the access token when its sign-in was ended at
-	// Anthropic (seen with 2.1.346): no login, as without the entry.
-	if f.OAuth == nil || f.OAuth.AccessToken == "" {
+	if f.OAuth == nil {
 		return Token{}, ErrNoLogin
+	}
+	if f.OAuth.AccessToken == "" {
+		return Token{}, ErrEmptied
 	}
 	t := *f.OAuth
 	if err := t.check(); err != nil {
@@ -347,7 +372,7 @@ func readCred(path string) (map[string]json.RawMessage, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file (%s): left alone", path, fi.Mode().Type())
+		return nil, fmt.Errorf("%s: %w (%s): left alone", path, ErrNotPlain, fi.Mode().Type())
 	}
 	if fi.Size() > MaxFile {
 		return nil, fmt.Errorf("%s is too big: left alone", path)
@@ -361,6 +386,9 @@ func readCred(path string) (map[string]json.RawMessage, error) {
 		return keys, nil
 	}
 	if err := json.Unmarshal(data, &keys); err != nil {
+		if broken(fi.ModTime()) {
+			return map[string]json.RawMessage{}, nil
+		}
 		return nil, fmt.Errorf("%s is not a credentials file: left alone", path)
 	}
 	if hasRefresh(keys) {

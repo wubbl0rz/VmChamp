@@ -947,7 +947,7 @@ func TestCodexAddHints(t *testing.T) {
 	}
 	ruleCmd := "vmchamp filter add -m " + p.Name + " allow name/https @codex-run:@https"
 	out := change(true, "codex")
-	for _, want := range []string{"auth: codex added", "within seconds, no restart", ruleCmd, "warning: codex: no login yet: vmchamp auth codex login", "hint: Codex in it reaches OpenAI only with a rule (network filtered)"} {
+	for _, want := range []string{"auth: codex added", "gets the login now, no restart", ruleCmd, "warning: codex: no login yet: vmchamp auth codex login", "hint: Codex in it reaches OpenAI only with a rule (network filtered)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("add: no %q in\n%s", want, out)
 		}
