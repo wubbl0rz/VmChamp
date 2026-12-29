@@ -241,7 +241,8 @@ func runInoded(ctx context.Context, args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(ctx, syscall.SIGTERM)
 	defer cancel()
-	return guest.NewInoded(limit).Run(ctx, os.Stdout)
+	guest.NewInoded(limit).Run(ctx, os.Stdout)
+	return nil
 }
 
 var inGuest = map[string]bool{"container-boot": true, "container-limits": true, "container-usb": true, "guest": true, "reclaimd": true, "inoded": true}

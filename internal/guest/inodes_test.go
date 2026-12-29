@@ -3,6 +3,7 @@ package guest
 import (
 	"bytes"
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -69,17 +70,72 @@ func TestInodedRun(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	var out bytes.Buffer
-	if err := d.Run(ctx, &out); err != nil {
-		t.Fatal(err)
-	}
+	d.Run(ctx, &out)
 	if want := "inoded: keeps the cached files of the shares below 500 of 1000\ninoded: 600 files cached, 600 after dropping (drop 1, next at 700)\n"; out.String() != want {
 		t.Errorf("log:\n%s", out.String())
 	}
-	// No count: it gives up.
-	write(t, slabinfoFile, "slabinfo - version: 2.1\n")
-	out.Reset()
-	if err := d.Run(context.Background(), &out); err == nil || strings.Count(out.String(), "no fuse_inode") != 10 {
-		t.Errorf("no count: %v\n%s", err, out.String())
+}
+
+// A kernel that does not count fuse inodes, or no slabinfo at all: one
+// line, and it ends without an error, so systemd does not start it again.
+func TestInodedCannotCount(t *testing.T) {
+	fakeRoot(t, nil)
+	run := func() string {
+		var out bytes.Buffer
+		NewInoded(1000).Run(context.Background(), &out)
+		return out.String()
+	}
+	for _, slabinfo := range []string{"", "slabinfo - version: 2.1\n"} {
+		if slabinfo != "" {
+			write(t, slabinfoFile, slabinfo)
+		}
+		if got := run(); !strings.HasPrefix(got, "inoded: cannot count") || strings.Count(got, "\n") != 1 {
+			t.Errorf("slabinfo %q:\n%s", slabinfo, got)
+		}
+	}
+}
+
+// It cannot drop (no such file here): it ends after 10 rounds, said once.
+func TestInodedCannotDrop(t *testing.T) {
+	fakeRoot(t, nil)
+	fakeInodes(t, 600)
+	d := NewInoded(1000)
+	d.MaxWait = time.Millisecond
+	if err := os.MkdirAll(path(dropCachesFile), 0o755); err != nil { // a dir: no write
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	d.Run(context.Background(), &out)
+	if got := out.String(); strings.Count(got, "\n") != 2 || !strings.Contains(got, "10 rounds failed, ends") {
+		t.Errorf("log:\n%s", got)
+	}
+}
+
+// With many inodes in use a walk causes a drop only each time it has
+// found a quarter of what is left; without a walk there is none.
+func TestInodedInUse(t *testing.T) {
+	d := NewInoded(1_000_000)
+	const inUse = 700_000
+	at, n, drops := d.next(0), uint64(inUse), 0
+	for range 100 { // the count stands still
+		if n >= at {
+			drops++
+			at = d.next(n)
+		}
+	}
+	if drops != 1 || at != 775_000 {
+		t.Errorf("standing still: %d drops, next at %d", drops, at)
+	}
+	drops = 0
+	for range 1000 { // a walk over 1,000,000 files
+		if n += 1000; n >= at {
+			drops++
+			n = inUse
+			at = d.next(n)
+		}
+	}
+	if drops != 13 {
+		t.Errorf("a walk: %d drops", drops)
 	}
 }
 

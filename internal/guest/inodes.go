@@ -20,8 +20,10 @@ import (
 // tree (du, find) gets there with memory to spare.
 //
 // It counts the fuse inodes, of all shares together, and at half the limit
-// drops the unused dentries and inodes (drop_caches 2). Those in use (open
-// files, working directories, watches) stay.
+// drops the unused dentries and inodes (drop_caches 2). A fuse inode goes
+// with its last dentry, and its page cache with it: what the shares had
+// cached is read from the host again. Inodes in use (open files, working
+// directories, watches) stay.
 type Inoded struct {
 	Limit uint64
 	// Rate is the most inodes a second a walk is taken to find: it says how
@@ -103,9 +105,15 @@ func (d Inoded) round(at *uint64) (inodeRound, error) {
 }
 
 // Run runs rounds until ctx ends, logging the first drop and then, every
-// logEvery at most, how many there were; 10 failed rounds in a row end it.
-func (d Inoded) Run(ctx context.Context, out io.Writer) error {
+// logEvery at most, how many there were. Where it cannot count (a kernel
+// without slabinfo) or 10 rounds in a row fail, it says so once and ends
+// without an error: a restart would not help.
+func (d Inoded) Run(ctx context.Context, out io.Writer) {
 	const logEvery = time.Minute
+	if _, err := fuseInodes(); err != nil {
+		fmt.Fprintf(out, "inoded: cannot count the cached files of the shares, ends: %v\n", err)
+		return
+	}
 	fmt.Fprintf(out, "inoded: keeps the cached files of the shares below %d of %d\n", d.Limit/2, d.Limit)
 	at := d.next(0)
 	fails, drops := 0, 0
@@ -113,10 +121,9 @@ func (d Inoded) Run(ctx context.Context, out io.Writer) error {
 	for {
 		r, err := d.round(&at)
 		if err != nil {
-			fails++
-			fmt.Fprintf(out, "inoded: %v\n", err)
-			if fails >= 10 {
-				return err
+			if fails++; fails >= 10 {
+				fmt.Fprintf(out, "inoded: %d rounds failed, ends: %v\n", fails, err)
+				return
 			}
 		} else {
 			fails = 0
@@ -130,7 +137,7 @@ func (d Inoded) Run(ctx context.Context, out io.Writer) error {
 		}
 		select {
 		case <-ctx.Done():
-			return nil
+			return
 		case <-time.After(r.wait):
 		}
 	}
