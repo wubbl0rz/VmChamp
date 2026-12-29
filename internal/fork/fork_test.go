@@ -403,18 +403,18 @@ func TestCheck(t *testing.T) {
 
 	q := *pl
 	q.NameTakenBy = "/src/other"
-	refused("name taken", base(), &q, noFree, "another project named app (/src/other)")
+	refused("name taken", base(), &q, noFree, "another project named app (/src/other): --name NEW")
 
 	q = *pl
 	q.There = []string{"home", "machine", "settings"}
-	re := refused("project there", base(), &q, noFree, "has the project app already (its home, machine, settings)", "never replaces")
+	re := refused("project there", base(), &q, noFree, "has a project in "+pl.Dir+" already (its home, machine, settings)", "never replaces")
 	if re.Fix != "vmchamp rm -m "+pl.Dir {
 		t.Errorf("fix %q", re.Fix)
 	}
 	q.Dir = ""
 	m := base()
 	m.Scratch, m.Parts = true, m.Parts[1:]
-	if re := refused("scratch there", m, &q, noFree); re.Fix != "vmchamp rm -m app" {
+	if re := refused("scratch there", m, &q, noFree, "has the scratch machine app already", "--name NEW"); re.Fix != "vmchamp rm -m app" {
 		t.Errorf("scratch fix %q", re.Fix)
 	}
 

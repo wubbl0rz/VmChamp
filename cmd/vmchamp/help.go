@@ -41,11 +41,11 @@ var docs = []doc{
 	{"help", "this overview; --guide: the whole guide in a pager"},
 }
 
-// hiddenDocs are commands with pages that are in neither the overview nor
-// shell completion.
+// hiddenDocs are commands with pages that neither the overview nor shell
+// completion offers.
 var hiddenDocs = []doc{
 	{"unattended", "print JSON for programs (agents, scripts, CI)"},
-	{"fork", "copy the project to another host over ssh (experimental)"},
+	{"fork", "copy the project to a directory, host or file (experimental)"},
 }
 
 func findDoc(name string) (doc, bool) {

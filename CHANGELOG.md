@@ -16,6 +16,8 @@ section after the version it tags).
 - `vmchamp auth claude status` and `codex status` show the last events of the
   login per machine; `vmchamp auth` names a machine whose bridge does not run
   or that has a login of its own, with the command.
+- `vmchamp fork DIR` copies a project into a directory on this host, `--name
+  NEW` names the copy (also over ssh and `--from`). More: guide/fork.md.
 
 ### Changed
 

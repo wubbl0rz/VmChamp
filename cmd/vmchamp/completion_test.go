@@ -98,6 +98,9 @@ func TestCompCommands(t *testing.T) {
 	cmds := compCommands()
 	var names []string
 	for _, c := range cmds {
+		if c.hidden {
+			continue // fork: not offered (TestInternalHidden), only its words
+		}
 		names = append(names, c.name)
 		if c.summary == "" {
 			t.Errorf("%s has no summary", c.name)

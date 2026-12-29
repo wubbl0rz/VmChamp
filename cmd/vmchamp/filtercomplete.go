@@ -33,6 +33,7 @@ var completeCommands = map[string]func(ctx context.Context, w io.Writer, words [
 	"self":     selfComplete,
 	"setup":    setupComplete,
 	"move":     moveComplete,
+	"fork":     forkComplete,
 	"mounts":   mountsComplete,
 	"auth":     authComplete,
 }
@@ -142,7 +143,8 @@ type cand struct{ word, desc string }
 // a tab and "dirs" tells the script to let the shell complete
 // directories itself, as only the shell gets ~, quoting, hidden
 // directories and the / after a directory right; "keyfiles" the same for
-// files and directories, but no *.pub (auth ssh add's private key file).
+// files and directories, but no *.pub (auth ssh add's private key file,
+// fork's file).
 // No candidate is ever empty, so the line is never one.
 const (
 	compDirs     = "dirs"

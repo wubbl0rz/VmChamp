@@ -39,6 +39,9 @@ type Place struct {
 	// caller rewrites what is the source host's: the engine's socket,
 	// the directory in its first line).
 	Settings string
+	// MountsFile gets Mounts, the record of the real paths of the mounts
+	// in Settings (project.MountsFile): only a copy on one host has some.
+	MountsFile, Mounts string
 	// There is what the target has of the project already: "settings",
 	// "rules", "home", "machine" (nothing changes then: vmchamp rm it
 	// there first, never replaced).
@@ -122,16 +125,17 @@ func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 		return nil, &RemoteError{Msg: fmt.Sprintf("%q is not a machine name", m.Name)}
 	}
 	word := pl.words()
-	where := m.Name
-	if pl.Dir != "" {
-		where = pl.Dir
-	}
 	if len(pl.There) > 0 {
-		return nil, &RemoteError{Msg: fmt.Sprintf("%s has the project %s already (its %s): fork never replaces it", pl.Host, m.Name, strings.Join(pl.There, ", ")),
+		what, where, or := "a project in "+pl.Dir, pl.Dir, ""
+		if pl.Dir == "" {
+			// A scratch machine is its name: another one is a way out.
+			what, where, or = "the scratch machine "+m.Name, m.Name, " (--name NEW gives the copy another name)"
+		}
+		return nil, &RemoteError{Msg: fmt.Sprintf("%s has %s already (its %s): fork never replaces it%s", pl.Host, what, strings.Join(pl.There, ", "), or),
 			Fix: "vmchamp rm -m " + shq.Word(where)}
 	}
 	if pl.NameTakenBy != "" {
-		return nil, &RemoteError{Msg: fmt.Sprintf("%s has another project named %s (%s): vmchamp setup renames one of them", pl.Host, m.Name, pl.NameTakenBy)}
+		return nil, &RemoteError{Msg: fmt.Sprintf("%s has another project named %s (%s): --name NEW gives the copy another name", pl.Host, m.Name, pl.NameTakenBy)}
 	}
 	if !m.Scratch {
 		fi, err := os.Lstat(pl.Dir)
@@ -427,6 +431,12 @@ func commit(m *Manifest, pl *Place, plan *Plan, tmps map[string]string) (err err
 			return err
 		}
 		undo = append(undo, func() { os.Remove(pl.CustomFile) })
+	}
+	if pl.MountsFile != "" {
+		if err := fsutil.WriteFile(pl.MountsFile, []byte(pl.Mounts), 0o600); err != nil {
+			return err
+		}
+		undo = append(undo, func() { os.Remove(pl.MountsFile) })
 	}
 	return fsutil.WriteFile(pl.SettingsFile, []byte(pl.Settings), 0o600)
 }
