@@ -23,6 +23,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/fork"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
@@ -364,6 +365,11 @@ type forkSrc struct {
 	file     bool   // into a file (--save), not to another host
 	local    bool   // into a directory on this host (forkDir)
 	was      string // the project's name here; m.Name is the copy's
+	// local: the mounts that go along, why others do not, and the record
+	// of their real paths for the copy (takeMounts).
+	mounts     []mounts.Entry
+	mountsLeft []string
+	reals      mounts.Reals
 }
 
 // rename gives the copy the name name, "": the project's. The target
@@ -529,13 +535,13 @@ func (f *forkSrc) loginsHint(w io.Writer, host string) {
 // devices", both, or ""), for the line after it.
 func (f *forkSrc) leftOut() string {
 	var w []string
-	if f.s.Mounts != "" {
+	if f.s.Mounts != "" && !f.local { // here takeMounts says it
 		w = append(w, "mounts")
 	}
 	if f.s.Devices != "" {
 		w = append(w, "usb devices")
 	}
-	if f.s.AuthSSH() && len(f.s.SSHKeys) > 0 {
+	if f.s.AuthSSH() && len(f.s.SSHKeys) > 0 && !f.local {
 		w = append(w, "ssh keys")
 	}
 	if len(w) > 2 {
@@ -577,14 +583,21 @@ func (f *forkSrc) show(w io.Writer, to string) {
 	// Mounts and devices are left out (forkSource); the rest the machine
 	// gets of the host there is the target's, not this one's.
 	var mnts, devs []string
-	for _, e := range f.s.MountEntries() {
+	entries, mountsAside := f.s.MountEntries(), again
+	if f.local {
+		entries, mountsAside = f.mounts, "go along"
+		if slices.ContainsFunc(entries, func(e mounts.Entry) bool { return e.RW }) {
+			mountsAside = "go along: both machines write in the rw ones"
+		}
+	}
+	for _, e := range entries {
 		mnts = append(mnts, e.String())
 	}
 	for _, d := range f.s.DeviceSpecs() {
 		devs = append(devs, d.String())
 	}
 	if len(mnts) > 0 {
-		kv.Add("mounts", "%s", strings.Join(mnts, ", ")+ui.Aside(again))
+		kv.Add("mounts", "%s", strings.Join(mnts, ", ")+ui.Aside(mountsAside))
 	}
 	if len(devs) > 0 {
 		kv.Add("usb devices", "%s", strings.Join(devs, ", ")+ui.Aside(again))
@@ -601,7 +614,8 @@ func (f *forkSrc) show(w io.Writer, to string) {
 			// The keys stay in this host's vmchamp agent.
 			aside := "left out: add them there again"
 			if f.local {
-				aside = "left out: add them to the copy again"
+				// The grant only (the setting): the keys stay in the agent.
+				keys, aside = f.s.SSHKeys, "go along"
 			}
 			kv.Add("ssh keys", "%s", strings.Join(keys, ", ")+ui.Aside(aside))
 		}
@@ -636,6 +650,9 @@ func (f *forkSrc) show(w io.Writer, to string) {
 	}
 	if len(skipped) > 0 {
 		ui.Warn(w, "left out (sockets, fifos, devices): %s", strings.Join(skipped, ", "))
+	}
+	for _, l := range f.mountsLeft {
+		ui.Warn(w, "%s", l)
 	}
 	if f.git != "" {
 		where := "there"

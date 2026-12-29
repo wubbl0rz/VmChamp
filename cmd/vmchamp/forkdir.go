@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/fork"
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
@@ -65,6 +67,9 @@ func forkDir(ctx context.Context, o *forkOpts, to string, again func(string) str
 	}
 	src.local = true
 	src.rename(name)
+	if err := src.takeMounts(p, dir); err != nil {
+		return err
+	}
 	if !o.noDir {
 		src.git = gitPending(ctx, p)
 	}
@@ -107,11 +112,22 @@ func forkLocal(ctx context.Context, src *forkSrc, confirm func() error) error {
 		pl, err = placeOf(m, fork.LocalHost, "here", home, func() ([]engine.Machine, error) { return ms, merr }, func(s *settings.Settings) {
 			// The engine is this host's: the copy stays on it.
 			s.Engine, s.EngineHost = src.s.Engine, src.s.EngineHost
-			// Keys of the vmchamp agent are given to a machine by name.
-			s.SSHKeys = nil
+			// So are the paths of the mounts, and the keys of the vmchamp
+			// agent that ssh_keys (sent as it is) lets the machine use.
+			s.Mounts = mounts.FormatList(src.mounts)
 		})
 		if err != nil {
 			return nil, err
+		}
+		if len(src.reals) > 0 {
+			b, err := json.Marshal(src.reals)
+			if err != nil {
+				return nil, err
+			}
+			pl.Mounts = string(b)
+			if pl.MountsFile, err = forkProjectAt(m, pl).MountsFile(); err != nil {
+				return nil, err
+			}
 		}
 		if own = forkCheckPlace(m, pl, ms); own != nil {
 			return nil, own
@@ -183,6 +199,66 @@ func (f *forkSrc) localDone(w io.Writer, dir string, took time.Duration) {
 	}
 }
 
+// forkProjectAt is the copy of m at pl.
+func forkProjectAt(m *fork.Manifest, pl *fork.Place) *project.Project {
+	if m.Scratch {
+		return project.Scratch(m.Name)
+	}
+	p := project.At(pl.Dir)
+	p.Name = m.Name
+	return p
+}
+
+// takeMounts sets which mounts of p its copy in dir ("" scratch) gets: those
+// a start of p and one of the copy take. The others are left out, with why.
+// Their real paths are p's record's: else a link that a machine changed since
+// they were added would count as new, and right, for the copy (mounts.Pin).
+func (f *forkSrc) takeMounts(p *project.Project, dir string) error {
+	own := f.s.MountEntries()
+	if len(own) == 0 {
+		return nil
+	}
+	from, err := mounts.EnvOf(p)
+	if err != nil {
+		return err
+	}
+	to := from
+	to.Project = dir
+	path, err := p.MountsFile()
+	if err != nil {
+		return err
+	}
+	rec, err := mounts.LoadReals(path)
+	if err != nil {
+		return err
+	}
+	global := globalMounts
+	if _, err := mounts.ResolveAll(mounts.Merge(global, nil), to); err != nil {
+		global = nil // start says so, of every machine
+	}
+	f.reals = mounts.Reals{}
+	for _, e := range own {
+		m, err := mounts.Resolve(e, from)
+		if err == nil {
+			_, err = mounts.ResolveAll(mounts.Merge(global, append(slices.Clone(f.mounts), e)), to)
+			var me *mounts.Error
+			if errors.As(err, &me) && me.Mount.Path == e.Path {
+				err = me.Err
+			}
+		}
+		if was, ok := rec[e.Path]; err == nil && ok && was != m.Host {
+			err = fmt.Errorf("it leads to %s now, but led to %s when it was added", tildePath(m.Host), tildePath(was))
+		}
+		if err != nil {
+			f.mountsLeft = append(f.mountsLeft, fmt.Sprintf("the mount %s is left out: %s", e.Path, strings.TrimPrefix(err.Error(), "refused: ")))
+			continue
+		}
+		f.mounts = append(f.mounts, e)
+		f.reals[e.Path] = m.Host
+	}
+	return nil
+}
+
 // forkApart refuses dir for a copy of p in p's directory or home, or
 // around them: a machine writes there.
 func forkApart(p *project.Project, dir string) error {
@@ -230,8 +306,7 @@ func forkRemote(ctx context.Context, m *fork.Manifest, pl *fork.Place) {
 	if m == nil || pl == nil || m.Scratch || m.NoDir || gitLinked(pl.Dir) {
 		return
 	}
-	p := project.At(pl.Dir)
-	p.Name = m.Name
+	p := forkProjectAt(m, pl)
 	if !cloned(p) {
 		return
 	}

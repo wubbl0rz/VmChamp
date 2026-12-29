@@ -39,6 +39,9 @@ type Place struct {
 	// caller rewrites what is the source host's: the engine's socket,
 	// the directory in its first line).
 	Settings string
+	// MountsFile gets Mounts, the record of the real paths of the mounts
+	// in Settings (project.MountsFile): only a copy on one host has some.
+	MountsFile, Mounts string
 	// There is what the target has of the project already: "settings",
 	// "rules", "home", "machine" (nothing changes then: vmchamp rm it
 	// there first, never replaced).
@@ -428,6 +431,12 @@ func commit(m *Manifest, pl *Place, plan *Plan, tmps map[string]string) (err err
 			return err
 		}
 		undo = append(undo, func() { os.Remove(pl.CustomFile) })
+	}
+	if pl.MountsFile != "" {
+		if err := fsutil.WriteFile(pl.MountsFile, []byte(pl.Mounts), 0o600); err != nil {
+			return err
+		}
+		undo = append(undo, func() { os.Remove(pl.MountsFile) })
 	}
 	return fsutil.WriteFile(pl.SettingsFile, []byte(pl.Settings), 0o600)
 }

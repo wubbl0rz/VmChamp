@@ -10,11 +10,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/fork"
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
@@ -111,7 +113,8 @@ func unchanged(t *testing.T, before map[string]string, dir string) []string {
 // A renamed copy beside its source in one setup: all that carries the old
 // name or directory is the copy's own, and nothing of the source changes.
 func TestForkDirSideBySide(t *testing.T) {
-	e, p := localFork(t, "auth = [\"claude\", \"ssh\"]\nssh_keys = [\"gh\"]\nmounts = [\"/srv\"]\n")
+	data := t.TempDir()
+	e, p := localFork(t, "auth = [\"claude\", \"ssh\"]\nssh_keys = [\"gh:confirm\"]\nmounts = [\""+data+":rw\", \"/srv\"]\ndevices = [\"1050:0407\"]\n")
 	custom, _ := p.CustomFile()
 	home, _ := p.HomeDir()
 	mkfiles(t, filepath.Dir(custom), map[string]string{filepath.Base(custom): "run_layer() { :; }\n"})
@@ -124,9 +127,9 @@ func TestForkDirSideBySide(t *testing.T) {
 	}
 	unchanged(t, before, e.root)
 	dir := filepath.Join(e.home, "src/app two")
-	wantSaid(t, "fork", oneSpace(out), "app to ~/src/app two\n", "name fedora", "goes along", "mounts /srv · left out: set them up in the copy again",
-		"ssh keys gh · left out: add them to the copy again", "forked app to ~/src/app two as fedora · ",
-		"vmchamp start -m '"+dir+"' builds the machine", "mounts and ssh keys left out: set them up in the copy again")
+	wantSaid(t, "fork", oneSpace(out), "app to ~/src/app two\n", "name fedora", "goes along", "mounts "+data+":rw, /srv · go along: both machines write in the rw ones",
+		"ssh keys gh:confirm · go along", "usb devices 1050:0407 · left out: set them up in the copy again", "forked app to ~/src/app two as fedora · ",
+		"vmchamp start -m '"+dir+"' builds the machine", "usb devices left out: set them up in the copy again")
 	for _, no := range []string{"groups", "features", "the target", "there again", "logins"} {
 		if strings.Contains(out, no) {
 			t.Errorf("says %q:\n%s", no, out)
@@ -143,7 +146,7 @@ func TestForkDirSideBySide(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Name != "fedora" || s.Mounts != "" || len(s.SSHKeys) != 0 || !s.AuthClaude() || !strings.HasPrefix(string(b), "# vmchamp setup for "+dir+";") {
+	if s.Name != "fedora" || s.Mounts != data+":rw,/srv" || s.Devices != "" || !slices.Equal(s.SSHKeys, []string{"gh:confirm"}) || !s.AuthSSH() || !s.AuthClaude() || !strings.HasPrefix(string(b), "# vmchamp setup for "+dir+";") {
 		t.Errorf("the copy's settings:\n%s", b)
 	}
 	for _, f := range []struct {
@@ -161,6 +164,14 @@ func TestForkDirSideBySide(t *testing.T) {
 	}
 	if exists(filepath.Join(chome, ".claude/.credentials.json")) {
 		t.Error("the login went along")
+	}
+	mf, _ := c.MountsFile()
+	if rec, err := mounts.LoadReals(mf); err != nil || rec["/srv"] == "" || len(rec) != 2 {
+		t.Errorf("the copy's mounts record: %v %v", rec, err)
+	}
+	// The vmchamp agent lets the copy use the key by its settings alone.
+	if used, err := sshKeyUsers("gh"); err != nil || len(used) != 2 {
+		t.Errorf("machines with the key gh: %v %v", used, err)
 	}
 	// Both are found by their names.
 	if a, b := savedProject("app"), savedProject("fedora"); a == nil || a.Dir != p.Dir || b == nil || b.Dir != dir || a.VM() == b.VM() {
@@ -304,7 +315,9 @@ func TestForkDirNoDir(t *testing.T) {
 func TestForkScratchHere(t *testing.T) {
 	e, _ := localFork(t, "")
 	sp := project.Scratch("try")
-	saveAs(t, sp)
+	conf, _ := sp.SettingsFile()
+	data := t.TempDir()
+	mkfiles(t, filepath.Dir(conf), map[string]string{filepath.Base(conf): "# vmchamp setup for the scratch machine try; change it with: vmchamp setup\nname = \"try\"\ndistro = \"debian\"\nbackend = \"container\"\nmounts = [\"" + data + "\"]\nauth = [\"ssh\"]\nssh_keys = [\"gh\"]\n"})
 	home, _ := sp.HomeDir()
 	mkfiles(t, home, map[string]string{"notes": "x"})
 	before := entriesOf(t, e.root)
@@ -314,6 +327,9 @@ func TestForkScratchHere(t *testing.T) {
 	}
 	wantSaid(t, "fork", out, "forked try as try2 · ", "vmchamp scratch -m try2 builds the machine")
 	unchanged(t, before, e.root)
+	if s, err := settingsOf(project.Scratch("try2")); err != nil || s == nil || s.Mounts != data || !slices.Equal(s.SSHKeys, []string{"gh"}) {
+		t.Errorf("settings of try2: %+v %v", s, err)
+	}
 	chome, _ := project.Scratch("try2").HomeDir()
 	if b, _ := os.ReadFile(filepath.Join(chome, "notes")); string(b) != "x" {
 		t.Error("the home")
@@ -431,5 +447,56 @@ func TestForkComplete(t *testing.T) {
 		if b.String() != c.want {
 			t.Errorf("fork %s: %q, want %q", c.line, b.String(), c.want)
 		}
+	}
+}
+
+// Mounts a start of the copy would refuse are left out, with why; one whose
+// link changed since it was added does not become right in the copy.
+func TestForkDirMountsLeft(t *testing.T) {
+	d := t.TempDir()
+	mkfiles(t, d, map[string]string{"ok/x": "", "in/tree/x": "", "a/x": "", "b/x": "", "file": ""})
+	link := filepath.Join(d, "link")
+	os.Symlink(filepath.Join(d, "a"), link)
+	list := func(names ...string) string {
+		var q []string
+		for _, n := range names {
+			q = append(q, "\""+filepath.Join(d, n)+"\"")
+		}
+		return strings.Join(q, ", ")
+	}
+	e, p := localFork(t, "")
+	conf, _ := p.SettingsFile()
+	b, _ := os.ReadFile(conf)
+	sub := filepath.Join(p.Dir, "sub")
+	os.Mkdir(sub, 0o755)
+	tree := filepath.Join(d, "in/tree")
+	os.WriteFile(conf, []byte(string(b)+"mounts = ["+list("ok", "in/tree", "gone", "file", "link")+", \""+sub+"\"]\n"), 0o600)
+	rec, _ := p.MountsFile()
+	if err := mounts.SaveReals(rec, mounts.Reals{link: filepath.Join(d, "a")}); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(link)
+	os.Symlink(filepath.Join(d, "b"), link)
+	before := entriesOf(t, e.root)
+	out, err := runFork(t, "--yes", "-m", p.Dir, "--name", "tree", "--no-dir", tree)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	unchanged(t, before, e.root)
+	ok := filepath.Join(d, "ok")
+	wantSaid(t, "fork", oneSpace(out), "mounts "+ok+" · go along\n",
+		"warning: the mount "+tree+" is left out: it is the project directory or in it",
+		"warning: the mount "+filepath.Join(d, "gone")+" is left out: there is no such directory",
+		"warning: the mount "+filepath.Join(d, "file")+" is left out: only directories can be mounted",
+		"warning: the mount "+link+" is left out: it leads to "+filepath.Join(d, "b")+" now, but led to "+filepath.Join(d, "a"),
+		"warning: the mount "+sub+" is left out: it is the project directory or in it")
+	c := project.At(tree)
+	c.Name = "tree"
+	s, err := settingsOf(c)
+	if err != nil || s == nil || s.Mounts != ok {
+		t.Fatalf("the copy's settings: %+v %v", s, err)
+	}
+	if ms, err := resolveMounts(c, s); err != nil || len(ms) != 1 {
+		t.Errorf("start of the copy: %v %v", ms, err)
 	}
 }

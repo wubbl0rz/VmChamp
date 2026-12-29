@@ -60,10 +60,10 @@ out when the tool renews it. Set them up on the target once (`vmchamp auth`
 there, or log in in the machine). A file kept as a backup is without them too.
 
 Mounts and USB devices (settings `mounts` and `devices`) stay here: they are
-this host's paths and devices. Set them up on the target again
-(`vmchamp mounts add`, `vmchamp setup devices=...`). Global mounts and open
-sshfs mounts (`vmchamp mounts open`) do not go either. The clipboard setting
-goes and uses the target's. The ssh agent (`auth = ssh` with its `ssh_keys`)
+this host's paths and devices (a copy on this host gets the mounts, below). Set
+them up on the target again (`vmchamp mounts add`, `vmchamp setup devices=...`).
+Global mounts and open sshfs mounts (`vmchamp mounts open`) do not go either.
+The clipboard setting goes and uses the target's. The ssh agent (`auth = ssh` with its `ssh_keys`)
 goes over ssh, but keys of `vmchamp auth ssh` must be added there again; from
 a file it is left out (below).
 
@@ -94,10 +94,19 @@ worktree`) and only the rest is copied. A scratch machine has no directory:
 
 fork shows what is copied and asks. The copy has files of its own: neither
 machine sees what the other changes. It uses the same global groups and own
-features, and stays on the same container engine. What does not go to another
-host (above) stays out here too: mounts, USB devices, ssh keys of `vmchamp auth
-ssh`, and the logins in the home. Logins of `vmchamp auth` for Claude Code and
-Codex work in the copy as in the project.
+features, and stays on the same container engine.
+
+Unlike to another host, these go along, as they are this host's:
+
+- the mounts, with their mode: both machines write in one that is `rw`. A mount
+  that a start of the copy would refuse (missing, in DIR, a symlink that leads
+  elsewhere now) is left out, and fork says why;
+- the ssh keys of `vmchamp auth ssh` the machine may use, with `:confirm`. The
+  keys stay in the vmchamp ssh agent, nothing is copied;
+- the logins of `vmchamp auth` for Claude Code and Codex.
+
+USB devices stay out, as only one machine can have a device, and so do the
+logins in the home (above).
 
 If the project is itself a git worktree, git in a plain copy would change the
 index and branch of the original: fork warns. Use `git worktree add DIR` and
