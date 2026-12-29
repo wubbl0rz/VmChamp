@@ -91,7 +91,9 @@ func TestGreetLogoPick(t *testing.T) {
 		dates.WriteString(fmt.Sprintf("%d %d %s\n", u, d.Weekday(), d.Format("01 02")))
 		want.WriteString(fmt.Sprintf("%s %d\n", greetLogo(d), u))
 	}
-	script := `date() { printf '%s\n' "$F"; }
+	// Fedora's sh is bash, whose set lists this script itself, line by line.
+	script := `unset BASH_EXECUTION_STRING
+date() { printf '%s\n' "$F"; }
 while IFS= read -r F; do
 ` + greetLogoPick("l", "n") + `
 echo "$l $n"
