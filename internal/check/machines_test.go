@@ -47,6 +47,13 @@ func TestMachinesSection(t *testing.T) {
 	if it, ok := machineProblem(&lost, probes{dirExists: func(string) bool { return true }}); !ok || it.Hint != "vmchamp stop -m /src/lost && vmchamp start -m /src/lost" {
 		t.Errorf("a vm that takes no new netd: %+v", it)
 	}
+	full := machine("vmchamp-files", "running", "/src/files", 0)
+	full.Backend, full.FullShares = engine.BackendVM, []string{"/work", "/home/max"}
+	if it, ok := machineProblem(&full, probes{dirExists: func(string) bool { return true }}); !ok || it.Status != Warn ||
+		it.Detail != "had too many files of the host open in /work, /home/max · programs there get \"Too many open files in system\"" ||
+		it.Hint != "vmchamp stop -m /src/files && vmchamp start -m /src/files · if it goes on" {
+		t.Errorf("a share out of open files: %+v", it)
+	}
 	pr := probes{
 		dirExists: func(d string) bool { return d != "/src/my gone" },
 		sshUp:     map[string]bool{"vmchamp-web": true, "vmchamp-api": false, "vmchamp-tmp": false},

@@ -1,0 +1,153 @@
+package guest
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Inoded is `vmchamp internal inoded`: it has the guest forget cached files
+// of the virtiofs shares in time. virtiofsd keeps a file open on the host
+// for each inode the guest has cached, up to Limit per share; past it every
+// access to the share fails with ENFILE ("Too many open files in system").
+// The guest frees inodes only under memory pressure, so a walk over a big
+// tree (du, find) gets there with memory to spare.
+//
+// It counts the fuse inodes, of all shares together, and at half the limit
+// drops the unused dentries and inodes (drop_caches 2). Those in use (open
+// files, working directories, watches) stay.
+type Inoded struct {
+	Limit uint64
+	// Rate is the most inodes a second a walk is taken to find: it says how
+	// soon to count again, between MinWait and MaxWait.
+	Rate             uint64
+	MinWait, MaxWait time.Duration
+}
+
+// NewInoded is what the unit runs, for shares of limit open files each.
+func NewInoded(limit uint64) Inoded {
+	return Inoded{Limit: limit, Rate: 200_000, MinWait: 250 * time.Millisecond, MaxWait: 5 * time.Second}
+}
+
+// CmdlineShareFiles is plan.CmdlineShareFiles (plan's tests import this
+// package).
+const CmdlineShareFiles = "vmchamp.sharefiles"
+
+// ShareFiles is the limit on the kernel command line, 0 if there is none.
+func ShareFiles() uint64 {
+	n, _ := strconv.ParseUint(parseCmdline(readString("/proc/cmdline"))[CmdlineShareFiles], 10, 64)
+	return n
+}
+
+// The files Inoded reads and writes, under Root.
+const (
+	slabinfoFile   = "/proc/slabinfo"
+	dropCachesFile = "/proc/sys/vm/drop_caches"
+)
+
+// next is the count to drop at when n inodes are cached and cannot go:
+// half the limit, or above that a quarter of the way from n to the limit,
+// so inodes in use do not cause a drop at every count.
+func (d Inoded) next(n uint64) uint64 {
+	step := d.Limit / 64
+	if n < d.Limit {
+		step = max(step, (d.Limit-n)/4)
+	}
+	return max(d.Limit/2, n+step, 1)
+}
+
+// wait is how long n inodes take at least to grow to at.
+func (d Inoded) wait(n, at uint64) time.Duration {
+	if n >= at {
+		return d.MinWait
+	}
+	w := time.Duration(float64(at-n) / float64(d.Rate) * float64(time.Second))
+	return min(max(w, d.MinWait), d.MaxWait)
+}
+
+// inodeRound is what a round did: before inodes were cached, and if it
+// dropped, after are left.
+type inodeRound struct {
+	before, after uint64
+	dropped       bool
+	wait          time.Duration
+}
+
+// round counts, and drops from *at on, which it moves.
+func (d Inoded) round(at *uint64) (inodeRound, error) {
+	n, err := fuseInodes()
+	if err != nil {
+		return inodeRound{wait: d.MaxWait}, err
+	}
+	r := inodeRound{before: n, after: n}
+	if n >= *at {
+		if err := os.WriteFile(path(dropCachesFile), []byte("2"), 0); err != nil {
+			return inodeRound{wait: d.MaxWait}, err
+		}
+		r.dropped = true
+		if r.after, err = fuseInodes(); err != nil {
+			return inodeRound{wait: d.MaxWait}, err
+		}
+		*at = d.next(r.after)
+	} else {
+		*at = min(*at, d.next(n))
+	}
+	r.wait = d.wait(r.after, *at)
+	return r, nil
+}
+
+// Run runs rounds until ctx ends, logging the first drop and then, every
+// logEvery at most, how many there were; 10 failed rounds in a row end it.
+func (d Inoded) Run(ctx context.Context, out io.Writer) error {
+	const logEvery = time.Minute
+	fmt.Fprintf(out, "inoded: keeps the cached files of the shares below %d of %d\n", d.Limit/2, d.Limit)
+	at := d.next(0)
+	fails, drops := 0, 0
+	var lastLog time.Time
+	for {
+		r, err := d.round(&at)
+		if err != nil {
+			fails++
+			fmt.Fprintf(out, "inoded: %v\n", err)
+			if fails >= 10 {
+				return err
+			}
+		} else {
+			fails = 0
+		}
+		if r.dropped {
+			drops++
+			if time.Since(lastLog) >= logEvery {
+				fmt.Fprintf(out, "inoded: %d files cached, %d after dropping (drop %d, next at %d)\n", r.before, r.after, drops, at)
+				lastLog = time.Now()
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(r.wait):
+		}
+	}
+}
+
+// fuseInodes is the number of fuse inodes in memory, from the slab
+// allocator: of all fuse mounts, a few freed ones among them.
+func fuseInodes() (uint64, error) {
+	b, err := os.ReadFile(path(slabinfoFile))
+	if err != nil {
+		return 0, err
+	}
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	for sc.Scan() {
+		if f := strings.Fields(sc.Text()); len(f) > 1 && f[0] == "fuse_inode" {
+			return strconv.ParseUint(f[1], 10, 64)
+		}
+	}
+	return 0, fmt.Errorf("%s: no fuse_inode", slabinfoFile)
+}

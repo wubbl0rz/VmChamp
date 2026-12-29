@@ -110,6 +110,9 @@ type Machine struct {
 	// and the machine takes no new one while it runs (a vm on macOS, or
 	// started by an older vmchamp): stop, then start.
 	NetdDown, NetdLost bool `json:"-"`
+	// FullShares are the shares (guest paths) of a running vm whose
+	// virtiofsd ran out of open files since the start.
+	FullShares []string `json:"-"`
 	// Net is the guest network netd gives the machine, if known.
 	Net netd.Network `json:"-"`
 }

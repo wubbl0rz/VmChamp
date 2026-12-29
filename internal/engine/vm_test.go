@@ -77,7 +77,7 @@ func TestVMSpecOf(t *testing.T) {
 	}
 	key := base64.StdEncoding.EncodeToString([]byte("ssh-ed25519 AAAA max"))
 	rootKey := base64.StdEncoding.EncodeToString([]byte("ssh-ed25519 RRRR root"))
-	if want := vmCmdlineBase + " rootflags=discard " + plan.CmdlineHost + "=web " + plan.CmdlineKey + "=" + key + " " + plan.CmdlineMounts + "=vmchamp:/.vmchamp,vol0:/work,vol1:/home/max " + plan.CmdlineNet + "=internet " + plan.CmdlineReclaim + " " + plan.CmdlineRootKey + "=" + rootKey; spec.Cmdline != want {
+	if want := vmCmdlineBase + " rootflags=discard " + plan.CmdlineHost + "=web " + plan.CmdlineKey + "=" + key + " " + plan.CmdlineMounts + "=vmchamp:/.vmchamp,vol0:/work,vol1:/home/max " + plan.CmdlineNet + "=internet " + plan.CmdlineReclaim + " " + plan.CmdlineRootKey + "=" + rootKey + wantShareFiles(); spec.Cmdline != want {
 		t.Errorf("cmdline\n%s\nwant\n%s", spec.Cmdline, want)
 	}
 	want := VMSpec{
