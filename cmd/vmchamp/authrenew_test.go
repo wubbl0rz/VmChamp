@@ -54,6 +54,10 @@ func authTest(t *testing.T) (loginPath string, log *authLog) {
 	claudeLoginRun = func(context.Context) (claudeRun, bool, error) { return nil, false, nil }
 	claudeLoginStop = func(context.Context) error { return nil }
 	authMachines = func(context.Context, string) ([]authToolMachine, error, error) { return nil, nil, nil }
+	oldBridge, oldGrace := authBridgeRuns, claudeRefreshGrace
+	authBridgeRuns = func(*project.Project) bool { return true }
+	claudeRefreshGrace = 10 * time.Millisecond
+	t.Cleanup(func() { authBridgeRuns, claudeRefreshGrace = oldBridge, oldGrace })
 	claudeMachineRun = func(context.Context, *project.Project) (claudeRun, bool, error) { return nil, false, nil }
 	t.Cleanup(func() {
 		authDir, claudeDir, claudeLoginHome, claudePushEvery, claudeRecheckEvery = oldDir, oldNotes, oldHome, oldPush, oldRecheck
@@ -396,15 +400,18 @@ func TestClaudeFailWait(t *testing.T) {
 		claudeFailNote(boom, t0.Add(time.Duration(i)*time.Minute))
 		f, _ := claudeFailLoad()
 		want := claudeRenewGap
-		if i >= 30 {
+		switch {
+		case i >= 30:
 			want = claudeRenewSlowGap
+		case i < 2:
+			want = claudeRenewFastGap // the host just woke up, say
 		}
 		if got := claudeFailWait(f); got != want {
 			t.Fatalf("after %d minutes of failing: next try in %v, want %v", i, got, want)
 		}
 	}
 	claudeFailNote(boom, t0.Add(2*time.Hour))
-	if f, _ := claudeFailLoad(); claudeFailWait(f) != claudeRenewGap || !f.Since.Equal(f.Last) {
+	if f, _ := claudeFailLoad(); claudeFailWait(f) != claudeRenewFastGap || !f.Since.Equal(f.Last) {
 		t.Errorf("a new failure: %+v", f)
 	}
 	path, _ := claudeFailFile()

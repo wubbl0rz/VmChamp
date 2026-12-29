@@ -13,6 +13,9 @@ section after the version it tags).
   vmchamp hands over only the login. More: guide/auth.md.
 - `vmchamp-code` opens VSCodium when VS Code is not there (extension Open
   Remote - SSH).
+- `vmchamp auth claude status` and `codex status` show the last events of the
+  login per machine; `vmchamp auth` names a machine whose bridge does not run
+  or that has a login of its own, with the command.
 - `vmchamp fork DIR` copies a project into a directory on this host, `--name
   NEW` names the copy (also over ssh and `--from`). More: guide/fork.md.
 
@@ -28,12 +31,24 @@ section after the version it tags).
 
 - A walk over a big directory (`du`, `find`) in a vm no longer ends in "Too many
   open files in system" for the whole share; `vmchamp status` says it if it does.
+- Claude Code asked for a login although `vmchamp auth` had one: `auth add` and
+  `setup auth=…` now hand it over before they return, and a start replaces any older token. What
+  else can be the reason: guide/auth.md.
+- A Claude sign-in that Anthropic ended was shown as `not logged in`;
+  `vmchamp auth claude login` did nothing when only the token had expired.
+- A renewal cut off by the end of a machine could lose the Claude login; a
+  bridge that started while the engine was busy never handed a login on.
+- A half-written credentials file in a machine is replaced; one that its user
+  may not write is said as that. Container machines are made anew once (start
+  asks).
 - A vm that was paused while it uploaded (e.g. the host's disk was full) could
   lose its network until stop and start.
 - The login machine on an engine that is not running (OrbStack quit, Docker
   Desktop on) was called `not made yet`, and `refresh` asked for a new login:
   `vmchamp auth` now names the engine and how to start it.
 - `vmchamp auth` no longer fails when no container engine runs.
+- `vmchamp fork` wrote the empty parts of sparse files (disk images in a home)
+  out in full, so the copy could take far more room than the original.
 - macOS: the feature `nix` works. In a vm its setup failed without a word; in
   a container `ncurses`, `gcc` and others did not install. A container with
   `nix` is rebuilt once for it (start asks); the store starts empty (`devbox

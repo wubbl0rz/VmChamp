@@ -549,8 +549,8 @@ with auth = claude get its access token, never its refresh token.`,
 	},
 	"auth add": {
 		usage: []string{"auth add [-m NAME|DIR] TOOL..."},
-		about: `Give a machine the login of a tool: claude and codex within seconds, ssh
-from the next vmchamp start.`,
+		about: `Give a machine the login of a tool: claude and codex at once if it runs,
+ssh from the next vmchamp start.`,
 		opts: [][2]string{
 			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wubbl0rz/VmChamp/internal/bridge"
 	"github.com/wubbl0rz/VmChamp/internal/claudeauth"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/project"
@@ -204,6 +205,7 @@ func claudeStatus(ctx context.Context, w io.Writer, p *project.Project, now time
 	if err := claudePart(ctx, w, &r, p, now); err != nil {
 		return err
 	}
+	claudeNotes.eventsTable(w)
 	r.write(w)
 	return nil
 }
@@ -218,10 +220,14 @@ type claudeEnd struct {
 
 // claudeEndNoted tells whether the login as the host reads it (l, lerr of
 // claudeHostLogin) is the one whose sign-in was found ended, and when: its
-// token is the noted one, or Claude Code has emptied it since (errNoLogin).
+// token is the noted one, or Claude Code has emptied it (errLoginEmptied,
+// also without a note: then it was a renewal that was refused).
 // A login with another token is a new one: the note says nothing of it.
 func claudeEndNoted(l claudeauth.Login, lerr error) (found time.Time, ok bool) {
 	e, ok := claudeEndLoad()
+	if errors.Is(lerr, errLoginEmptied) && !ok {
+		return l.Written, true // Claude Code found it, by a renewal
+	}
 	if !ok || !errors.Is(lerr, errNoLogin) && (lerr != nil || l.ID() != e.ID) {
 		return time.Time{}, false
 	}
@@ -253,12 +259,25 @@ func claudeCheck(ctx context.Context, run claudeRun) error {
 
 // authTask is the task of a command that reports on w: the spinner on the
 // terminal, elsewhere a line per phase on w.
-func authTask(w io.Writer, start time.Time) *ui.Task {
+func authTask(w io.Writer, start time.Time) *ui.Task { return authTaskOf(authName, w, start) }
+
+// authTaskOf is authTask for the machine name.
+func authTaskOf(name string, w io.Writer, start time.Time) *ui.Task {
 	if w == io.Writer(os.Stdout) {
-		return ui.NewTask(authName, start)
+		return ui.NewTask(name, start)
 	}
-	return ui.NewLineTask(authName, start, w, w)
+	return ui.NewLineTask(name, start, w, w)
 }
+
+// authBridgeRuns tells whether the bridge of the running machine p does:
+// without it nothing hands a login on or renews it. Tests replace it.
+var authBridgeRuns = func(p *project.Project) bool {
+	path, err := p.BridgeLockFile()
+	return err != nil || bridge.Running(path)
+}
+
+// ownLogout is the command that ends a machine's own login of the tool.
+var ownLogout = map[loginNotes]string{claudeNotes: "claude auth logout", codexNotes: "codex logout"}
 
 // claudeAsk asks Claude Code in the login machine whether the login the
 // host reads is still active, and notes what it says: expired or revoked,
@@ -447,6 +466,12 @@ func (n loginNotes) machinesTable(w io.Writer, r *authReport, ams []authToolMach
 			login = ui.Yellow("after a restart")
 			r.add(ui.KindWarning, a.name+" was started by another vmchamp version: it gets the login after a restart", restartCmd(hereOpt(a.p)))
 		}
+		switch m, _ := n.markLoad(vm); {
+		case m.Own:
+			r.add(ui.KindHint, a.name+" has a "+string(n)+" login of its own: left alone", ownLogout[n]+" · in the machine, then it gets this one")
+		case a.state == "running" && a.p != nil && !authBridgeRuns(a.p):
+			r.add(ui.KindWarning, "the bridge of "+a.name+" does not run: no login is handed on or renewed for it", "vmchamp start"+hereOpt(a.p))
+		}
 		rows = append(rows, []string{a.name, stateCell(a.state), login})
 	}
 	ui.Table(w, []string{"name", "state", "login"}, rows)
@@ -494,6 +519,9 @@ func everyText(d time.Duration) string {
 			return fmt.Sprintf("every %d hours", n)
 		}
 		return "every hour"
+	}
+	if d < time.Minute {
+		return fmt.Sprintf("every %d seconds", int(d/time.Second))
 	}
 	if n := int(d.Round(time.Minute) / time.Minute); n > 1 {
 		return fmt.Sprintf("every %d minutes", n)

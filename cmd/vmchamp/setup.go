@@ -221,6 +221,7 @@ func setup(ctx context.Context, args []string) error {
 	if pairs != nil {
 		o = offerNone // KEY=VALUE asks nothing: the line below says what applies them
 	}
+	defer setupLogins(ctx, os.Stdout, p, cur, s)()
 	switch o {
 	case offerRestart:
 		ok, err := acceptOffer(o, choice, func() (bool, error) {

@@ -19,6 +19,7 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/claudeauth"
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
+	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
 // loginNotes are the notes of one tool's login: its name is the prefix of
@@ -54,12 +55,17 @@ func (n loginNotes) markSave(vm string, t claudeauth.Stamp, own bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
+	had, ok := n.markLoad(vm)
 	m := claudeMark{Got: time.Now().UTC().Truncate(time.Second), Own: own}
 	if !own {
 		m.ID, m.Expires = t.ID, t.ExpiresAt
 	}
 	b, _ := json.Marshal(m)
-	return fsutil.WriteFile(path, append(b, '\n'), 0o600)
+	if err := fsutil.WriteFile(path, append(b, '\n'), 0o600); err != nil {
+		return err
+	}
+	n.markEvent(vm, had, ok, t, own)
+	return nil
 }
 
 // markRemove notes that vm has none of ours.
@@ -71,7 +77,11 @@ func (n loginNotes) markRemove(vm string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	err = os.Remove(path)
+	if err == nil {
+		n.event(project.NameOf(vm), "has no login of vmchamp auth any more")
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
@@ -127,6 +137,7 @@ func (n loginNotes) endNote(id string, now time.Time) error {
 		return err
 	}
 	b, _ := json.Marshal(claudeEnd{Found: now.UTC().Truncate(time.Second), ID: id})
+	n.event(authName, "the sign-in was found ended")
 	return fsutil.WriteFile(path, append(b, '\n'), 0o600)
 }
 
@@ -178,7 +189,11 @@ func (n loginNotes) failNote(err error, now time.Time) {
 		f.Since = now.UTC()
 	}
 	f.Last = now.UTC()
-	f.What = fmt.Sprintf("%.300s", err.Error())
+	what := fmt.Sprintf("%.300s", err.Error())
+	if !ok || f.What != what {
+		n.event(authName, "renewing failed: "+what) // once, not at every try
+	}
+	f.What = what
 	b, _ := json.Marshal(f)
 	path, werr := n.failFile()
 	if werr == nil {

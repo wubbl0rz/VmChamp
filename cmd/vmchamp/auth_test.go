@@ -525,7 +525,7 @@ func TestAuthAddRm(t *testing.T) {
 	if err != nil || !slices.Equal(load().Auth, []string{"claude"}) {
 		t.Fatalf("add: %v %q", err, load().Auth)
 	}
-	for _, want := range []string{"auth: claude added", "within seconds, no restart", ruleCmd, "claude: no login yet: vmchamp auth claude login"} {
+	for _, want := range []string{"auth: claude added", "gets the login now, no restart", ruleCmd, "claude: no login yet: vmchamp auth claude login"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("add: no %q in\n%s", want, out)
 		}

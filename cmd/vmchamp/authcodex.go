@@ -828,6 +828,7 @@ func codexStatus(ctx context.Context, w io.Writer, p *project.Project, now time.
 	if err := codexPart(ctx, w, &r, p, now); err != nil {
 		return err
 	}
+	codexNotes.eventsTable(w)
 	r.write(w)
 	return nil
 }
