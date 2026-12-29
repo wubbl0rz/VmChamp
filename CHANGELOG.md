@@ -13,6 +13,8 @@ section after the version it tags).
   vmchamp hands over only the login. More: guide/auth.md.
 - `vmchamp-code` opens VSCodium when VS Code is not there (extension Open
   Remote - SSH).
+- `vmchamp fork DIR` copies a project into a directory on this host, `--name
+  NEW` names the copy (also over ssh and `--from`). More: guide/fork.md.
 
 ### Changed
 

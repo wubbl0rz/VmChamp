@@ -821,15 +821,15 @@ applies it; /work and the home stay.`,
 	},
 	"fork": {
 		usage: []string{
-			"fork [options] [USER@]HOST:DIR",
+			"fork [options] DIR | [USER@]HOST:DIR",
 			"fork [-m NAME|DIR] [--no-dir] --save FILE",
-			"fork [--yes] --from FILE [DIR]",
+			"fork [--yes] [--name NEW] --from FILE [DIR]",
 		},
-		about: `EXPERIMENTAL: copy a project with its home, settings and rules to another
-host over ssh, or export it to a file (--save) and import that (--from).`,
+		about: `EXPERIMENTAL: copy a project with its home, settings and rules to DIR on this
+host or, over ssh, on another; or to a file (--save) and out of it (--from).`,
 		examples: []string{
+			"vmchamp fork -m myapp --name fedora ~/src/myapp-fedora",
 			"vmchamp fork -m myapp me@desktop:~/src/myapp",
-			"vmchamp fork -m myapp --save /mnt/usb/myapp.vmchamp",
 			"vmchamp fork --from /mnt/usb/myapp.vmchamp ~/src/myapp",
 		},
 	},

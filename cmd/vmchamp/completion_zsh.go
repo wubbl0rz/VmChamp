@@ -72,6 +72,9 @@ _vmchamp() {
       commands=(
 `)
 	for _, c := range cmds {
+		if c.hidden {
+			continue
+		}
 		fmt.Fprintf(&b, "        %s\n", shq.Quote(zshDescribeName(c.name)+":"+compOneLine(c.summary)))
 	}
 	b.WriteString(`      )

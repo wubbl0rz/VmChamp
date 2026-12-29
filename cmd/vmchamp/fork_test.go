@@ -193,7 +193,7 @@ func TestForkInProcess(t *testing.T) {
 		t.Fatalf("again: %v", err)
 	}
 	// The target as the user named it, not its own host name.
-	if !strings.HasPrefix(re.Msg, "me@target has the project app already") || strings.Contains(re.Msg, fork.TargetMark) {
+	if !strings.HasPrefix(re.Msg, "me@target has a project in "+dir+" already") || strings.Contains(re.Msg, fork.TargetMark) {
 		t.Errorf("names the target %q", re.Msg)
 	}
 	if e := forkError(err, nil, "me@target", "vmchamp").Error(); !strings.HasSuffix(e, ": vmchamp rm -m "+dir+" · on me@target") {

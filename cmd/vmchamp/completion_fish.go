@@ -37,6 +37,9 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 	b.WriteString("complete -c vmchamp -n __fish_use_subcommand -l help -d 'show help'\n")
 	b.WriteString("complete -c vmchamp -n __fish_use_subcommand -l version -d " + fishQuote("print the vmchamp version") + "\n")
 	for _, c := range cmds {
+		if c.hidden {
+			continue
+		}
 		fmt.Fprintf(&b, "complete -c vmchamp -n __fish_use_subcommand -a %s -d %s\n",
 			fishArg(c.name), fishQuote(compOneLine(c.summary)))
 	}

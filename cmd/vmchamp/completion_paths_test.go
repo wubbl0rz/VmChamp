@@ -64,6 +64,10 @@ func TestPathCompletionReal(t *testing.T) {
 		{s + "~/a=", s + "~/a=bdir/"},
 		{"vmchamp setup -m ~/di", `vmchamp setup -m ~/dir\ with\ space/`},
 		{"vmchamp move -m app ~/di", `vmchamp move -m app ~/dir\ with\ space/`},
+		// fork (not offered itself): the directory of the copy; --name nothing.
+		{"vmchamp fork -m app --name new ~/di", `vmchamp fork -m app --name new ~/dir\ with\ space/`},
+		{"vmchamp fork --name ~/di", "vmchamp fork --name ~/di"},
+		{"vmchamp for", "vmchamp for"},
 		// -m's directory: by vmchamp for the dynamic commands and the
 		// static ones (start), also after --machine=.
 		{"vmchamp start -m ~/di", `vmchamp start -m ~/dir\ with\ space/`},

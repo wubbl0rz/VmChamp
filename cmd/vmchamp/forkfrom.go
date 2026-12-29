@@ -30,8 +30,8 @@ import (
 // errNotForked ends the receive when the user says no.
 var errNotForked = errors.New("nothing forked")
 
-// forkFrom is "vmchamp fork [--yes] --from path [dir]".
-func forkFrom(ctx context.Context, path, dir string, yes bool) error {
+// forkFrom is "vmchamp fork [--yes] [--name name] --from path [dir]".
+func forkFrom(ctx context.Context, path, dir, name string, yes bool) error {
 	e, err := fork.OpenFile(path)
 	if err != nil {
 		return err
@@ -45,7 +45,7 @@ func forkFrom(ctx context.Context, path, dir string, yes bool) error {
 	if err := e.Verify(ctx, func(n int64) { task.Detail(ui.Bytes(n) + of) }); err != nil {
 		return fmt.Errorf("%s %w", path, err)
 	}
-	im := &forkFileSrc{file: path, dir: dir, machines: forkMachines(ctx)}
+	im := &forkFileSrc{file: path, dir: dir, name: name, machines: forkMachines(ctx)}
 	im.confirm = func() error {
 		defer task.Ask()()
 		im.show(os.Stdout)
@@ -54,7 +54,11 @@ func forkFrom(ctx context.Context, path, dir string, yes bool) error {
 			return nil
 		}
 		if !canAsk() {
-			again := "vmchamp fork --yes --from " + shellWord(path)
+			again := "vmchamp fork --yes"
+			if name != "" {
+				again += " --name " + name
+			}
+			again += " --from " + shellWord(path)
 			if dir != "" {
 				again += " " + shellWord(dir)
 			}
@@ -82,6 +86,7 @@ func forkFrom(ctx context.Context, path, dir string, yes bool) error {
 	if err != nil {
 		return forkFromError(err)
 	}
+	forkRemote(ctx, im.m, im.pl)
 	im.done(ctx, os.Stdout, took)
 	return nil
 }
@@ -102,6 +107,8 @@ func forkFromError(err error) error {
 // forkFileSrc is what fork --from puts in place, for its question and result.
 type forkFileSrc struct {
 	file, dir string // as the user gave them, dir "" if not
+	name      string // --name, "" if not given
+	was       string // the name in the file
 	machines  func() ([]engine.Machine, error)
 	confirm   func() error
 
@@ -120,7 +127,10 @@ func (im *forkFileSrc) fail(err error) error {
 
 // place is where the project of the file goes here (fork.Receive's place).
 func (im *forkFileSrc) place(m *fork.Manifest) (*fork.Place, error) {
-	im.m = m
+	im.m, im.was = m, m.Name
+	if im.name != "" && project.ValidName(m.Name) {
+		m.Name = im.name
+	}
 	if !project.ValidName(m.Name) || project.Reserved(m.Name) {
 		return nil, fmt.Errorf("%q is not a machine name", m.Name)
 	}
@@ -152,14 +162,8 @@ func (im *forkFileSrc) place(m *fork.Manifest) (*fork.Place, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !m.Scratch {
-		p := project.At(pl.Dir)
-		p.Name = m.Name
-		// As start does: no directory where a machine could reach the host.
-		others := placeOthers(p, ms)
-		if err := project.CheckPlace(p, append(others, savedProjects(p, others)...)); err != nil {
-			return nil, im.fail(err)
-		}
+	if err := forkCheckPlace(m, pl, ms); err != nil {
+		return nil, im.fail(err)
 	}
 	pl.FromFile = true
 	pl.Confirm = func(plan *fork.Plan) error {
@@ -171,6 +175,18 @@ func (im *forkFileSrc) place(m *fork.Manifest) (*fork.Place, error) {
 	}
 	im.pl = pl
 	return pl, nil
+}
+
+// forkCheckPlace refuses the directory of m's copy on this host as start
+// does: none where a machine could reach the host.
+func forkCheckPlace(m *fork.Manifest, pl *fork.Place, ms []engine.Machine) error {
+	if m.Scratch {
+		return nil
+	}
+	p := project.At(pl.Dir)
+	p.Name = m.Name
+	others := placeOthers(p, ms)
+	return project.CheckPlace(p, append(others, savedProjects(p, others)...))
 }
 
 // maxRulesShown bounds the rules the question lists.
@@ -186,6 +202,9 @@ func (im *forkFileSrc) show(w io.Writer) {
 	}
 	fmt.Fprintf(w, "%s from %s%s\n", ui.Bold(m.Name), tildePath(im.file), ui.Aside(strings.TrimSpace("made on "+from+" by vmchamp "+ui.Cut(ui.Clean(m.Version), 40))))
 	var kv ui.KVList
+	if m.Name != im.was {
+		kv.Add("name", "%s", m.Name+ui.Aside(im.was+" in the file"))
+	}
 	size := func(pt *fork.Part) string {
 		return fmt.Sprintf("%s (%d %s)", ui.Bytes(pt.Bytes), pt.Files, plural(pt.Files, "file"))
 	}
