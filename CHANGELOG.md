@@ -63,6 +63,10 @@ section after the version it tags).
   (the files themselves were closed to it). Restart the machine to apply.
 - macOS: `ln` of a symlink in `/work` links the symlink, as on Linux.
 
+### Internal
+
+- Shorter comments; flaky tests TestClipServe, TestStatusFast and TestNoTun fixed.
+
 ## v0.1.0-beta.5 — 2026-12-27
 
 ### New
