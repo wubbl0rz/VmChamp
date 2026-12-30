@@ -10,12 +10,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
 
-// SetupGone tells whether another vmchamp setup, named by its config
-// dir, is gone for sure: the dir above the config dir (VMCHAMP_DIR,
-// which holds the vm machines' disks too; XDG_CONFIG_HOME) is not
-// there, and nothing says it may only look gone (MayOnlyLookGone: a
-// drive not mounted). A setup with only its config dir deleted may
-// still have machines: not gone.
+// SetupGone tells whether another vmchamp setup, named by its config dir, is
+// gone for sure: the dir above the config dir is not there, and nothing says
+// it may only look gone (MayOnlyLookGone). A setup with only its config dir
+// deleted may still have machines: not gone.
 func SetupGone(configDir string) bool {
 	root := filepath.Dir(filepath.Clean(configDir))
 	_, err := os.Stat(root)

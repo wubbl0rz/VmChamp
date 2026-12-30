@@ -22,10 +22,10 @@ const engineTimeout = 4 * time.Second
 // build (the build's own baseMaxAge).
 const baseMaxAge = 7 * 24 * time.Hour
 
-// Engine is what builds the images (the host's engine or the builder
-// VM) and vmchamp's images on the engine. The builder also makes vm
-// disks, so its items show for a vm project (or none), for a container one
-// only with Verbose. It never starts the builder.
+// Engine is what builds the images (the host's engine or the builder VM) and
+// vmchamp's images on the engine. The builder also makes vm disks, so its
+// items show for a vm project (or none), for a container one only with
+// Verbose.
 func Engine(e *Env) Section {
 	s := Section{Title: "engine"}
 	vm := !engine.CapsOf(e.Backend).HostEngine
@@ -246,11 +246,10 @@ func otherEngineItems(cs []engine.Candidate, switchCmd func(engine.Endpoint) str
 	return items
 }
 
-// unusableItems are the engine when NewClient failed with err on ep,
-// backend the project's (Env.Backend). A default socket that does not
-// answer is no engine where b runs (a Warn: b builds, built), unless the
-// project's machine is a container of it; an engine the user named stays
-// a Fail.
+// unusableItems are the engine when NewClient failed with err on ep. A
+// default socket that does not answer is no engine where b runs (a Warn: b
+// builds, built), unless the project's machine is a container of it; an
+// engine the user named stays a Fail.
 func unusableItems(ep engine.Endpoint, err error, backend string, b builder) (items []Item, built bool) {
 	desc := ep.Host + " (" + ep.Source + ")"
 	reason := engine.DownReason(err)
@@ -342,9 +341,8 @@ func basesOf(refs map[string]engine.Base, ms []engine.Machine) baseIDs {
 }
 
 // imageItems sums up vmchamp's images, and the dangling ones, at now. Only
-// the current bases of own count for their age: older ones (a machine
-// still on one, other setups', earlier vmchamp builds') stay until removed,
-// and self rebuild does not touch them. Sizes count shared layers once per
+// the current bases of own count for their age: self rebuild does not touch
+// older ones, which stay until removed. Sizes count shared layers once per
 // image: an upper bound.
 func imageItems(imgs []docker.APIImages, own baseIDs, now time.Time) []Item {
 	var cur, older, dangling imageCount
@@ -450,11 +448,9 @@ func noteItems(n engine.EngineNotes, err error, backend string, tunWarn bool) []
 	return append(items, hostNoteItems(backend, n.AppArmor, n.Rootful)...)
 }
 
-// hostNoteItems are the engine's notes (engine.NotesOf) for a project
-// of backend (none: "") whose machine is a container: that machines run
-// without AppArmor (a hint, with --verbose), and that root in one is
-// root on the host's /work and home (a warning). A vm project's machine
-// is no container: nothing.
+// hostNoteItems are the engine's notes (engine.NotesOf) for a project whose
+// machine is a container: that machines run without AppArmor (a hint), and
+// that root in one is root on the host's /work and home (a warning).
 func hostNoteItems(backend, apparmor, rootful string) []Item {
 	onEngine := engine.CapsOf(backend).HostEngine
 	if backend != "" && !onEngine {

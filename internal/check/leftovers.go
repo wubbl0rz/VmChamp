@@ -22,10 +22,9 @@ import (
 // leftoverBudget is how long Leftovers may walk homes for their size.
 const leftoverBudget = 3 * time.Second
 
-// Leftovers is what gone projects left on the host (homes, settings, image
-// records, logs, ssh config entries): what rm --leftovers deletes. A project
-// with neither machine nor settings counts as gone: nothing tells its
-// directory, and start would ask setup anew anyway.
+// Leftovers is what gone projects left on the host: what rm --leftovers
+// deletes. A project with neither machine nor settings counts as gone:
+// nothing tells its directory, and start would ask setup anew anyway.
 func Leftovers(e *Env) Section {
 	ls := FindLeftovers(e, false)
 	if e != nil {
@@ -45,11 +44,11 @@ type Leftover struct {
 	Unsure string
 }
 
-// RepairKinds are the kinds of Leftover that self repair removes: ssh
-// entries of machines that are gone, and what another setup that is gone
-// left in ~/.ssh ("ssh setup": Leftovers only, never FindLeftovers, so rm
-// --leftovers leaves it to self repair), vmchamp's own. The others (a
-// gone project's home and settings) are the user's: rm --leftovers.
+// RepairKinds are the kinds of Leftover that self repair removes, vmchamp's
+// own: ssh entries of machines that are gone, and what another setup that is
+// gone left in ~/.ssh ("ssh setup": Leftovers only, never FindLeftovers, so
+// rm --leftovers leaves it to self repair). The others are the user's: rm
+// --leftovers.
 var RepairKinds = []string{"ssh entry", "ssh setup"}
 
 // leftoverItems sums up ls in at most two items: "2 gone projects (a, b)"
