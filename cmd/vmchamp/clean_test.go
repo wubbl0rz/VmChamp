@@ -98,3 +98,27 @@ func TestRemoveLeftoversUnsure(t *testing.T) {
 		}
 	}
 }
+
+// An old log of the current directory, which has no settings (so is no
+// project), is a leftover for rm --leftovers as for self status; the logs
+// of a current project with settings are not. No file of the directory goes.
+func TestLeftoversOfCurrentDir(t *testing.T) {
+	home, _, _, _ := otherSetups(t)
+	own := filepath.Join(home, "notes.txt")
+	os.WriteFile(own, []byte("x"), 0o644)
+	p := project.At(home)
+	log, _ := p.BuildLogFile()
+	conf, _ := p.SettingsFile()
+	for _, path := range []string{log, conf} {
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		os.WriteFile(path, []byte("dir = \""+home+"\"\n"), 0o644)
+	}
+	exists := func(path string) bool { _, err := os.Stat(path); return err == nil }
+	if err := rmLeftovers(context.Background(), p, home, false, true); err != nil || !exists(log) || !exists(conf) {
+		t.Errorf("a project's own files: log there %v, settings there %v, %v", exists(log), exists(conf), err)
+	}
+	os.Remove(conf)
+	if err := rmLeftovers(context.Background(), p, home, false, true); err != nil || exists(log) || !exists(own) {
+		t.Errorf("no project: log there %v, own file there %v, %v", exists(log), exists(own), err)
+	}
+}
