@@ -51,8 +51,8 @@ const copyAnswerWait = int((bridge.CopyFetchWait+bridge.CopyClipWait)/time.Secon
 // as start must set the machine up again first, else just for an ssh reconnect.
 const bridgeWait, bridgeBootWait, bridgeBootTime = 3, 30, 300
 
-// openScript is vmchamp-open (POSIX sh). The machine is untrusted and the host
-// rechecks everything; the script just must be correct and never hang.
+// openScript is vmchamp-open (POSIX sh). The machine is untrusted and the
+// host rechecks everything; the script just must be correct and never hang.
 //
 // Writes go through timeout, since opening a FIFO without a reader blocks.
 // --serve opens the FIFO read-write so it never sees EOF, and ends when its

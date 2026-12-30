@@ -11,18 +11,18 @@ import (
 const NixDiskSerial = "vmchamp-nix"
 
 // nixDiskScript gets /nix ready for the user $1 with the home $2 and has the
-// feature's vmchamp-nix.service set it up. In a vm it mounts the disk, which
-// gets its ext4 when it is empty (one with anything else on it is left
-// alone); in a container the engine has mounted the volume. A new one is
-// root's: it becomes the user's. Boot ran the service too early for both.
+// feature's vmchamp-nix.service set it up (boot ran it too early). In a vm it
+// mounts the disk, which gets its ext4 only when it is empty; in a container
+// the engine has mounted the volume. A new one is root's: it becomes the
+// user's.
 //
 // Links of the home that lead into another store (another host's, one
 // removed, the one of the other backend) go: Nix would not install over them.
 //
-// nodelalloc: the home, with the links into the store, is on the Mac at
-// once; the store's files would wait in the guest's memory up to 30 s, and
-// after a vm killed meanwhile Nix would know packages that are empty. With
-// it their data goes out before the commit that Nix's database syncs.
+// nodelalloc: the home, with the links into the store, is on the Mac at once;
+// the store's files would wait in the guest's memory up to 30 s, and after a
+// vm killed meanwhile Nix would know packages that are empty. With it their
+// data goes out before the commit that Nix's database syncs.
 var nixDiskScript = strings.Join([]string{
 	`u=$1 h=$2 d= new=`,
 	`if ! mountpoint -q /nix; then`,
