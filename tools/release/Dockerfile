@@ -23,7 +23,7 @@
 # Images by digest (a tag can move). Update the pins in the monthly
 # check (docs/dev/recurring.md, "Supply chain": a new version at least
 # 7 days old by its official release date).
-ARG DEBIAN=debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG DEBIAN=debian:trixie-20261218-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 # The bundle's images (in its VERSIONS: a change is a new bundle). Each
 # bundle stage runs apk upgrade first: every package it records in
 # VERSIONS is then the branch's current one, those of the image too

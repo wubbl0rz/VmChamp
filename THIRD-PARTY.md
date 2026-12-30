@@ -306,10 +306,10 @@ when they are out of date.
 | github.com/tonistiigi/dchapes-mode | v0.0.0-20250318174251-73d941a28323 | BSD-2-Clause |
 | github.com/u-root/uio | v0.0.0-20240224005618-d2acac8f3701 | BSD-3-Clause |
 | github.com/ulikunitz/xz | v0.5.18 | BSD-3-Clause |
-| github.com/willscott/go-nfs-client | v0.0.0-20261119163802-435f28074572 | BSD-2-Clause |
+| github.com/willscott/go-nfs-client | v0.0.1 | BSD-2-Clause |
 | github.com/xo/terminfo | v0.0.0-20220910002029-abceb7e1c41e | MIT |
 | go.podman.io/storage | v1.65.1 | Apache-2.0 |
-| golang.org/x/crypto | v0.61.0 | BSD-3-Clause |
+| golang.org/x/crypto | v0.62.0 | BSD-3-Clause |
 | golang.org/x/exp | v0.0.0-20261201173642-769317750722 | BSD-3-Clause |
 | golang.org/x/image | v0.49.0 | BSD-3-Clause |
 | golang.org/x/net | v0.65.0 | BSD-3-Clause |

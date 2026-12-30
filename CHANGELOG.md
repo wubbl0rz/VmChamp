@@ -62,6 +62,11 @@ section after the version it tags).
   (the files themselves were closed to it). Restart the machine to apply.
 - macOS: `ln` of a symlink in `/work` links the symlink, as on Linux.
 
+### Internal
+
+- Versions: golang.org/x/crypto 0.62.0, go-nfs-client 0.0.1 (refuses oversized
+  lengths), the release's Debian image of 2026-12-18.
+
 ## v0.1.0-beta.5 — 2026-12-27
 
 ### New
