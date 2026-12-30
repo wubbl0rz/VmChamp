@@ -92,11 +92,9 @@ var (
 	maxOnce    = 4096
 )
 
-// DenyOnce is Deny, but only once per onceWindow for key: a name netd's
-// DNS refuses is asked for again and again (A and AAAA, retries, each
-// search domain), and logged once. A line only counted (the window's
-// burst used up) does not count as logged: the next one for key is
-// logged, once the window has room again.
+// DenyOnce is Deny, but only once per onceWindow for key: a name netd's DNS
+// refuses is asked for again and again (A and AAAA, retries, search domains).
+// A line only counted (the window's burst used up) does not count as logged.
 func (l *Limiter) DenyOnce(key, format string, a ...any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

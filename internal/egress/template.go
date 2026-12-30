@@ -55,9 +55,8 @@ const templateHead = `# What the machine of this project may reach in network mo
 #   allow ip/tcp @internet:@allports       # the rest of the internet
 #`
 
-// Template is what a new rules file starts as: only comments, the
-// syntax in short, vmchamp's groups, and suggestions for the machine
-// (its distro's mirrors, its features'), commented out: nothing is
+// Template is what a new rules file starts as: the syntax in short, vmchamp's
+// groups, and suggestions for the machine, all commented out: nothing is
 // allowed until a line is used.
 func Template(t TemplateInfo) string {
 	gs := t.Groups

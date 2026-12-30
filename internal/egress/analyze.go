@@ -161,10 +161,9 @@ func portsWithin(a, b []portRange) bool {
 	return true
 }
 
-// Resolvers are the allow rules that open DNS (ip/udp or ip/tcp, port
-// 53) to outside servers: a way out past the rules (a DNS tunnel), even
-// though their answers open no address. @host is not outside: its
-// resolver is the user's own.
+// Resolvers are the allow rules that open DNS (port 53) to outside servers: a
+// way out past the rules (a DNS tunnel), even though their answers open no
+// address. @host is not outside: its resolver is the user's own.
 func (rs *Rules) Resolvers() []string {
 	var ns []string
 	for _, r := range rs.ResolverRules() {
@@ -184,21 +183,19 @@ func (rs *Rules) ResolverRules() []Rule {
 	return out
 }
 
-// sharedHosts are hosts that serve (and take uploads of) any account's
-// files: a rule meant for one owner's files opens every owner's, and
-// the machine can push there with any credentials it has. Not shared
-// (notShared): one publisher's hosts, and package or container
-// registries, which serve anyone's packages but only by name, as a rule
-// for them means. Registries that take publishes are a way out too, but
-// are not marked on purpose (the info would show on almost every
-// project); the help says it once.
+// sharedHosts are hosts that serve (and take uploads of) any account's files:
+// a rule meant for one owner's files opens every owner's, and the machine can
+// push there with any credentials it has. Not shared (notShared): one
+// publisher's hosts, and package or container registries, which serve
+// packages only by name. Registries that take publishes are a way out too,
+// but are not marked on purpose: the info would show on almost every project.
 //
-// <x> is one label (placeholders), for hosts that serve every account's
-// buckets path-style (s3.<region>.amazonaws.com). *. in front: each
-// tenant has its own subdomain, so only a rule as wide gets the info.
+// <x> is one label, for hosts that serve every account's buckets path-style
+// (s3.<region>.amazonaws.com). *. in front: each tenant has its own
+// subdomain, so only a rule as wide gets the info.
 //
-// what is short, next to the host (vmchamp filter --verbose); sum says
-// the same on its own ("": what), for a rule's one line.
+// what is short, next to the host (vmchamp filter --verbose); sum says the
+// same on its own ("": what), for a rule's one line.
 var sharedHosts = []sharedHost{
 	// Object storage.
 	sh("storage.googleapis.com", "anyone's Google Cloud Storage buckets, uploads too", ""),
@@ -307,10 +304,9 @@ func sh(pat, what, sum string) sharedHost {
 	return e
 }
 
-// takenBy tells whether the name pattern p takes at least one host of
-// e: p is one, or p is *.name and name a suffix of e's fixed part
-// (*.amazonaws.com takes s3.<region>.amazonaws.com). Without glob an
-// <x> of e is only itself: whether p takes all of e.
+// takenBy tells whether the name pattern p takes at least one host of e
+// (*.amazonaws.com takes s3.<region>.amazonaws.com). Without glob an <x> of e
+// is only itself: whether p takes all of e.
 func (e sharedHost) takenBy(p namePat, glob bool) bool {
 	if p.any {
 		return true
@@ -344,10 +340,9 @@ func (e sharedHost) takes(o sharedHost) bool {
 	return o.takenBy(namePat{name: strings.Join(ls, "."), wild: e.wild}, false)
 }
 
-// notShared are the hosts of vmchamp's own name groups that are not
-// shared (sharedHosts says what is), each with why: a test makes sure
-// every host of a shipped group is in one of the two lists, so a new
-// host is decided on.
+// notShared are the hosts of vmchamp's own name groups that are not shared,
+// each with why: a test makes sure every host of a shipped group is in one of
+// the two lists, so a new host is decided on.
 var notShared = map[string]string{
 	// One publisher.
 	"api.anthropic.com": "Anthropic", "claude.ai": "Anthropic", "platform.claude.com": "Anthropic",
@@ -411,10 +406,9 @@ func (s SharedHost) via(t SharedTake) string {
 	return fmt.Sprintf(" (%s: %s)", g.Name, t.Entry)
 }
 
-// Summary is what the shared hosts of s open, as one text: for one
-// host its Sum; for several, sharedSummaries' text for exactly them,
-// else their Sums, each once, if the line stays short (sharedLineMax);
-// "" if not.
+// Summary is what the shared hosts of s open, as one text: for one host its
+// Sum; for several sharedSummaries' text for exactly them, else their Sums if
+// the line stays short (sharedLineMax); "" if not.
 func (s SharedHost) Summary() string {
 	if len(s.Hosts) == 1 {
 		return s.Hosts[0].Sum
@@ -446,10 +440,9 @@ func (s SharedHost) line(text string) string {
 	return fmt.Sprintf("%s (%s) opens %d shared hosts: %s; fine if you mean it", s.Rule.Label(), s.Rule.Text, len(s.Hosts), text)
 }
 
-// String is the one line for the rule: the host it takes and what it
-// opens (with the group's entry that takes it), or for several how
-// many and what they open (Summary); without one only Lines name them
-// (Unnamed).
+// String is the one line for the rule: the host it takes and what it opens,
+// or for several how many and what they open (Summary); without one only
+// Lines name them (Unnamed).
 func (s SharedHost) String() string {
 	if len(s.Hosts) == 1 {
 		t := s.Hosts[0]
@@ -467,10 +460,9 @@ func (s SharedHost) Unnamed() bool {
 	return len(s.Hosts) > 1 && s.Summary() == ""
 }
 
-// Lines are a line per shared host of s, for vmchamp filter --verbose:
-// the host, padded to the longest, and what it opens, with the group's
-// entry that takes it unless all are taken by the same; none for one
-// host (String says it all).
+// Lines are a line per shared host of s, for vmchamp filter --verbose, with
+// the group's entry that takes it unless all are taken by the same; none for
+// one host (String says it all).
 func (s SharedHost) Lines() []string {
 	if len(s.Hosts) < 2 {
 		return nil
@@ -493,10 +485,9 @@ func (s SharedHost) Lines() []string {
 	return out
 }
 
-// SharedHosts are the allow rules for shared hosts (by name or a wider
-// one, in a group too; * is left out: it is wider than any), one each.
-// Of two shared hosts a rule takes, one taking the other, only the
-// wider counts (*.amazonaws.com, not also s3.amazonaws.com).
+// SharedHosts are the allow rules for shared hosts, one each; * is left out:
+// it is wider than any. Of two shared hosts a rule takes, one taking the
+// other, only the wider counts (*.amazonaws.com, not also s3.amazonaws.com).
 func (rs *Rules) SharedHosts() []SharedHost {
 	var out []SharedHost
 	for _, r := range rs.active() {
@@ -534,11 +525,10 @@ func (rs *Rules) SharedHosts() []SharedHost {
 	return out
 }
 
-// Query is what Explain is asked about: a connection by Proto ("tcp",
-// "udp", "icmp") to Name (its addresses taken as handed out for it by
-// netd's DNS; "": none) or Addr (invalid: none; 127.0.0.1: the host,
-// @host) at Port, carrying Name as Carries (WhatTLS, WhatHTTP; "": no
-// name, as ssh).
+// Query is what Explain is asked about: a connection by Proto ("tcp", "udp",
+// "icmp") to Name (its addresses taken as handed out by netd's DNS; "": none)
+// or Addr (invalid: none; 127.0.0.1: @host) at Port, carrying Name as Carries
+// (WhatTLS, WhatHTTP; "": no name, as ssh).
 type Query struct {
 	Proto   string
 	Name    string
@@ -596,10 +586,9 @@ func (rs *Rules) Explain(q Query, lan []netip.Prefix) Explanation {
 	return e
 }
 
-// SuggestionQuery is the flow a suggested rule (Suggest: one name, an
-// address /32 or @host, one port) would allow, to ask Explain whether
-// the rules allow it by now; ok false: the line is no such rule (a
-// wildcard, a group, a wider network).
+// SuggestionQuery is the flow a suggested rule (Suggest) would allow, to ask
+// Explain whether the rules allow it by now; ok false: the line is no such
+// rule (a wildcard, a group, a wider network).
 func SuggestionQuery(line string) (q Query, ok bool) {
 	r, err := shippedOnly().ParseLine(line)
 	if err != nil || !r.Allow {
@@ -653,11 +642,10 @@ func (rs *Rules) GroupsOf(n string) []Group {
 	return gs
 }
 
-// Content is what the group name holds, computed: the networks of its
-// includes without its excludes (@lan: the host's networks lan, @host:
-// none), its ports without the excluded ones, the names it includes
-// that no exclude takes whole (the excludes of a name group stay as
-// written: Group.Exclude). ok false: no such group.
+// Content is what the group name holds, computed: networks and ports without
+// the excluded ones (@lan: the host's networks lan, @host: none), the names
+// no exclude takes whole (the excludes of a name group stay as written:
+// Group.Exclude). ok false: no such group.
 func (rs *Rules) Content(name string, lan []netip.Prefix) (content []string, ok bool) {
 	if rs == nil || rs.groups == nil {
 		return nil, false
