@@ -127,7 +127,7 @@ var dracutKernel = vmKernelTool{
 		"# rpm records a package once its files are there: a start may come in the",
 		"# middle of an update. (EL8 has no kernel-modules-core.)",
 		`rpm -qf "$src" >/dev/null 2>&1 || exit 0`,
-		`if rpm -q kernel-modules-core >/dev/null 2>&1 && ! rpm -q --whatprovides "kernel-modules-core-uname-r = $v" >/dev/null 2>&1; then exit 0; fi`,
+		`if rpm -q kernel-modules-core >/dev/null 2>&1 && ! rpm -q --whatprovides kernel-modules-core-uname-r --qf '[%{PROVIDENAME} %{PROVIDEVERSION}\n]' 2>/dev/null | grep -qxF "kernel-modules-core-uname-r $v"; then exit 0; fi`,
 	},
 	initrd: []string{
 		`depmod -a "$v"`,

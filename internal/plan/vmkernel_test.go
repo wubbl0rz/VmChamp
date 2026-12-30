@@ -46,7 +46,8 @@ func newKernelBox(t *testing.T, tool vmKernelTool) *kernelBox {
 	b.bin("depmod", "#!/bin/sh\n")
 	b.bin("sync", "#!/bin/sh\n")
 	b.bin("modinfo", "#!/bin/sh\n[ \"$3\" != virtio_mmio ]\n")
-	b.bin("rpm", "#!/bin/sh\n[ ! -e "+dir+"/rpmbusy ] || case $* in *uname-r*) exit 1 ;; esac\n")
+	b.bin("rpm", "#!/bin/sh\n[ ! -e "+dir+"/rpmbusy ] || case $* in *uname-r*) exit 1 ;; esac\n"+
+		"case $* in *uname-r*) for m in "+dir+"/usr/lib/modules/*; do echo \"kernel-modules-core-uname-r ${m##*/}\"; done ;; esac\n")
 	b.bin("dpkg-query", "#!/bin/sh\ncase $1 in -S) echo \"linux-image: $2\" ;; *) cat "+dir+"/dpkg ;; esac\n")
 	os.WriteFile(filepath.Join(dir, "dpkg"), []byte("installed"), 0o644)
 	return b
