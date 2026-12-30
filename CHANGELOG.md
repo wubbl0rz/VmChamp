@@ -18,6 +18,8 @@ section after the version it tags).
   or that has a login of its own, with the command.
 - `vmchamp fork DIR` copies a project into a directory on this host, `--name
   NEW` names the copy (also over ssh and `--from`). More: guide/fork.md.
+- A kernel update in a vm (`apt upgrade`, …) takes effect at the next stop and
+  start; one that does not boot is given up for the old one. More: guide/start.md.
 
 ### Changed
 
