@@ -110,6 +110,9 @@ type vmState struct {
 	Subnet string `json:"subnet,omitempty"`
 	// noFlush makes the root disk ignore flushes for this boot only (a layer's VM, BuildVMLayer).
 	noFlush bool
+	// kernel and initrd are this boot's (vmBootKernel), "" those the machine
+	// was made with.
+	kernel, initrd string
 }
 
 // vmMount is a host dir mounted in the guest by virtiofs.
@@ -403,7 +406,8 @@ func removeUnbooted(dir, name string) {
 	os.RemoveAll(dir)
 }
 
-// Boot starts the stopped machine m.
+// Boot starts the stopped machine m, with a kernel taken from it if one waits
+// (vmBootKernel).
 func (VMBackend) Boot(ctx context.Context, log io.Writer, m *Machine) error {
 	dir, err := vmDir(m.Name)
 	if err != nil {
@@ -428,7 +432,7 @@ func (VMBackend) Boot(ctx context.Context, log io.Writer, m *Machine) error {
 	if st != "stopped" && st != "running" {
 		return vmResume(ctx, s.Name, run, st)
 	}
-	return vmBoot(ctx, dir, s)
+	return vmBootKernel(ctx, log, dir, s)
 }
 
 // vmShutdownWait is how long Boot waits for a qemu whose guest has powered
@@ -571,12 +575,12 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 	}
 	pid, err := vmStart(ctx, spec)
 	if err != nil {
-		return err
+		return kernelFailure{err}
 	}
 	t := vmTarget(s, rootKey)
 	defer t.Close()
 	if err := waitLogin(ctx, s.Name, pid, t, vmLoginTimeout, run, filepath.Join(dir, vmConsoleFile)); err != nil {
-		return err
+		return kernelFailure{err}
 	}
 	ok = true
 	return nil
@@ -608,7 +612,7 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 	root.NoFlush = s.noFlush
 	spec := VMSpec{
 		Name: s.Name, CPUs: s.CPUs, MemMiB: s.MemMiB, Nested: s.Nested,
-		Kernel: filepath.Join(dir, vmKernelFile), Initrd: filepath.Join(dir, vmInitrdFile),
+		Kernel: cmp.Or(s.kernel, filepath.Join(dir, vmKernelFile)), Initrd: cmp.Or(s.initrd, filepath.Join(dir, vmInitrdFile)),
 		// The ssh host key vmchamp pins (writeHostKeyDisk), for vmchamp-boot.
 		Disks:      []VMDisk{root, hostKeyDisk(run)},
 		RuntimeDir: run,
