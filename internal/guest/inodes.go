@@ -19,9 +19,9 @@ import (
 // The guest frees inodes only under memory pressure, so a walk over a big
 // tree (du, find) gets there with memory to spare.
 //
-// It counts the fuse inodes, of all shares together, and at half the limit
-// drops the unused dentries and inodes (drop_caches 2). A fuse inode goes
-// with its last dentry, and its page cache with it: what the shares had
+// It counts the fuse inodes, of all shares together, and near the limit (see
+// first) drops the unused dentries and inodes (drop_caches 2). A fuse inode
+// goes with its last dentry, and its page cache with it: what the shares had
 // cached is read from the host again. Inodes in use (open files, working
 // directories, watches) stay.
 type Inoded struct {
@@ -53,15 +53,24 @@ const (
 	dropCachesFile = "/proc/sys/vm/drop_caches"
 )
 
+// first is the count to drop at when few inodes are in use: three quarters of
+// the limit, as late as is safe, since a drop in a walk that would not have
+// reached the limit only costs time. What is left must hold what a walk at
+// Rate finds in half a second (a count that just missed it, MinWait, and as
+// long again for the drop); a low limit has no room for that: half of it.
+func (d Inoded) first() uint64 {
+	return d.Limit - min(max(d.Limit/4, d.Rate/2), d.Limit/2)
+}
+
 // next is the count to drop at when n inodes are cached and cannot go:
-// half the limit, or above that a quarter of the way from n to the limit,
-// so inodes in use do not cause a drop at every count.
+// first, or above that a quarter of the way from n to the limit, so inodes
+// in use do not cause a drop at every count.
 func (d Inoded) next(n uint64) uint64 {
 	step := d.Limit / 64
 	if n < d.Limit {
 		step = max(step, (d.Limit-n)/4)
 	}
-	return max(d.Limit/2, n+step, 1)
+	return max(d.first(), n+step, 1)
 }
 
 // wait is how long n inodes take at least to grow to at.
@@ -114,7 +123,7 @@ func (d Inoded) Run(ctx context.Context, out io.Writer) {
 		fmt.Fprintf(out, "inoded: cannot count the cached files of the shares, ends: %v\n", err)
 		return
 	}
-	fmt.Fprintf(out, "inoded: keeps the cached files of the shares below %d of %d\n", d.Limit/2, d.Limit)
+	fmt.Fprintf(out, "inoded: keeps the cached files of the shares below %d of %d\n", d.first(), d.Limit)
 	at := d.next(0)
 	fails, drops := 0, 0
 	var lastLog time.Time

@@ -45,6 +45,77 @@ func TestInodedRound(t *testing.T) {
 	round(100, false, 500)
 }
 
+func TestInodedFirst(t *testing.T) {
+	for limit, want := range map[uint64]uint64{
+		1_000_000: 750_000,
+		524_288:   393_216,
+		400_000:   300_000,
+		300_000:   200_000, // 100,000 left: half a second at Rate
+		80_000:    40_000,  // never below half
+	} {
+		if got := NewInoded(limit).first(); got != want {
+			t.Errorf("limit %d: first drop at %d, want %d", limit, got, want)
+		}
+	}
+}
+
+// walk has a walk find files inodes, rate a second, beside inoded, which
+// first counts after phase. It returns the most inodes there were at a drop
+// and the number of drops, which free all.
+func walk(t *testing.T, d Inoded, files, rate uint64, phase time.Duration) (most uint64, drops int) {
+	t.Helper()
+	at := d.next(0)
+	var n, found uint64
+	for wait := phase; ; {
+		step := min(uint64(wait.Seconds()*float64(rate)), files-found)
+		n, found = n+step, found+step
+		fakeInodes(t, int(n))
+		r, err := d.round(&at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.dropped {
+			most, drops = max(most, n), drops+1
+			n, at = 0, d.next(0)
+			r.wait = d.wait(n, at)
+		}
+		if found == files {
+			return most, drops
+		}
+		wait = r.wait
+	}
+}
+
+// The worst case: a walk at Rate whose count just misses the first drop. At
+// the drop there is still room for as much again as it finds in MinWait.
+// (Measured on two cores: 11,000 to 25,000 files a second, so a low limit is
+// tried with 50,000.) A walk that stays below three quarters drops nothing.
+func TestInodedWorstCase(t *testing.T) {
+	fakeRoot(t, nil)
+	write(t, dropCachesFile, "")
+	for _, c := range []struct{ limit, rate uint64 }{
+		{1_000_000, 200_000}, {524_288, 200_000}, {300_000, 200_000}, {200_000, 200_000}, {80_000, 50_000},
+	} {
+		d := NewInoded(c.limit)
+		room := uint64(d.MinWait.Seconds() * float64(c.rate))
+		var worst uint64
+		for phase := time.Duration(0); phase < d.MinWait; phase += 10 * time.Millisecond {
+			most, drops := walk(t, d, 3*c.limit, c.rate, phase)
+			if worst = max(worst, most); drops == 0 {
+				t.Errorf("limit %d: no drop", c.limit)
+			}
+		}
+		if worst+room > c.limit {
+			t.Errorf("limit %d: a drop only at %d, want %d left", c.limit, worst, room)
+		}
+	}
+	for limit, files := range map[uint64]uint64{524_288: 390_000, 1_000_000: 745_000} {
+		if _, drops := walk(t, NewInoded(limit), files, 25_000, 0); drops != 0 {
+			t.Errorf("limit %d, a walk over %d files: %d drops", limit, files, drops)
+		}
+	}
+}
+
 // It counts again before the fastest walk can get from there to the limit.
 func TestInodedWait(t *testing.T) {
 	d := NewInoded(1_000_000)
@@ -115,7 +186,7 @@ func TestInodedCannotDrop(t *testing.T) {
 // found a quarter of what is left; without a walk there is none.
 func TestInodedInUse(t *testing.T) {
 	d := NewInoded(1_000_000)
-	const inUse = 700_000
+	const inUse = 800_000
 	at, n, drops := d.next(0), uint64(inUse), 0
 	for range 100 { // the count stands still
 		if n >= at {
@@ -123,7 +194,7 @@ func TestInodedInUse(t *testing.T) {
 			at = d.next(n)
 		}
 	}
-	if drops != 1 || at != 775_000 {
+	if drops != 1 || at != 850_000 {
 		t.Errorf("standing still: %d drops, next at %d", drops, at)
 	}
 	drops = 0
@@ -134,7 +205,7 @@ func TestInodedInUse(t *testing.T) {
 			at = d.next(n)
 		}
 	}
-	if drops != 13 {
+	if drops != 20 {
 		t.Errorf("a walk: %d drops", drops)
 	}
 }
