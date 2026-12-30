@@ -569,6 +569,9 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 	if err != nil {
 		return err
 	}
+	if err := keepConsole(spec.ConsoleLog); err != nil {
+		return fmt.Errorf("vm %s: keeping its last console log: %w", s.Name, err)
+	}
 	pid, err := vmStart(ctx, spec)
 	if err != nil {
 		return err

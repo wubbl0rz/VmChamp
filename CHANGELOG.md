@@ -18,6 +18,8 @@ section after the version it tags).
   or that has a login of its own, with the command.
 - `vmchamp fork DIR` copies a project into a directory on this host, `--name
   NEW` names the copy (also over ssh and `--from`). More: guide/fork.md.
+- `vmchamp logs --console --previous` shows the console of a vm before its last
+  start: the kernel's last words after a crash. More: guide/logs.md.
 
 ### Changed
 
