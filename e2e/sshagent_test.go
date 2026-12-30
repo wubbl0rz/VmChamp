@@ -151,7 +151,7 @@ func testOwnSSHAgent(t *testing.T, backend string) {
 		if len(all) != before+1 {
 			t.Fatalf("the command that was ended: %d questions, want one more than %d\n%s", len(all), before, indent(notifications()))
 		}
-		if out := m.sh(t, "vmchamp-confirm "+all[len(all)-1][1]); !strings.Contains(out, "run the command again") {
+		if out := m.sh(t, "vmchamp-confirm "+all[len(all)-1][1]); !hasWords(out, "allowed") {
 			t.Errorf("the words after the command ended:\n%s", indent(out))
 		}
 		if out := m.sh(t, signWith(sg)); !strings.Contains(out, "sign=0") || len(code.FindAllString(notifications(), -1)) != before+1 {
