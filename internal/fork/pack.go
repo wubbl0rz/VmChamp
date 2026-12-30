@@ -25,7 +25,7 @@ type Stats struct {
 	Bytes      int64    // of the regular files
 	Skipped    []string // sockets, fifos, devices: not sent (relative paths)
 	Unreadable []string // what the user cannot read (relative paths)
-	Left       []string // files there that fork leaves out (LeftOut), relative
+	Left       []string // files there that fork leaves out (leftOut), relative
 }
 
 // leftOut are the files of a part fork never sends: the logins of Claude Code

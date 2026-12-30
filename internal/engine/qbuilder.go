@@ -650,8 +650,8 @@ func (e *VMEngine) Builder(ctx context.Context) (*QBuilder, error) {
 	return b, nil
 }
 
-// ReleaseHost releases EngineHost once the host's engine is no longer
-// needed; Cli must not be used after. No-op if not held.
+// ReleaseHost releases the HostEngine lock once the host's engine is not
+// needed any longer; Cli must not be used after. No-op if not held.
 func (e *VMEngine) ReleaseHost() {
 	if e.hostUnlock != nil {
 		e.hostUnlock()

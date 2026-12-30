@@ -66,8 +66,8 @@ type Host struct {
 	LoginWarns map[string]string
 }
 
-// SetEngineCaps asks this run's engine what it is (EngineCaps), if h has
-// one: for NestedContainersMisfit and SudoHelp's rootful-engine warning.
+// SetEngineCaps asks this run's engine what it is (EngineCaps), if h has one:
+// for NestedContainersMisfit and the rootful-engine warning on sudo.
 func (h *Host) SetEngineCaps(ctx context.Context) {
 	if h.Engine {
 		h.EngineCaps = engine.EngineCapsOf(ctx)

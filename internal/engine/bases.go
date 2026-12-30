@@ -48,7 +48,7 @@ func basesFile() (string, error) {
 // and two engines' builds of one ref don't outdate each other's machines.
 func BaseEngine(cli *docker.Client) (string, error) { return EngineID(cli) }
 
-// engineIDs are the EngineIDs asked for, by client: a run asks once.
+// engineIDs are the EngineID of each client: a run asks once.
 var engineIDs sync.Map // *docker.Client → string
 
 // EngineID identifies the daemon cli talks to: "docker:<engine-id>", or

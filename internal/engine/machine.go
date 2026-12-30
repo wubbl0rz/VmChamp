@@ -198,7 +198,7 @@ func (e *MachineError) Error() string {
 	return fmt.Sprintf("docker %s: %s", strings.Join(e.Args, " "), e.Message)
 }
 
-// vmLabels are o's SettingLabels plus o.Labels.
+// vmLabels are the labels of o's settings (SettingLabel) plus o.Labels.
 func vmLabels(o UpOptions) map[string]string {
 	labels := map[string]string{
 		SettingLabel("nested"):  strconv.FormatBool(o.Nested),

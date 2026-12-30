@@ -143,8 +143,8 @@ type codexQuestion struct {
 }
 
 // codexAnswer is what codex app-server said to a codexQuestion: a result
-// (ok), or an error and its message. The message stays in the machine: it
-// is only looked at (codexEndedSaid, codexStatusSaid).
+// (ok), or an error and its message, which stays in the machine: it is only
+// looked at (codexEndedSaid).
 type codexAnswer struct {
 	ok      bool
 	message string

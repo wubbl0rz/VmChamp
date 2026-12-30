@@ -31,8 +31,8 @@ const (
 // (ErrFull) until the user decided some.
 const MaxOpen = 10
 
-// DeniedFor is how long a denied rule is not asked for again: a short
-// brake on an agent asking again at once (user, 2026-12-12).
+// DeniedFor is how long a denied rule is not asked for again: a short brake
+// on an agent asking again at once.
 const DeniedFor = 5 * time.Minute
 
 // keepFor is how long a decided ask stays in the file (the last one
@@ -40,7 +40,7 @@ const DeniedFor = 5 * time.Minute
 const keepFor = time.Hour
 
 // NoteUntilStop ends the note of a rule allowed until the machine stops
-// ("asked by NAME · until stop"): StopRules takes such rules out again.
+// ("asked by NAME · until stop"): StripUntilStop takes such rules out again.
 const NoteUntilStop = " · until stop"
 
 // Note is the note of a rule allowed on an ask of machine name.

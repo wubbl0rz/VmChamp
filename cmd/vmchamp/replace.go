@@ -208,7 +208,7 @@ func (r resize) without(key string) resize {
 // String is the changes, e.g. "cpus 2 → 4, memory 4096 → 8192 MiB".
 func (r resize) String() string { return strings.Join(r.what, ", ") }
 
-// labels are the SettingLabels for the new values.
+// labels are the labels (engine.SettingLabel) for the new values.
 func (r resize) labels() map[string]string {
 	l := map[string]string{}
 	for k, v := range map[string]int{"cpus": r.CPUs, "memory": r.MemMiB, "disk": r.DiskGiB} {
@@ -424,9 +424,9 @@ func outdated(p *project.Project, why []string) string {
 	return fmt.Sprintf("%s has updates (%s) · %s", p.Name, strings.Join(why, ", "), ui.Cyan(restartCmd(hereOpt(p))))
 }
 
-// confirmReplace asks before replacing m: Docker's data (plan.DataVolume)
-// and anything installed by hand are lost even with the home on the host.
-// ans answers --yes/--no; without either and no terminal it is an error.
+// confirmReplace asks before replacing m: what replaceLoss names is lost even
+// with the home on the host. ans answers --yes/--no; without either and no
+// terminal it is an error.
 func confirmReplace(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, why []string, ans answer) (bool, error) {
 	switch ans {
 	case answerYes:

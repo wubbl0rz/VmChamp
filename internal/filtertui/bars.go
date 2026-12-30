@@ -34,8 +34,8 @@ func (s scrolled) thumb(h int) (at, size int, ok bool) {
 	return at, size, true
 }
 
-// barRunes are the scrollbar's track and thumb: the box's own line,
-// and a heavy one (without colour the thumb still shows).
+// The scrollbar's track and thumb: the box's own line, and a heavy one
+// (without colour the thumb still shows).
 const (
 	trackRune = "│"
 	thumbRune = "┃"

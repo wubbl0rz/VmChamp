@@ -20,8 +20,8 @@ const (
 	qemuPidFile = "qemu.pid"
 	qmpSockFile = "qmp.sock"
 	qemuErrFile = "qemu.err"
-	// statsQMPFile is a second QMP socket, for the stats (vmGuestMem):
-	// QMP serves one client at a time, and the first is Stop's.
+	// statsQMPFile is a second QMP socket, for the stats (guestMem): QMP
+	// serves one client at a time, and the first is Stop's.
 	statsQMPFile = "qmp-stats.sock"
 	// usbQMPFile is a third, for the USB devices (VMSyncUSB), on a vm
 	// with VMSpec.USB only.

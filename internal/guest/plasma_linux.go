@@ -173,8 +173,7 @@ func plasmaState(unit string) map[string]string {
 func plasmaUp() bool { return waylandUp(runtimeDir()) || xDisplay(xSocketDir) != "" }
 
 // waylandUp tells whether a Wayland socket (wayland-N) in dir takes
-// connections. KWin takes the first free name, not always wayland-0
-// (live test 2026-12-17: wayland-1).
+// connections. KWin takes the first free name, not always wayland-0.
 func waylandUp(dir string) bool { return waylandSocket(dir) != "" }
 
 // waylandSocket is the name of the first Wayland socket (wayland-N) in

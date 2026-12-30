@@ -24,9 +24,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// netAskView answers a net ask: the ask as recorded, or refused and
-// why. No notice goes to the user (too many notices, user 2026-12-11):
-// the agent tells them in its reply; status and ls show the open asks.
+// netAskView answers a net ask: the ask as recorded, or refused and why. No
+// notice goes to the user (too many): the agent tells them in its reply;
+// status and ls show the open asks.
 func netAskView(_ context.Context, p *project.Project, req bridge.Request, now time.Time) (*guest.NetAsk, error) {
 	refuse := func(rule, why string) (*guest.NetAsk, error) {
 		return &guest.NetAsk{Rule: rule, State: guest.AskRefused, Reason: why}, nil
