@@ -26,12 +26,12 @@ import (
 // maxFrame is the largest frame taken from the VM.
 const maxFrame = 128 << 10
 
-// link is the stack's NIC: its frames go to the VM on one stream in
-// QEMU's -netdev stream framing (a 4-byte big-endian length, then the
-// Ethernet frame), the VM's come from it. The stack answers as the
-// gateway's MAC for every address (spoofing); ARP replies only for the
-// gateway and the virtual addresses leave. The VM's IPv4 packets and
-// ARP messages come only from its own address (audit VV-4).
+// link is the stack's NIC: its frames go to the VM on one stream in QEMU's
+// -netdev stream framing (a 4-byte big-endian length, then the Ethernet
+// frame), the VM's come from it. The stack answers for every address
+// (spoofing); ARP replies only for the gateway and the virtual addresses
+// leave. The VM's IPv4 packets and ARP messages come only from its own
+// address (audit VV-4).
 type link struct {
 	mtu     uint32
 	mac     tcpip.LinkAddress
@@ -52,12 +52,11 @@ type link struct {
 	wbuf   []byte // without writev: the frames copied into one write
 }
 
-// newLink makes the link of the gateway mac, answering ARP for the
-// addresses ours accepts (asked at each reply: the host alias comes and
-// goes with the network mode). It takes only the VM's frames from its
-// address src, and DHCP's from 0.0.0.0; forged, if set, is told of the
-// others it drops. divert, if set, takes IPv4 packets from the VM first
-// (true: taken).
+// newLink makes the link of the gateway mac, answering ARP for the addresses
+// ours accepts (asked at each reply: the host alias comes and goes with the
+// network mode). It takes only the VM's frames from its address src, and
+// DHCP's from 0.0.0.0; forged, if set, is told of the others. divert, if set,
+// takes IPv4 packets from the VM first (true: taken).
 func newLink(mtu uint32, mac tcpip.LinkAddress, src tcpip.Address, ours func(tcpip.Address) bool, divert func(*stack.PacketBuffer) bool, forged func(tcpip.Address, string)) *link {
 	return &link{mtu: mtu, mac: mac, src: src, arpOK: ours, divert: divert, forged: forged}
 }
@@ -361,11 +360,10 @@ func (l *link) receive(v *buffer.View) {
 	}
 }
 
-// source checks the source address of the VM's packet b of protocol
-// proto: an IPv4 packet must come from l.src (a DHCP client's from
-// 0.0.0.0 to the server's port), an ARP message's sender be l.src (or
-// 0.0.0.0, a probe). Other protocols the stack does not take anyway.
-// Not ok: drop it; src and what say what it was.
+// source checks the source address of the VM's packet b of protocol proto: an
+// IPv4 packet must come from l.src (a DHCP client's from 0.0.0.0), an ARP
+// message's sender be l.src (or 0.0.0.0, a probe). Other protocols the stack
+// does not take anyway. Not ok: drop it; src and what say what it was.
 func (l *link) source(proto tcpip.NetworkProtocolNumber, b []byte) (src tcpip.Address, what string, ok bool) {
 	switch proto {
 	case header.IPv4ProtocolNumber:
