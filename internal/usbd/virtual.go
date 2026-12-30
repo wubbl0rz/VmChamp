@@ -7,10 +7,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/usbip"
 )
 
-// Virtual is a Backend in software: the tests' Mac, with a serial port
-// (usbip.ACM) at VirtualLocation, a keyboard (never captured) at
-// VirtualKeyboard, two sticks (usbip.Stick) and a device whose capture
-// fails. Plug and Unplug change the serial port.
+// Virtual is a Backend in software: the tests' Mac, with a serial port at
+// VirtualLocation, a keyboard (never captured) at VirtualKeyboard, two sticks
+// and a device whose capture fails. Plug and Unplug change the serial port.
 type Virtual struct {
 	mu      sync.Mutex
 	devs    map[uint32]Dev
