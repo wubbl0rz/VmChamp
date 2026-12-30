@@ -23,13 +23,10 @@ type Keyed struct {
 	From, To string
 }
 
-// keyedFiles are the project's paths its key names, by what they are:
-// all of them but the locks (the cache dir's machine and bridge locks
-// are made anew; rm --leftovers lists an old one), settings first.
-// Fork sends the settings, the rules, the custom setup and the home of
-// them; the rest is
-// this host's (the record of refusals, the git hooks seen,
-// the logs).
+// keyedFiles are the project's paths its key names, by what they are,
+// settings first; not the locks, which are made anew. Fork sends the
+// settings, the rules, the custom setup and the home of them; the rest is
+// this host's.
 func keyedFiles(p *project.Project) []struct {
 	what string
 	path func() (string, error)
@@ -97,11 +94,10 @@ func (c *Conflict) Error() string {
 	return fmt.Sprintf("%s has a project of its own already (%s)", c.Dir, strings.Join(c.Taken, ", "))
 }
 
-// Rekey moves the files of the project from (RekeyPlan) to the names of
-// the project to, and rewrites its settings for to's directory
-// (settings.Rekeyed: the name stays, name). The settings go last: until
-// then vmchamp sees the project where it was. An error undoes what it
-// did. It returns what it moved, by what.
+// Rekey moves the files of the project from (RekeyPlan) to the names of the
+// project to, and rewrites its settings for to's directory. The settings go
+// last: until then vmchamp sees the project where it was. An error undoes
+// what it did. It returns what it moved, by what.
 func Rekey(from, to *project.Project, name string) ([]string, error) {
 	plan, err := RekeyPlan(from, to)
 	if err != nil {
