@@ -1,20 +1,17 @@
-// Package hostgit runs git on the host for vmchamp (security audit
-// HF-3). A project directory may have been mounted into a machine, so
-// its .git/hooks and .git/config are the machine's. git on the host runs
-// hooks, core.fsmonitor, filter drivers, ext:: remotes and whatever an
-// insteadOf rewrites a URL to; vmchamp's git must not.
+// Package hostgit runs git on the host for vmchamp (security audit HF-3). A
+// project directory may have been mounted into a machine, so its .git/hooks
+// and .git/config are the machine's. git on the host runs hooks,
+// core.fsmonitor, filter drivers, ext:: remotes and whatever an insteadOf
+// rewrites a URL to; vmchamp's git must not.
 //
-// So every git vmchamp runs on the host is Command's: with Safe (no
-// hooks, no fsmonitor, no transport but ssh); remotes are given as URLs,
-// never by name (whose url, pushurl, uploadpack, receivepack and vcs the
-// repo's config sets); and CheckConfig first refuses a repo whose own
-// config sets what -c cannot take back (filter drivers, textconv,
-// includes, another work tree, URL rewrites).
+// So every git vmchamp runs on the host is Command's, with Safe; remotes are
+// given as URLs, never by name (the repo's config sets their url, uploadpack,
+// vcs, …); and CheckConfig first refuses a repo whose own config sets what -c
+// cannot take back.
 //
-// The user's own git on the host is not vmchamp's to guard: it runs
-// hooks a machine wrote. vmchamp warns when such entries are new or
-// changed (Scan, Diff); setting clone is the safe mode
-// (docs/dev/host-trust.md).
+// The user's own git on the host is not vmchamp's to guard: vmchamp warns
+// when such entries are new or changed (Scan, Diff); setting clone is the
+// safe mode (docs/dev/host-trust.md).
 package hostgit
 
 import (
@@ -37,15 +34,13 @@ var Safe = []string{
 	"-c", "protocol.ext.allow=never",
 }
 
-// subFlags are the options Command puts right after these subcommands.
-// A submodule's own config (.git/modules/NAME/config) is the machine's
-// too, and CheckConfig does not read it: status would run its clean
-// filters (git status in each submodule), fetch and push go into
-// submodules on demand. Per-submodule settings (submodule.NAME.ignore,
-// .fetchRecurseSubmodules, also from .gitmodules) win over a -c, the
-// command line wins over them. push.gpgSign with gpg.program in the
-// repo's config would run that program as soon as the receiving end
-// (the machine's repo) asks for a push certificate.
+// subFlags are the options Command puts right after these subcommands. A
+// submodule's own config (.git/modules/NAME/config) is the machine's too, and
+// CheckConfig does not read it: status would run its clean filters, fetch and
+// push go into submodules on demand. Per-submodule settings win over a -c,
+// the command line wins over them. push.gpgSign with gpg.program in the
+// repo's config would run that program as soon as the receiving end (the
+// machine's repo) asks for a push certificate.
 var subFlags = map[string][]string{
 	"status": {"--ignore-submodules=all"},
 	"fetch":  {"--no-recurse-submodules"},
@@ -68,21 +63,18 @@ func Command(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// risky are the config keys that make git run a program or work on
-// other files, and that no -c option can unset: filter drivers (status
-// runs clean filters), diff textconv and external diff, merge drivers,
-// includes (more of the same from a file of the machine's), another
-// work tree or alternate refs command, URL rewrites (insteadOf
-// applies to URLs on the command line too), and a remote named like a
-// URL: git takes the remote of that name for a URL given on the command
-// line (machineURL's "ALIAS:/work"), with its url, pushurl and vcs. A
-// name with ":" is none git remote add takes.
+// risky are the config keys that make git run a program or work on other
+// files, and that no -c option can unset: filter drivers, diff textconv and
+// external diff, merge drivers, includes, another work tree or alternate refs
+// command, URL rewrites (insteadOf applies to URLs on the command line too),
+// and a remote named like a URL: git takes the remote of that name for a URL
+// on the command line (machineURL's "ALIAS:/work"), with its url, pushurl and
+// vcs. A name with ":" is none git remote add takes.
 const risky = `^(filter\.|diff\..*\.(textconv|command)$|merge\..*\.driver$|include\.|includeif\.|core\.(worktree|alternaterefscommand)$|url\.|remote\..*:)`
 
-// CheckConfig refuses the repo at dir when its own config (scope local
-// or worktree, the files in its git dir, which a machine may have
-// written) sets a risky key. The user's global and system config are
-// the user's: not looked at.
+// CheckConfig refuses the repo at dir when its own config (scope local or
+// worktree, which a machine may have written) sets a risky key. The user's
+// global and system config are not looked at.
 func CheckConfig(ctx context.Context, dir string) error {
 	cmd := Command(ctx, dir, "config", "--show-scope", "--name-only", "--get-regexp", risky)
 	var stderr strings.Builder
