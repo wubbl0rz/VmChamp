@@ -92,8 +92,11 @@ func kernelStarted(t *ui.Task, p *project.Project, m *engine.Machine, before eng
 	}
 }
 
-// kernelFailedText is of a kernel that did not boot.
+// kernelFailedText is of a kernel that did not boot or was refused.
 func kernelFailedText(i engine.KernelInfo) string {
+	if i.Refused != "" {
+		return "the kernel " + i.Failed + " in the machine is refused, it keeps " + i.Now + ": " + i.Refused
+	}
 	return "the kernel " + i.Failed + " did not get to a login, the machine keeps " + i.Now
 }
 
@@ -121,10 +124,14 @@ func kernelLine(i engine.KernelInfo, running, verbose bool) string {
 	return ""
 }
 
-// kernelItems is status's warning of a kernel that did not boot.
+// kernelItems is status's warning of such a kernel.
 func kernelItems(i engine.KernelInfo) []check.Item {
 	if i.Failed == "" {
 		return nil
 	}
-	return []check.Item{{Status: check.Warn, Label: "kernel", Detail: kernelFailedText(i), Hint: "less " + shq.Word(i.Console) + " · its console"}}
+	it := check.Item{Status: check.Warn, Label: "kernel", Detail: kernelFailedText(i)}
+	if i.Console != "" {
+		it.Hint = "less " + shq.Word(i.Console) + " · its console"
+	}
+	return []check.Item{it}
 }

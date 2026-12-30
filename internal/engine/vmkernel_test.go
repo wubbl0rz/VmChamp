@@ -118,6 +118,10 @@ func TestReceiveKernel(t *testing.T) {
 				if len(ents) != 0 {
 					t.Errorf("left %v", ents)
 				}
+				_, refused := errors.AsType[refusedKernel](err)
+				if want := c.g != good; refused != want {
+					t.Errorf("refused for good: %v, want %v", refused, want)
+				}
 				return
 			}
 			if err != nil {

@@ -65,7 +65,7 @@ func TestBaseDockerfile(t *testing.T) {
 		t.Errorf("does not parse: %v\n%s", err, df)
 	}
 	// The vm step's apt-get clean deletes the package cache too: it is made again.
-	if vm, _ := BaseDockerfile(p, Debian, Host{}, true); !strings.Contains(vm, VMKernel) ||
+	if vm, _ := BaseDockerfile(p, Debian, Host{}, true); !strings.Contains(vm, VMKernelPath) ||
 		strings.Count(vm, "apt-get clean && apt-cache gencaches >/dev/null") != 2 {
 		t.Errorf("the vm base does not make apt's package cache again after each apt-get clean:\n%s", vm)
 	}

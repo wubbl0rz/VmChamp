@@ -109,7 +109,8 @@ func parseGuestKernel(line string) (guestKernel, error) {
 type vmKernels struct {
 	Now  *vmKernel `json:"now,omitempty"`  // got to a login, nil the one it was made with
 	Next *vmKernel `json:"next,omitempty"` // for the next start
-	// Failed is a Next that got to no login where Now did.
+	// Failed is a Next that got to no login where Now did, or a kernel
+	// checkKernel refused.
 	Failed *vmKernel `json:"failed,omitempty"`
 }
 
@@ -119,6 +120,7 @@ type vmKernel struct {
 	Release string `json:"release"`
 	Sum     string `json:"sum"` // guestKernel.KernelSum
 	Made    int64  `json:"made"`
+	Refused string `json:"refused,omitempty"` // why, if Failed without a boot
 }
 
 // is tells whether k is the kernel g, made at the same time.
@@ -189,8 +191,9 @@ func (k vmKernels) now(dir string) (kernel, initrd string) {
 type KernelInfo struct {
 	Now     string // the release it runs, or ran last
 	Next    string // the one of its next start
-	Failed  string // one that got to no login
-	Console string // that boot's console
+	Failed  string // one that got to no login or was refused
+	Refused string // why, if refused
+	Console string // else that boot's console
 }
 
 // KernelOf is m's KernelInfo, from the host's files alone.
@@ -217,7 +220,10 @@ func KernelOf(m *Machine) KernelInfo {
 		i.Next = k.Next.Release
 	}
 	if k.Failed != nil {
-		i.Failed, i.Console = k.Failed.Release, filepath.Join(dir, vmKernelConsole)
+		i.Failed, i.Refused = k.Failed.Release, k.Failed.Refused
+		if i.Refused == "" {
+			i.Console = filepath.Join(dir, vmKernelConsole)
+		}
 	}
 	return i
 }
@@ -373,6 +379,13 @@ func (VMBackend) TakeKernel(ctx context.Context, name string) (string, error) {
 		return SSHRun(ctx, t, SSHRunOptions{ExecOptions: ExecOptions{Command: []string{plan.VMKernelPath, "--send"}, Stdout: w, Stderr: io.Discard}})
 	}
 	next, err := receiveKernel(ctx, dir, arch, g, send)
+	if re, ok := errors.AsType[refusedKernel](err); ok {
+		// Not asked for again every time.
+		k.Failed = &vmKernel{Release: g.Release, Sum: g.KernelSum, Made: g.Made, Refused: re.Error()}
+		if serr := k.save(dir); serr != nil {
+			return "", serr
+		}
+	}
 	if err != nil {
 		return "", fmt.Errorf("taking the kernel %s of %s: %w", g.Release, name, err)
 	}
@@ -383,6 +396,9 @@ func (VMBackend) TakeKernel(ctx context.Context, name string) (string, error) {
 	}
 	return next.Release, nil
 }
+
+// refusedKernel: all of it came, but it is no kernel to boot.
+type refusedKernel struct{ error }
 
 // receiveKernel writes what send streams, g's kernel and then its initrd, to
 // a new dir in the machine dir dir. Until all of it is there and checked, it
@@ -424,11 +440,11 @@ func receiveKernel(ctx context.Context, dir, arch string, g guestKernel, send fu
 	}
 	if arch == "arm64" {
 		if err := unpackArm64Kernel(kernel); err != nil {
-			return nil, err
+			return nil, refusedKernel{err}
 		}
 	}
 	if err := checkKernel(kernel, arch, g.Release); err != nil {
-		return nil, err
+		return nil, refusedKernel{err}
 	}
 	for _, p := range []string{kernel, initrd, tmp} {
 		if err := syncPath(p); err != nil {

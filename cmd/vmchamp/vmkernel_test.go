@@ -41,6 +41,13 @@ func TestKernelLine(t *testing.T) {
 	}
 }
 
+func TestKernelRefused(t *testing.T) {
+	is := kernelItems(engine.KernelInfo{Now: "6.1", Failed: "6.2", Refused: "no x86 kernel (bzImage)"})
+	if len(is) != 1 || is[0].Detail != "the kernel 6.2 in the machine is refused, it keeps 6.1: no x86 kernel (bzImage)" || is[0].Hint != "" {
+		t.Errorf("%+v", is)
+	}
+}
+
 // kernelBackend is a backend whose machine has the kernels of news, one a look.
 type kernelBackend struct {
 	engine.VMBackend
