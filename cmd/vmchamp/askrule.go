@@ -1,11 +1,10 @@
 package main
 
-// askrule: an agent in the machine asks for a network rule
-// (vmchamp-info filter ask); the bridge checks it and records it (package
-// asks), the user decides in vmchamp filter. The machine is not trusted:
-// it gets only narrow rules asked (egress.Rule.Wide), at most
-// asks.MaxOpen open at once, a denied one not again for asks.DeniedFor,
-// and never changes a rule.
+// askrule: an agent in the machine asks for a network rule (vmchamp-info
+// filter ask); the bridge checks and records it (package asks), the user
+// decides in vmchamp filter. The machine is not trusted: it gets only narrow
+// rules asked (egress.Rule.Wide), few at once, a denied one not again for a
+// while.
 
 import (
 	"context"

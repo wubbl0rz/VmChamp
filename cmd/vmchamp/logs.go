@@ -587,8 +587,7 @@ func shortLine(l string, limit int) string {
 
 // pageLogs shows sources in full, through the pager on a terminal. Escape
 // sequences written by the machine are stripped unless raw, also into pipes,
-// as `vmchamp logs --console | less -R` reaches a terminal too. Output
-// sources are read before the pager starts, so a missing one is an error.
+// as `vmchamp logs --console | less -R` reaches a terminal too.
 func pageLogs(ctx context.Context, p *project.Project, sources []logSource, raw bool) error {
 	// One option asked for (--builder: two logs): none of them there is an
 	// error.
@@ -810,8 +809,8 @@ type machineLister func(ctx context.Context) (ms []engine.Machine, err, cerr err
 
 // machineThere reports whether p's machine exists on either backend. A
 // backend that failed to answer is an error, not a removed machine; the host
-// engine's error counts only for a host-engine backend, so an unreachable
-// docker does not stop following a VM's logs.
+// engine's counts only for a host-engine backend, so an unreachable docker
+// does not stop following a VM's logs.
 func machineThere(p *project.Project, backend string, list machineLister) func(ctx context.Context) (bool, error) {
 	return func(ctx context.Context) (bool, error) {
 		ms, err, cerr := list(ctx)
@@ -851,22 +850,19 @@ func followLogs(ctx context.Context, w, stderr io.Writer, files []logFile, there
 }
 
 // followMachines works like tail -F: it prints the last logsTail lines of
-// each file, then new lines until ctx is done. A missing or recreated file
-// is read from its start; at a rotation the old file's rest comes first. One
+// each file, then new lines until ctx is done. A missing or recreated file is
+// read from its start; at a rotation the old file's rest comes first. One
 // loop reads all files of all groups, so lines of two logs never mix; a
 // partial line waits until its file stays quiet for a poll.
 //
-// columns: several machines, each line after its machine's name column
-// (machineColumn), the machines in their palette colours in the order they
-// came, the column as wide as the longest name so far (a longer one widens
-// it from then on).
+// columns: several machines, each line after its machine's name column, as
+// wide as the longest name so far.
 //
-// A group's there, if set, is asked every logsMachinePoll and when one of
-// its logs vanishes. Once the machine was seen and is gone, its logs are
-// printed to their end and left. When no group with a there is left,
-// followMachines returns nil, unless more is set: then it asks more for new
-// machines every logsMachinePoll and goes on until ctx is done. Errors from
-// there count as "not seen".
+// A group's there, if set, is asked every logsMachinePoll and when one of its
+// logs vanishes. Once the machine was seen and is gone, its logs are printed
+// to their end and left. When no group with a there is left, followMachines
+// returns nil, unless more is set: then it asks more for new machines and
+// goes on until ctx is done. Errors from there count as "not seen".
 //
 // Outputs (logFile.out) are followed concurrently by followOutput, through
 // lockedWriter so lines stay whole.
@@ -1119,11 +1115,10 @@ func followMachines(ctx context.Context, w, stderr io.Writer, groups []logGroup,
 	}
 }
 
-// followOutput follows f's output like followMachines a file, through pw
-// (its label before each line). When the machine stops or is missing, it
-// retries every logsMachinePoll from the last line's time (stampWriter), so
-// a restarted machine's boot shows. Each reason for no output goes to
-// stderr once.
+// followOutput follows f's output like followMachines a file, through pw.
+// When the machine stops or is missing, it retries every logsMachinePoll from
+// the last line's time (stampWriter), so a restarted machine's boot shows.
+// Each reason for no output goes to stderr once.
 func followOutput(ctx context.Context, stderr io.Writer, f logFile, pw *plainWriter) {
 	sw := &stampWriter{w: pw}
 	o := engine.OutputOptions{Tail: logsTail, Follow: true, Timestamps: true}

@@ -66,9 +66,8 @@ func projectDistro(p *project.Project) *plan.Distro {
 }
 
 // groupSources are the group levels for a machine of distro d (nil: no
-// @distro): vmchamp's, the global groups file and every feature's (a name
-// means the same everywhere). The last two are watched, so a running
-// netd applies changes at once.
+// @distro): vmchamp's, the global groups file and every feature's. The last
+// two are watched, so a running netd applies changes at once.
 func groupSources(d *plan.Distro, groupsFile, featuresDir string) []egress.GroupSource {
 	own := ""
 	if d != nil {
@@ -81,10 +80,9 @@ func groupSources(d *plan.Distro, groupsFile, featuresDir string) []egress.Group
 	}
 }
 
-// featureSource is the groups of the built-in and the user's features in
-// dir, reread on change. If a user feature fails to read, the last fully
-// good groups stay in force (before any: those that did read), with a
-// GroupsFileError.
+// featureSource is the groups of the built-in and the user's features in dir,
+// reread on change. If a user feature fails to read, the last fully good
+// groups stay in force (before any: those that did read).
 func featureSource(dir string) egress.GroupSource {
 	var (
 		good   []egress.Group

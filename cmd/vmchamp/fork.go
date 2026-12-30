@@ -1,9 +1,8 @@
 package main
 
-// vmchamp fork copies a project to another host over ssh, to the vmchamp
-// there (internal fork-receive, package fork), or into a directory on this
-// one (forkdir.go); the source stays as is.
-// Hidden for now: not in the overview, nor offered as a command in completion.
+// vmchamp fork copies a project to the vmchamp on another host over ssh
+// (package fork), or into a directory on this one (forkdir.go). Hidden for
+// now: not in the overview, nor offered as a command in completion.
 
 import (
 	"context"
@@ -397,9 +396,9 @@ func (f *forkSrc) bytes() int64 {
 }
 
 // forkSource collects what fork sends to dirRaw (as written after host:):
-// settings, rules, the global groups and own features they use, and the
-// parts (home, and directory unless noDir). Unreadable files are refused
-// here, with the fix.
+// settings, rules, the global groups and own features they use, and the parts
+// (home, and directory unless noDir). Unreadable files are refused here, with
+// the fix.
 func forkSource(p *project.Project, dirRaw string, noDir bool) (*forkSrc, error) {
 	sp, err := p.SettingsFile()
 	if err != nil {

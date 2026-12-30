@@ -17,15 +17,15 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// editCustom lets the user edit p's custom setup in the editor (edit,
-// runEditor in a terminal) and says on w how it ended, in one line:
+// editCustom lets the user edit p's custom setup in the editor (edit) and
+// says on w how it ended, in one line:
+//
 //   - closed unchanged (or the editor failed): nothing saved;
 //   - changed and good: saved, put in place of the file at once;
-//   - changed and not good (custom.Check): the editor again, the error
-//     at the top as comments; closed unchanged then: the previous one
-//     stays;
-//   - emptied: the template, in the editor again with resetLines at
-//     the top and a line on w; closed so: saved.
+//   - changed and not good (custom.Check): the editor again, the error at the
+//     top as comments; closed unchanged then: the previous one stays;
+//   - emptied: the template, in the editor again with resetLines at the top;
+//     closed so: saved.
 func editCustom(ctx context.Context, w io.Writer, p *project.Project, edit func(path string) error) error {
 	path, err := p.SafeCustomFile()
 	if err != nil {
@@ -98,10 +98,8 @@ func writeCustom(path, text string) error {
 	return os.Rename(tmp, path)
 }
 
-// customSaved is the line that says what a saved custom setup sc means
-// (text) for the next start, against old (oldErr: the file did not
-// parse). A run_layer emptied makes a new machine too (without its
-// layer).
+// customSaved is the line that says what a saved custom setup sc means (text)
+// for the next start, against old (oldErr: the file did not parse).
 func customSaved(old custom.Script, oldErr error, text string, sc custom.Script) string {
 	lh, uh := custom.Hash(sc.LayerBody), custom.Hash(sc.UserBody)
 	layer := oldErr != nil || custom.Hash(old.LayerBody) != lh

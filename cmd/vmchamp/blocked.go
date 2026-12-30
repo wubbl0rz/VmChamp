@@ -1,9 +1,8 @@
 package main
 
 // What network mode filtered refused (package blocks), with the rule that
-// would allow each, for the filter view and unattended blocked. Read live
-// from netd's control socket, else from the file netd saves (polled when
-// the view follows it).
+// would allow each. Read live from netd's control socket, else from the file
+// netd saves.
 
 import (
 	"context"

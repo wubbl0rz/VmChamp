@@ -36,9 +36,8 @@ type deviceState struct {
 }
 
 // watchDevices keeps the running machine's USB devices those the setting
-// devices picks (usb.Pick) until ctx ends. Each change goes to the log
-// (say) and the record vmchamp status shows; no notice goes to the user
-// (too many notices, user 2026-12-11).
+// devices picks (usb.Pick) until ctx ends. Each change goes to the log (say)
+// and the record vmchamp status shows; no notice goes to the user (too many).
 func watchDevices(ctx context.Context, b engine.Backend, p *project.Project, say func(string, ...any)) {
 	file, err := p.DevicesFile()
 	if err != nil {

@@ -17,12 +17,11 @@ import (
 )
 
 // Without clone the project dir is mounted read-write, .git with it: a
-// program in the machine can plant hooks and config that the user's own
-// git on the host runs later. vmchamp's own git is safe (hostgit); for the
-// user's, start (before the session), stop and turning clone on scan .git
-// (hostgit.Scan) and warn of entries new or changed since the last scan,
-// which p.GitSeenFile records; while the machine runs, the bridge watches
-// (gitwatch.go).
+// program in the machine can plant hooks and config that the user's own git
+// on the host runs later. start (before the session), stop and turning clone
+// on scan .git (hostgit.Scan) and warn of entries new or changed since the
+// last scan, which p.GitSeenFile records; while the machine runs, the bridge
+// watches (gitwatch.go).
 
 // gitMounts tells whether m mounts p's dir: not scratch, not cloned (as
 // the machine was made, not as the settings say now).
@@ -30,10 +29,9 @@ func gitMounts(p *project.Project, m *engine.Machine) bool {
 	return p.Dir != "" && m != nil && m.Labels[engine.SettingLabel("clone")] != "true"
 }
 
-// gitCheck scans p's .git and records what it found. could: a machine
-// could write it since the last scan, so entries new or changed since
-// then are warned of on w; else (cloned) the record is only brought up to
-// date: what changed then was the user's.
+// gitCheck scans p's .git and records what it found. could: a machine could
+// write it since the last scan, so entries new or changed since then are
+// warned of on w; else (cloned) what changed was the user's.
 func gitCheck(ctx context.Context, w io.Writer, p *project.Project, could bool) {
 	if p.Dir == "" {
 		return
@@ -59,9 +57,9 @@ func gitCheck(ctx context.Context, w io.Writer, p *project.Project, could bool) 
 }
 
 // startGitCould is gitCheck's could at start: whether a machine could have
-// written p's .git. One made by this start (made) wrote nothing yet: with
-// no record, the first check only records what is there (the repo's own
-// hooks, husky's say), so a new project starts without a warning.
+// written p's .git. One made by this start (made) wrote nothing yet: with no
+// record, the first check only records what is there (husky's hooks, say), so
+// a new project starts without a warning.
 func startGitCould(p *project.Project, m *engine.Machine, made bool) bool {
 	return gitMounts(p, m) && !(made && !gitRecorded(p))
 }

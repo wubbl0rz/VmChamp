@@ -210,9 +210,9 @@ func forkProjectAt(m *fork.Manifest, pl *fork.Place) *project.Project {
 }
 
 // takeMounts sets which mounts of p its copy in dir ("" scratch) gets: those
-// a start of p and one of the copy take. The others are left out, with why.
-// Their real paths are p's record's: else a link that a machine changed since
-// they were added would count as new, and right, for the copy (mounts.Pin).
+// a start of p and one of the copy take. Their real paths are p's record's:
+// else a link that a machine changed since they were added would count as
+// right for the copy (mounts.Pin).
 func (f *forkSrc) takeMounts(p *project.Project, dir string) error {
 	own := f.s.MountEntries()
 	if len(own) == 0 {
@@ -299,9 +299,8 @@ func gitLinked(dir string) bool {
 }
 
 // forkRemote points the remote vmchamp of a cloned project's copy at the
-// copy's machine: it came with .git and names the source's, where the
-// user's git push vmchamp would go until the first start. A failure is
-// left to that start, which sets it too.
+// copy's machine: it came with .git and names the source's, where the user's
+// git push vmchamp would go until the first start, which sets it too.
 func forkRemote(ctx context.Context, m *fork.Manifest, pl *fork.Place) {
 	if m == nil || pl == nil || m.Scratch || m.NoDir || gitLinked(pl.Dir) {
 		return

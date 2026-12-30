@@ -19,12 +19,11 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// replaceReasons says why m needs a new machine (why), and which changes
-// a stopped machine can take in place (rs). A new machine is needed for a
+// replaceReasons says why m needs a new machine (why), and which changes a
+// stopped machine can take in place (rs). A new machine is needed for a
 // different hash (plan.MachineHash), a fresh image ("" if none), a smaller
-// disk or a setting engine.Resizable rejects. A new base alone does not
-// count while plan.MachineRev stays; ssh key and git identity are set on
-// every start (plan.Setup).
+// disk or a setting engine.Resizable rejects. A new base alone does not count
+// while plan.MachineRev stays.
 func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh string) (why []string, rs resize) {
 	if m.Backend != s.Backend {
 		// A new backend means a new machine; nothing else matters.
@@ -266,8 +265,8 @@ type settleActions struct {
 
 // settle decides whether start replaces p's machine m (true). A running
 // machine is left alone with a warning. A stopped one is resized without
-// asking; a refused resize changes nothing (the next start retries) and
-// becomes a replace reason, asked like any other.
+// asking; a refused resize changes nothing and becomes a replace reason,
+// asked like any other.
 func settle(p *project.Project, m *engine.Machine, why []string, rs resize, replace bool, a settleActions) (bool, error) {
 	switch {
 	case m.Alive() && len(why) > 0:

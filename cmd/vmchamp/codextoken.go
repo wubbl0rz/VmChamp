@@ -1,15 +1,12 @@
 package main
 
 // vmchamp internal guest codexauth: the machine side of vmchamp auth codex
-// (package codexauth), run by the host as the user of the machine, never
-// as root, as claudeauth's (authtoken.go). refresh, check, setup, update
-// and version run in the login machine: refresh has Codex renew its login,
-// check asks it whether the login is active (its exit code says it), both
-// over `codex app-server` (codexServerAsk), with no model request; setup
-// installs Codex with mise, update updates it (both only while the host
-// opened the temporary rules). look, install (the token on stdin) and
-// remove run in the machines with auth = codex: look says what the login
-// file holds, without a secret. vmchamp itself calls no OpenAI endpoint.
+// (package codexauth), run by the host as the user of the machine, never as
+// root, as claudeauth's (authtoken.go). refresh, check, setup, update and
+// version run in the login machine, the first two over `codex app-server`
+// (codexServerAsk) with no model request; look, install (the token on stdin)
+// and remove in the machines with auth = codex. vmchamp itself calls no
+// OpenAI endpoint.
 
 import (
 	"bufio"
@@ -131,9 +128,9 @@ func codexFind(home string) (codex string, env []string, err error) {
 }
 
 // The two questions to codex app-server: codexRefreshAsk makes Codex renew
-// its login now (new access token, the refresh token rotated), whatever
-// the token's age; codexCheckAsk reads the plan's rate limits, a call to
-// OpenAI that a login ended there fails. Neither is a model request.
+// its login now, whatever the token's age; codexCheckAsk reads the plan's
+// rate limits, a call to OpenAI that a login ended there fails. Neither is a
+// model request.
 var (
 	codexRefreshAsk = codexQuestion{"account/read", map[string]any{"refreshToken": true}}
 	codexCheckAsk   = codexQuestion{"account/rateLimits/read", nil}
@@ -153,15 +150,13 @@ type codexAnswer struct {
 	message string
 }
 
-// codexServerAsk is the whole of vmchamp's use of Codex's app-server
-// protocol (experimental there; tried with Codex 0.174.0): it runs
-// `codex app-server` in dir (JSON-RPC on stdio, a JSON object per line),
-// sends initialize, initialized and q with the id 2, and reads lines until
-// the one with that id. Then it closes Codex's stdin and ends it. What
-// Codex prints on stderr is dropped (an ERROR about bubblewrap, always);
-// the result itself is dropped too (account/read's holds the account's
-// email): only that there was one comes back. One small part on purpose:
-// replace it when Codex changes.
+// codexServerAsk is the whole of vmchamp's use of Codex's app-server protocol
+// (experimental there; tried with Codex 0.174.0): it runs `codex app-server`
+// in dir (JSON-RPC on stdio, an object per line), sends initialize,
+// initialized and q with the id 2, reads lines until the one with that id,
+// and ends it. The result itself is dropped (account/read's holds the
+// account's email): only that there was one comes back. One small part on
+// purpose: replace it when Codex changes.
 func codexServerAsk(ctx context.Context, codex string, env []string, dir string, q codexQuestion) (codexAnswer, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -247,18 +242,14 @@ func codexServerAsk(ctx context.Context, codex string, env []string, dir string,
 }
 
 // codexEndedWords are Codex 0.174.0's words for a login that was ended at
-// OpenAI: a 401 from the backend (seen after a logout: "failed to fetch
-// codex rate limits: GET ... failed: 401 Unauthorized"), and its refresh
-// failures that only a new login mends (its source: the refresh token
-// expired, was already used or was revoked; "... sign in again.").
+// OpenAI: a 401 from the backend, and its refresh failures that only a new
+// login mends (its source).
 //
-// The 401 counts only where it is said as an HTTP status (codexEnded401):
-// "401 Unauthorized", "status 401", "HTTP 401", "(401)" as in "workspace
-// routing discovery unauthorized (401)". A 401 that stands alone, or in
-// another number, an id, a duration or a port says nothing. "sign in again"
-// counts only in a message about the refresh. All else is no answer
-// (unclear): a login that is wrongly called ended is taken out of every
-// machine.
+// The 401 counts only where it is said as an HTTP status (codexEnded401), as
+// in "workspace routing discovery unauthorized (401)": in another number, an
+// id, a duration or a port it says nothing. "sign in again" counts only in a
+// message about the refresh. All else is no answer (unclear): a login that is
+// wrongly called ended is taken out of every machine.
 var codexEndedWords = []string{"refresh token has expired", "refresh token was already used", "refresh token was revoked", codexSignInAgain}
 
 const codexSignInAgain = "sign in again"
@@ -289,12 +280,11 @@ var codexCheckWhy = map[string]string{
 	"none":    "codex app-server ended without an answer",
 }
 
-// codexAskRun has the login machine's Codex renew its login (refresh) or
-// asks it whether the login is active, in an empty dir of its own below
-// home. A result: nil. Else a claudeExit: claudeAuthEnded when Codex's
-// error says the login was ended (codexEndedSaid), claudeAuthUnknown with
-// a word of codexCheckWhy, or "http NNN", for all else. Nothing else of
-// what Codex says leaves this func.
+// codexAskRun has the login machine's Codex renew its login (refresh) or asks
+// it whether the login is active, in an empty dir of its own below home. Its
+// error is a claudeExit: claudeAuthEnded when the login was ended
+// (codexEndedSaid), else claudeAuthUnknown with a word of codexCheckWhy, or
+// "http NNN". Nothing else of what Codex says leaves this func.
 func codexAskRun(home string, refresh bool) error {
 	codex, env, err := codexFind(home)
 	if err != nil {

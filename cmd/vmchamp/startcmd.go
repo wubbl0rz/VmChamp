@@ -77,10 +77,10 @@ func checkRun(cmd string) {
 	}
 }
 
-// runOutput sends what vmchamp itself prints while it starts the machine
-// (progress, questions, the ready line, a build) to stderr, so stdout is
-// only the output of the command. The command, exec'd, gets the real
-// stdout. restore undoes it (tests, and an error before the exec).
+// runOutput sends what vmchamp itself prints while it starts the machine to
+// stderr, so stdout is only the output of the command. The command, exec'd,
+// gets the real stdout. restore undoes it (tests, and an error before the
+// exec).
 func runOutput() (restore func()) {
 	if runArgv == nil {
 		return func() {}
@@ -91,10 +91,10 @@ func runOutput() (restore func()) {
 	return func() { os.Stdout = out; live() }
 }
 
-// sessionCommand is what ssh runs in the machine: a login shell, in /work
-// (a scratch machine: in the home); with run, run through that shell
-// (bash -lc: the PATH and environment of a session, no greeting), each
-// word quoted for it.
+// sessionCommand is what ssh runs in the machine: a login shell, in /work (a
+// scratch machine: in the home); with run, run through that shell (bash -lc:
+// the PATH and environment of a session, no greeting), each word quoted for
+// it.
 func sessionCommand(scratch bool, run []string) string {
 	cd := "cd " + plan.WorkDir + " 2>/dev/null; "
 	if scratch {

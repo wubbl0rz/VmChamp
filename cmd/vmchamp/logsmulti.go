@@ -69,10 +69,10 @@ var logsAll = func(ctx context.Context, list machineLister) ([]string, error) {
 	return slices.Compact(names), nil
 }
 
-// logsTargets are the machines of names (-m), or with all every machine,
-// and of each the sources of picked it has (all it has without picked). A
-// machine named twice counts once. With all, one that cannot be read, or
-// has none of picked, is left out; named, it is an error.
+// logsTargets are the machines of names (-m), or with all every machine, and
+// of each the sources of picked it has (all it has without picked). With all,
+// one that cannot be read, or has none of picked, is left out; named, it is
+// an error.
 func logsTargets(ctx context.Context, names []string, all bool, picked []logSource) ([]logsTarget, error) {
 	if all {
 		var err error
@@ -128,10 +128,10 @@ func noMachines() string {
 	return fmt.Sprintf("no machines %s %s creates one", ui.Dim("·"), ui.Cyan("vmchamp start"))
 }
 
-// followGroups are the logs of ts to follow, each machine's under its
-// name; the builder's logs, the same for all, once in a group without a
-// name or machine (they do not end with one). list is asked whether the
-// machines are there (nil: installedMachines, shared by all).
+// followGroups are the logs of ts to follow, each machine's under its name;
+// the builder's logs, the same for all, once in a group without a name or
+// machine (they do not end with one). list is asked whether the machines are
+// there.
 func followGroups(ts []logsTarget, list machineLister) ([]logGroup, error) {
 	if list == nil {
 		list = sharedMachines(installedMachines)
@@ -176,9 +176,9 @@ func followGroup(t logsTarget, list machineLister) (g logGroup, builder []logFil
 }
 
 // moreOf finds, for logs --all --follow, the machines that came since the
-// last look (logsAll), with their logs of picked (all without picked); the
-// builder's are followed from the start already or not at all. One that
-// cannot be read, or has none of picked, is left out for good.
+// last look, with their logs of picked; the builder's are followed from the
+// start already or not at all. One that cannot be read, or has none of
+// picked, is left out for good.
 func moreOf(picked []logSource, list machineLister) moreMachines {
 	skip := map[string]bool{}
 	return func(ctx context.Context, live []string) []logGroup {

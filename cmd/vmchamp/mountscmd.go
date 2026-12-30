@@ -1,10 +1,9 @@
 package main
 
 // vmchamp mounts: the extra host dirs of machines (package mounts), the
-// project's (settings mounts) and every machine's (vmchamp's config,
-// --global). add checks a dir as start will (there now, beside the
-// others); a sensitive or rw one asks first, after a warning. A vm takes
-// a change at its next start, a container is replaced then.
+// project's and every machine's (vmchamp's config, --global). add checks a
+// dir as start will; a sensitive or rw one asks first, after a warning. A vm
+// takes a change at its next start, a container is replaced then.
 
 import (
 	"context"
@@ -247,13 +246,11 @@ func mountsApply(m *engine.Machine, backend string) string {
 	return "the next start replaces the machine for it, keeping its home and /work"
 }
 
-// changeMounts adds es to have (add) or removes their paths, reporting
-// on w as name's: an added dir must be one start takes (mounts.Resolve
-// in env, and mounts.ResolveAll beside global and have); one there
-// already is only reported (its rw changed to es's); a sensitive or rw
-// one, or one a machine writes on the way of (writes), asks first (its
-// warnings), unless yes. reals gets each changed entry's real path, ""
-// for a removed one (saveReals).
+// changeMounts adds es to have (add) or removes their paths, reporting on w
+// as name's. An added dir must be one start takes (mounts.Resolve in env, and
+// mounts.ResolveAll beside global and have). A sensitive or rw one, or one a
+// machine writes on the way of (writes), asks first, unless yes. reals gets
+// each changed entry's real path, "" for a removed one (saveReals).
 func changeMounts(ctx context.Context, w io.Writer, name string, have *[]mounts.Entry, global []mounts.Entry, add bool, es []mounts.Entry, env mounts.Env, yes bool, reals map[string]string, writes func(string) string) (bool, error) {
 	changed := false
 	for _, e := range es {
@@ -519,10 +516,9 @@ func pinMounts(p *project.Project, ms []mounts.Mount) error {
 	return nil
 }
 
-// machineWrites is, for mounts add, what says whether a machine writes on
-// the way of the dir abs ("" if none): the machines' homes on the host,
-// their project dirs and rw mounts (as engines list them now; one that
-// does not answer is left out).
+// machineWrites is, for mounts add, what says whether a machine writes on the
+// way of the dir abs ("" if none): the machines' homes on the host, their
+// project dirs and rw mounts (an engine that does not answer is left out).
 func machineWrites(ctx context.Context) func(abs string) string {
 	var trees []mountTree
 	if homes, err := project.HomesDir(); err == nil {
@@ -670,11 +666,9 @@ func mountsComplete(ctx context.Context, w io.Writer, words []string) {
 	}
 }
 
-// machinePathCands complete open's MACHINE_PATH cur in machine (""
-// the current dir's): always absolute, as a ~ would read as the host's
-// home. The machine user's home and /work, and when the machine runs the
-// dirs in it that complete cur (machineSubdirs; a machine is never
-// started). Names a shell would have to quote are left out.
+// machinePathCands complete open's MACHINE_PATH cur in machine: always
+// absolute, as a ~ would read as the host's home. A machine is never started
+// for it. Names a shell would have to quote are left out.
 func machinePathCands(ctx context.Context, machine, cur string) []cand {
 	p := completeProject(ctx, machine)
 	if p == nil {

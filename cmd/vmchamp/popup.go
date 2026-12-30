@@ -12,13 +12,11 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/popup"
 )
 
-// runPopup is `vmchamp internal popup`: the bridge's question window on
-// the X display (DISPLAY, XAUTHORITY). It reads a popup.Request as JSON
-// on stdin and writes the line "shown" once the window is drawn, then
-// the popup.Result as JSON: exit 0 with a result (also one closed
-// without an answer), else the error.
-//
-//	vmchamp internal popup < request.json
+// runPopup is `vmchamp internal popup`: the bridge's question window on the X
+// display (DISPLAY, XAUTHORITY). It reads a popup.Request as JSON on stdin
+// and writes the line "shown" once the window is drawn, then the popup.Result
+// as JSON: exit 0 with a result (also one closed without an answer), else the
+// error.
 func runPopup(ctx context.Context, args []string) error {
 	fl := newFlags("internal popup")
 	parseFlags(fl, args)

@@ -175,7 +175,7 @@ func (r *statusReport) goChecks() {
 			// A switch until the machine stops, as netd reports it.
 			// network=<setting> ends it: live into the setting's mode, or,
 			// where that applies only at the next start, back to the
-			// machine's own (networkSet, setupNetworkNow: endUntilStop).
+			// machine's own.
 			if now := untilStopNow(ctx, m); now != "" && r.s != nil {
 				return untilStopText(now, r.s.Network, ui.Color()) + " " + ui.Dim("· "+setupCommand(p)+" network="+r.s.Network+" ends it")
 			}

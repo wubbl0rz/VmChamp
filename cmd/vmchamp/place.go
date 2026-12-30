@@ -12,10 +12,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// checkPlace runs project.CheckPlace against projects with a machine (container
-// ones only if their engine answers) and those with settings but no machine
-// yet. Start runs it before reading settings and booting, setup before asking,
-// a live network switch before netd reads the rules.
+// checkPlace runs project.CheckPlace against projects with a machine and
+// those with settings but no machine yet. Start runs it before reading
+// settings and booting, setup before asking, a live network switch before
+// netd reads the rules.
 func checkPlace(ctx context.Context, p *project.Project) error {
 	ms, err, _ := installedMachines(ctx)
 	if err != nil {
@@ -42,9 +42,8 @@ func placeOthers(p *project.Project, ms []engine.Machine) []project.Other {
 
 // savedProjects adds projects with settings but no machine yet: their first
 // start mounts their directory, so they count for nesting too. The directory
-// comes from the settings file's first line (settingsOwner), trusted only
-// when the file name carries that directory's hash; an edited comment or one
-// with "?" for a control character names nothing.
+// comes from the settings file's first line, trusted only when the file name
+// carries that directory's hash.
 func savedProjects(p *project.Project, others []project.Other) []project.Other {
 	seen := map[string]bool{p.Dir: true}
 	for _, o := range others {
@@ -84,8 +83,7 @@ func realDir(dir string) (string, error) {
 
 // checkProjectReal refuses m when p's directory no longer resolves to where
 // it did when m was made: m would mount a path the user did not choose now.
-// Links that still lead to the same place are fine. Machines without the
-// record (cloned, scratch) mount no project directory.
+// Machines without the record (cloned, scratch) mount no project directory.
 func checkProjectReal(p *project.Project, m *engine.Machine) error {
 	if m == nil || p.Dir == "" {
 		return nil

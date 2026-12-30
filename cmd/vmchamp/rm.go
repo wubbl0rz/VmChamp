@@ -26,7 +26,7 @@ import (
 // confirmRm asks once before rm removes p if it is not the current
 // directory's project, is a scratch machine, has a machine or a home kept on
 // the host. It returns whether to go on and the home to delete ("" for none).
-// yes (rm --yes) answers yes.
+// yes: rm --yes.
 func confirmRm(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, yes bool) (bool, string, error) {
 	home := keptHome(p)
 	if m == nil && home == "" && otherProject(p) == "" {
@@ -47,10 +47,9 @@ func confirmRm(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Ma
 	return ok, home, err
 }
 
-// rmQuestion is rm's one-line question: "Remove app (stopped, home too)?",
-// a scratch machine as "scratch NAME" (unless NAME says so), another
-// directory's project with its directory (~ for the home dir); what stays
-// without a kept home.
+// rmQuestion is rm's one-line question: "Remove app (stopped, home too)?", a
+// scratch machine as "scratch NAME", another directory's project with its
+// directory; what stays without a kept home.
 func rmQuestion(p *project.Project, m *engine.Machine, home, other bool) string {
 	name := p.Name
 	switch {
@@ -168,8 +167,8 @@ func rmFlags() (fl *flag.FlagSet, all, leftovers, force, yes *bool, machines *ma
 
 // rmLeftovers removes leftovers of gone projects except p: sure ones without
 // asking, ones that may only look gone (Leftover.Unsure) after asking. A p
-// without settings is no project, only the current directory: an old log or
-// lock of it is a leftover, as self status says.
+// without settings is no project: an old log or lock of it is a leftover, as
+// self status says.
 func rmLeftovers(ctx context.Context, p *project.Project, home string, force, yes bool) error {
 	if p != nil && !hasSettings(p) {
 		p = nil
@@ -461,12 +460,11 @@ var rmAllMachines = func(ctx context.Context, task *ui.Task) (ms []engine.Machin
 	return append(cs, vs...), noContainers, nil
 }
 
-// rmAll is rm --all: it removes every project and scratch machine without a
-// machine (a stopped one counts as a machine). Projects whose directory still
-// exists, or that may only look gone, are asked for once; without a terminal
-// or yes that is an error before anything goes. Only projects: the login
-// machine, the builder vm, base disks and images stay (self status shows
-// them; self repair removes the first two, self uninstall all).
+// rmAll is rm --all: it removes every project and scratch machine, also those
+// without a machine. Projects whose directory still exists, or that may only
+// look gone, are asked for once; without a terminal or yes that is an error
+// before anything goes. The login machine, the builder vm, base disks and
+// images stay.
 func rmAll(ctx context.Context, home string, force, yes bool) error {
 	task := ui.NewTask("rm --all", time.Now())
 	defer task.Stop()
@@ -638,11 +636,9 @@ var removeTree, emptyDir = project.RemoveHome, engine.EmptyDir
 
 // removeHome removes a home on the host. A container machine's home may hold
 // files the user cannot remove (root's with a rootful engine, rootless
-// Podman's subordinate ids); then the engine empties it as root first.
-//
-// Its Nix store goes too, a disk beside it or a volume of the engine on a
-// Mac (project.NixDiskExt, NixVolumeExt); the volume first: while its engine
-// does not answer, the home stays to try again.
+// Podman's subordinate ids); then the engine empties it as root first. Its
+// Nix store goes too (project.NixDiskExt, NixVolumeExt); the volume first:
+// while its engine does not answer, the home stays to try again.
 func removeHome(ctx context.Context, dir string) error {
 	if err := engine.RemoveNixVolume(ctx, dir); err != nil {
 		return err
