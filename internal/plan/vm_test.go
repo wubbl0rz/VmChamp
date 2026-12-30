@@ -11,6 +11,7 @@ import (
 
 	"github.com/openshift/imagebuilder"
 
+	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
@@ -36,8 +37,9 @@ func TestVMBase(t *testing.T) {
 			"> /etc/systemd/system/vmchamp-boot.service",
 			"> /etc/systemd/system/vmchamp-mounts.service",
 			"> /etc/systemd/system/vmchamp-growfs.service",
-			"systemctl enable vmchamp-boot.service vmchamp-mounts.service vmchamp-growfs.service vmchamp-ssh-vsock.socket vmchamp-reclaimd.service",
+			"systemctl enable vmchamp-boot.service vmchamp-mounts.service vmchamp-growfs.service vmchamp-ssh-vsock.socket vmchamp-reclaimd.service vmchamp-inoded.service",
 			"> /etc/systemd/system/vmchamp-reclaimd.service",
+			"> /etc/systemd/system/vmchamp-inoded.service",
 			"> /etc/systemd/system/vmchamp-hostname.service.d/vm.conf",
 			"mkdir -p /opt/vmchamp /.vmchamp;",
 			"systemctl unmask getty.target systemd-remount-fs.service dev-hugepages.mount sys-fs-fuse-connections.mount;",
@@ -298,7 +300,7 @@ func TestVMUnitsVMOnly(t *testing.T) {
 	for name, u := range map[string][]string{
 		"vmchamp-boot": VMBootUnit, "vmchamp-growfs": VMGrowfsUnit,
 		"vmchamp-mounts": mountsUnit, "vmchamp-ssh-vsock.socket": vsockSocket,
-		"vmchamp-reclaimd": reclaimdUnit,
+		"vmchamp-reclaimd": reclaimdUnit, "vmchamp-inoded": inodedUnit,
 	} {
 		if !slices.Contains(u, "ConditionVirtualization=vm") {
 			t.Errorf("%s: not VM only", name)
@@ -314,14 +316,24 @@ func TestVMUnitsVMOnly(t *testing.T) {
 // VM skips vmchamp-hostname (vmchamp-boot sets the hostname): it would wait
 // for the shares before network-pre.target.
 func TestGuestBinUnits(t *testing.T) {
-	if !slices.Contains(reclaimdUnit, "After=vmchamp-mounts.service") {
-		t.Error("vmchamp-reclaimd: not after vmchamp-mounts")
-	}
-	for _, want := range []string{"ConditionPathIsExecutable=/.vmchamp/vmchamp", "ConditionKernelCommandLine=vmchamp.reclaim",
-		"ConditionPathExists=/sys/fs/cgroup/memory.reclaim", "ExecStart=/.vmchamp/vmchamp internal reclaimd"} {
-		if !slices.Contains(reclaimdUnit, want) {
-			t.Errorf("vmchamp-reclaimd: no %s", want)
+	for name, u := range map[string]struct {
+		unit, want []string
+	}{
+		"vmchamp-reclaimd": {reclaimdUnit, []string{"ConditionKernelCommandLine=vmchamp.reclaim",
+			"ConditionPathExists=/sys/fs/cgroup/memory.reclaim", "ExecStart=/.vmchamp/vmchamp internal reclaimd"}},
+		"vmchamp-inoded": {inodedUnit, []string{"ConditionKernelCommandLine=vmchamp.sharefiles",
+			"ExecStart=/.vmchamp/vmchamp internal inoded"}},
+	} {
+		// systemd ignores a condition it does not know (it has no
+		// ConditionPathIsExecutable).
+		for _, want := range append(u.want, "After=vmchamp-mounts.service", "ConditionFileIsExecutable=/.vmchamp/vmchamp") {
+			if !slices.Contains(u.unit, want) {
+				t.Errorf("%s: no %s", name, want)
+			}
 		}
+	}
+	if guest.CmdlineShareFiles != CmdlineShareFiles {
+		t.Errorf("guest reads %s, not %s", guest.CmdlineShareFiles, CmdlineShareFiles)
 	}
 	if got := strings.Join(hostnameDropIn, "\n"); got != "[Unit]\nConditionVirtualization=!vm" {
 		t.Errorf("hostname drop-in:\n%s", got)

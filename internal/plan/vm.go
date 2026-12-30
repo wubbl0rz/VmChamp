@@ -32,6 +32,10 @@ const (
 	CmdlineNet     = "vmchamp.net"
 )
 
+// CmdlineShareFiles on the kernel command line starts vmchamp-inoded: how
+// many files the host may keep open for each virtiofs share.
+const CmdlineShareFiles = "vmchamp.sharefiles"
+
 // VMRootFlags is the root's rootflags=: discard frees host disk space right
 // away instead of at the weekly fstrim.timer (kept as a backstop).
 const VMRootFlags = "discard"
@@ -329,7 +333,7 @@ const guestBinMountOpts = "ro,nosuid,nodev"
 // guestBinAfter and guestBinCondition go into the [Unit] of units running GuestBin.
 const (
 	guestBinAfter     = "After=vmchamp-mounts.service"
-	guestBinCondition = "ConditionPathIsExecutable=" + GuestBin
+	guestBinCondition = "ConditionFileIsExecutable=" + GuestBin
 )
 
 const mountsPath = "/opt/vmchamp/vm-mounts"
@@ -429,6 +433,23 @@ var reclaimdUnit = []string{
 	"WantedBy=multi-user.target",
 }
 
+// inodedUnit has the guest forget cached files of the shares before the
+// host's virtiofsd runs out of open files (guest.Inoded).
+var inodedUnit = []string{
+	"[Unit]",
+	"Description=vmchamp: keep the shares below the host's limit of open files",
+	vmOnly,
+	"ConditionKernelCommandLine=" + CmdlineShareFiles,
+	guestBinCondition,
+	guestBinAfter,
+	"[Service]",
+	"ExecStart=" + GuestBin + " internal inoded",
+	"Restart=on-failure",
+	"RestartSec=30",
+	"[Install]",
+	"WantedBy=multi-user.target",
+}
+
 // sshPenalties turn off PerSourcePenalties (OpenSSH 9.8) where supported:
 // all VM connections come from netd's one address, so probes while sshd
 // starts would lock out everyone. sshd -t needs host keys: throwaway ones,
@@ -482,7 +503,8 @@ func vmStep(d *Distro, u, arch string) string {
 		`mkdir -p /etc/systemd/system/vmchamp-hostname.service.d`,
 		unit("vmchamp-hostname.service.d/vm.conf", hostnameDropIn),
 		unit("vmchamp-reclaimd.service", reclaimdUnit),
-		"systemctl enable vmchamp-boot.service vmchamp-mounts.service vmchamp-growfs.service vmchamp-ssh-vsock.socket vmchamp-reclaimd.service",
+		unit("vmchamp-inoded.service", inodedUnit),
+		"systemctl enable vmchamp-boot.service vmchamp-mounts.service vmchamp-growfs.service vmchamp-ssh-vsock.socket vmchamp-reclaimd.service vmchamp-inoded.service",
 		// A slim image's default may be graphical.target.
 		`systemctl set-default multi-user.target`,
 		// Without the gettys the console log stays empty (logind: bootStep).

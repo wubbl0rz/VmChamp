@@ -29,6 +29,8 @@ section after the version it tags).
 
 ### Fixed
 
+- A walk over a big directory (`du`, `find`) in a vm no longer ends in "Too many
+  open files in system" for the whole share; `vmchamp status` says it if it does.
 - Claude Code asked for a login although `vmchamp auth` had one: `auth add` and
   `setup auth=…` now hand it over before they return, and a start replaces any older token. What
   else can be the reason: guide/auth.md.

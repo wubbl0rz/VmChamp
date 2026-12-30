@@ -169,6 +169,10 @@ func machineProblem(m *engine.Machine, pr probes) (it Item, ok bool) {
 	case m.Running() && m.HasSSH() && !pr.sshUp[m.Name]:
 		it.Detail = "ssh does not answer · it may still be booting"
 		it.Hint = "vmchamp stop -m " + target + " && vmchamp start -m " + target
+	case len(m.FullShares) > 0:
+		// Since its start: virtiofsd says it once, not when it is over.
+		it.Detail = "had too many files of the host open in " + strings.Join(m.FullShares, ", ") + " · programs there get \"Too many open files in system\""
+		it.Hint = "vmchamp stop -m " + target + " && vmchamp start -m " + target + " · if it goes on"
 	default:
 		return Item{}, false
 	}

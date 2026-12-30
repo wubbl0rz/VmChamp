@@ -13,7 +13,7 @@ import (
 
 // internalNames are exactly the commands under vmchamp internal.
 var internalNames = []string{"bridge", "ssh-stdio", "netd", "netd-caged", "vsockd", "confine", "consoled", "tap",
-	"container-boot", "container-limits", "container-usb", "guest", "reclaimd", "complete", "fork-receive", "manpages", "popup", "desktop-view", "gpu-paste", "gpu-copy", "desktop-clip", "login-start", "login-make", "login-stop", "nfs-serve"}
+	"container-boot", "container-limits", "container-usb", "guest", "reclaimd", "inoded", "complete", "fork-receive", "manpages", "popup", "desktop-view", "gpu-paste", "gpu-copy", "desktop-clip", "login-start", "login-make", "login-stop", "nfs-serve"}
 
 func TestInternalCommands(t *testing.T) {
 	cmds := internalCommands()

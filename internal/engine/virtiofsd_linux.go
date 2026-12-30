@@ -143,6 +143,16 @@ func lastLine(s string) string {
 	return l
 }
 
+// shareFiles is how many files the virtiofsd of a share may keep open: it
+// inherits this process's hard limit. 0 if unknown.
+func shareFiles() uint64 {
+	var l unix.Rlimit
+	if err := unix.Getrlimit(unix.RLIMIT_NOFILE, &l); err != nil {
+		return 0
+	}
+	return min(l.Max, virtiofsdMaxFiles)
+}
+
 // HasLandlock tells whether this kernel has Landlock on.
 func HasLandlock() bool { return LandlockABI() > 0 }
 

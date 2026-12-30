@@ -225,7 +225,27 @@ func runReclaimd(ctx context.Context, args []string) error {
 	return guest.DefaultReclaimd.Run(ctx, os.Stdout)
 }
 
-var inGuest = map[string]bool{"container-boot": true, "container-limits": true, "container-usb": true, "guest": true, "reclaimd": true}
+// runInoded runs until SIGTERM from systemd.
+func runInoded(ctx context.Context, args []string) error {
+	fl := newFlags("internal inoded")
+	parseFlags(fl, args)
+	if fl.NArg() != 0 {
+		commandError(fl.Name(), "unexpected arguments %q", fl.Args())
+	}
+	if err := checkVM("inoded"); err != nil {
+		return err
+	}
+	limit := guest.ShareFiles()
+	if limit == 0 {
+		return fmt.Errorf("no %s on the kernel command line", guest.CmdlineShareFiles)
+	}
+	ctx, cancel := signal.NotifyContext(ctx, syscall.SIGTERM)
+	defer cancel()
+	guest.NewInoded(limit).Run(ctx, os.Stdout)
+	return nil
+}
+
+var inGuest = map[string]bool{"container-boot": true, "container-limits": true, "container-usb": true, "guest": true, "reclaimd": true, "inoded": true}
 
 // guestTheme uses the prompt's theme, never auto, so nothing in the machine
 // queries the terminal.

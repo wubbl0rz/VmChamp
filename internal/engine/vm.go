@@ -263,6 +263,9 @@ func vmMachine(ctx context.Context, name string) (*Machine, *vmState, error) {
 	}
 	m := s.machine(vmRunState(ctx, run))
 	m.VsockDown = m.Vsock && m.Running() && !hyper.vsockUp(run)
+	if m.Running() {
+		m.FullShares = s.fullShares(run)
+	}
 	if s.nic() && m.Running() {
 		if _, ok := helperPid(filepath.Join(run, vmNetdPid)); !ok {
 			// Its ssh port is free: someone else may listen there by now.
@@ -644,6 +647,9 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 	}
 	if len(mounts) > 0 {
 		kv[plan.CmdlineMounts] = strings.Join(mounts, ",")
+		if n := shareFiles(); n > 0 {
+			kv[plan.CmdlineShareFiles] = strconv.FormatUint(n, 10)
+		}
 	}
 	if s.nic() {
 		spec.NetSocket = filepath.Join(run, vmNetSock)

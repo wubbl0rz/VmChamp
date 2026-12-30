@@ -24,6 +24,7 @@ func internalCommands() map[string]func(context.Context, []string) error {
 		"container-usb":    containerUSB,    // a container machine's USB device nodes
 		"guest":            runGuest,        // a machine's tools
 		"reclaimd":         runReclaimd,     // a vm machine's cache reclaim
+		"inoded":           runInoded,       // a vm machine's limit of cached files
 		"complete":         runComplete,     // the shells' completion asks it
 		"fork-receive":     forkReceive,     // the target's end of vmchamp fork (over ssh)
 		"manpages":         runManpages,     // the packages' man pages, from the guide

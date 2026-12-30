@@ -217,7 +217,7 @@ func TestMachineHash(t *testing.T) {
 // Pins every base's instructions: a change fails until someone decides
 // whether to bump MachineRev, then updates baseGolden.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 40, "5be63265def4aa5e"
+	const rev, baseGolden = 41, "3ab1f933e0287228"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
@@ -990,8 +990,12 @@ func TestEgressProbe(t *testing.T) {
 	}
 }
 
-// Every unit's Exec*= is an absolute path.
-func TestUnitsExecAbsolute(t *testing.T) {
+// unitConditions are the conditions of systemd.unit(5) the units use.
+var unitConditions = []string{"ConditionVirtualization", "ConditionKernelCommandLine", "ConditionPathExists",
+	"ConditionFileIsExecutable", "ConditionFirstBoot"}
+
+// Every unit's Exec*= is an absolute path, its conditions are systemd's.
+func TestUnits(t *testing.T) {
 	units := map[string][]string{
 		"vmchamp-host-keys":  hostKeysUnit,
 		"vmchamp-hostname":   hostnameUnit,
@@ -1001,6 +1005,7 @@ func TestUnitsExecAbsolute(t *testing.T) {
 		"vmchamp-ssh-vsock":  vsockSocket,
 		"vmchamp-ssh-vsock@": vsockService,
 		"vmchamp-reclaimd":   reclaimdUnit,
+		"vmchamp-inoded":     inodedUnit,
 		"vmchamp-hostname.d": hostnameDropIn,
 	}
 	for _, tg := range shutdownTargets {
@@ -1009,6 +1014,9 @@ func TestUnitsExecAbsolute(t *testing.T) {
 	for name, lines := range units {
 		for _, l := range lines {
 			k, v, ok := strings.Cut(l, "=")
+			if strings.HasPrefix(k, "Condition") && !slices.Contains(unitConditions, k) {
+				t.Errorf("%s: %s: systemd ignores a condition it does not know", name, l)
+			}
 			// An empty ExecStart= of a drop-in resets the unit's.
 			if !ok || !strings.HasPrefix(k, "Exec") || v == "" {
 				continue
