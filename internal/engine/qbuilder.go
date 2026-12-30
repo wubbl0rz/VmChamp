@@ -27,11 +27,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The vm backend's builder: a VM running dockerd, shared by concurrent
-// builds and stopped by the last user (lockShared). vda is a throwaway qcow2
-// overlay on the builder image (builderroot.go), vdb the persistent layer
-// cache; its netd outlives the starting run so others can use it. Each run
-// reaches dockerd via its own docker.sock in $XDG_RUNTIME_DIR/vmchamp/builder.
+// The vm backend's builder: a VM running dockerd, shared by concurrent builds
+// and stopped by the last user (lockShared). vda is a throwaway qcow2 overlay
+// on the builder image (builderroot.go), vdb the persistent layer cache; its
+// netd outlives the starting run so others can use it.
 
 // QBuilderName is the builder VM's name: vmchamp's own (project.Reserved).
 const QBuilderName = project.BuilderName

@@ -28,13 +28,11 @@ func RemoveBaseTags(ctx context.Context, cli *docker.Client, keep string, labels
 	RemoveTags(ctx, cli, plan.BaseRepo, keep, append(slices.Clone(labels), SetupFilter()), log)
 }
 
-// OldBases lists the older base images of this setup (OwnSetup; in a test
-// run only the run's) on cli's engine: none of keep (the IDs of its
-// recorded bases and of those its machines are on) and none a container
-// is on, directly or by a features layer. Each comes after its layers, so
-// RemoveOwnImage in that order frees them. Another setup's bases (since
-// bases carry SetupLabel) are never in it; unlabelled ones count as the
-// default setup's.
+// OldBases lists the older base images of this setup (OwnSetup) on cli's
+// engine: none of keep (the IDs of its recorded bases and of those its
+// machines are on) and none a container is on, directly or by a features
+// layer. Each comes after its layers, so RemoveOwnImage in that order frees
+// them. Unlabelled ones count as the default setup's.
 func OldBases(ctx context.Context, cli *docker.Client, keep map[string]bool) ([]OwnImage, error) {
 	bases, err := cli.ListImages(docker.ListImagesOptions{Filters: map[string][]string{"reference": {plan.BaseRepo}}, Context: ctx})
 	if err != nil {

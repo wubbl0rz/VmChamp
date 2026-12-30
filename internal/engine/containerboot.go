@@ -28,10 +28,9 @@ import (
 // CAP_SYS_ADMIN), unmount, rename or remove it (EBUSY), nor mount over it.
 //
 // A volume rather than a bind mount, because the engine may not see the
-// client's files (a tcp:// engine, Docker Desktop's VM). One volume per binary
-// hash, never changed once filled. Filling, use and pruning take turns
-// under a per-engine lock (bootLock), since a pruned volume about to be
-// mounted would be recreated empty.
+// client's files (Docker Desktop's VM). One per binary hash, never changed
+// once filled. Filling, use and pruning take turns under a per-engine lock
+// (bootLock): a pruned volume about to be mounted would be recreated empty.
 
 const (
 	bootVolumeDir = plan.GuestBinDir
@@ -63,10 +62,9 @@ func bootVolumeMount(name string) docker.HostMount {
 // engineArch maps GOARCH to the engine Info's architecture name.
 var engineArch = map[string]string{"amd64": "x86_64", "arm64": "aarch64"}
 
-// ensureBootVolume makes sure this vmchamp's boot volume exists and is
-// filled (via a never-started container of image). It returns holding the
-// boot lock so no prune takes the volume before the caller's container is
-// created; unlock then.
+// ensureBootVolume makes sure this vmchamp's boot volume exists and is filled
+// (via a never-started container of image). It returns holding the boot lock,
+// so that no prune takes the volume before the caller's container is created.
 func ensureBootVolume(ctx context.Context, cli *docker.Client, image string) (name string, unlock func(), err error) {
 	info, err := cli.Info()
 	if err != nil {

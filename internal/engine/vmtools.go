@@ -40,8 +40,7 @@ var errNoBundle = fmt.Errorf("this vmchamp has no QEMU and virtiofsd built in (b
 
 // VMTools is the qemu, virtiofsd and qemu -L dir ("" = qemu's own) to run:
 // $VMCHAMP_QEMU, $VMCHAMP_VIRTIOFSD, $VMCHAMP_QEMU_DATA for developers, else
-// the embedded bundle extracted to the cache. Never the host's own: vmchamp
-// runs only the QEMU and virtiofsd it ships.
+// the embedded bundle extracted to the cache. Never the host's own.
 func VMTools() (qemu, virtiofsd, dataDir, source string, err error) {
 	t := vmToolsNow()
 	return t.qemu, t.virtiofsd, t.data, t.source, t.err

@@ -28,10 +28,10 @@ var guestArches = map[string]guestArch{
 		},
 	},
 	"arm64": {
-		// The PL011, built into the distros' kernels, so it shows a boot
-		// from its start (libkrun's hvc0 needs virtio_mmio loaded first).
-		// Debian's cloud kernel has no pvpanic: a panic reboots, and the
-		// hypervisor ends the vm at a reboot.
+		// The PL011, built into the distros' kernels, so it shows a boot from
+		// its start (hvc0 needs virtio_mmio loaded first). Debian's cloud
+		// kernel has no pvpanic: a panic reboots, and the hypervisor ends the
+		// vm at a reboot.
 		cmdline: "console=ttyAMA0 panic=1",
 		// libkrun's virtio devices are on MMIO, not PCI.
 		bootstrapModules: []string{"virtio_pci", "virtio_mmio", "virtio_blk", "virtio_net", "ext4"},

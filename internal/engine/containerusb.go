@@ -15,9 +15,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
-// usbCgroupRule lets a container machine use USB device nodes (major
-// 189, usb_device): only those that are there, and only
-// ContainerSyncUSB makes them (privileged, from the boot volume); the
+// usbCgroupRule lets a container machine use USB device nodes (major 189):
+// only those that are there, and only ContainerSyncUSB makes them; the
 // machine has no MKNOD and the host's /dev/bus/usb is not in it.
 const usbCgroupRule = "c 189:* rwm"
 
@@ -70,10 +69,10 @@ var usbSyncCmd = []string{bootVolumeDir + "/" + bootVolumeBin, "internal", "cont
 // usbNodeArg is d as ContainerUSB takes it: "BUS/ADDR".
 func usbNodeArg(d usb.Device) string { return strconv.Itoa(d.Bus) + "/" + strconv.Itoa(d.Addr) }
 
-// SyncUSB makes the USB devices the running machine name has those that
-// picks picked, and only those (usb.Pick): a vm's by VMSyncUSB; a
-// container's device nodes by ContainerSyncUSB, owned by uid:gid (the
-// machine's user). A container that runs on a rootless engine has none.
+// SyncUSB makes the USB devices the running machine name has those that picks
+// picked, and only those: a vm's by VMSyncUSB, a container's by
+// ContainerSyncUSB, owned by uid:gid. A container that runs on a rootless
+// engine has none.
 func SyncUSB(ctx context.Context, b Backend, name string, picks []usb.Match, uid, gid int) (USBSync, error) {
 	switch b := b.(type) {
 	case VMBackend:
@@ -84,12 +83,10 @@ func SyncUSB(ctx context.Context, b Backend, name string, picks []usb.Match, uid
 	return USBSync{}, fmt.Errorf("%s: no USB devices on this backend", name)
 }
 
-// ContainerSyncUSB runs ContainerUSB privileged in the container name,
-// from its read-only boot volume (no binary of the machine's gets the
-// privilege), as uid 0 by number: it makes the picked devices' nodes in
-// the machine's /dev/bus/usb and removes every other one there. When
-// the helper fails (or does not end), the machine is stopped: fail
-// closed, it may still hold a node it should not have.
+// ContainerSyncUSB runs ContainerUSB privileged in the container name, from
+// its read-only boot volume (no binary of the machine's gets the privilege),
+// as uid 0 by number. When the helper fails (or does not end), the machine is
+// stopped: it may still hold a node it should not have.
 func (b DockerBackend) ContainerSyncUSB(ctx context.Context, name string, picks []usb.Match, uid, gid int) (USBSync, error) {
 	var r USBSync
 	if uid < 0 || gid < 0 {
@@ -119,10 +116,9 @@ func (b DockerBackend) ContainerSyncUSB(ctx context.Context, name string, picks 
 	slices.Sort(r.Attached)
 	err = runUSBHelper(ctx, cli, name, args)
 	if err != nil && ctx.Err() == nil {
-		// Fail closed: the helper did not sweep (root in the machine can
-		// kill or stop it, or a hostile /dev tree makes it fail), so a
-		// node the machine should not have any more may still be there.
-		// The machine stops; it keeps no device it was not given.
+		// Fail closed: the helper did not sweep (root in the machine can kill
+		// or stop it, or a hostile /dev tree makes it fail), so a node the
+		// machine should not have any more may still be there.
 		sctx, cancel := context.WithTimeout(context.Background(), containerUSBWait)
 		defer cancel()
 		if serr := b.Stop(sctx, io.Discard, name); serr != nil {
@@ -213,12 +209,10 @@ type usbEntry struct {
 }
 
 // usbSweep is what ContainerUSB removes from the machine's /dev, deepest
-// first, so that the cgroup rule (c 189:*) finds no USB node there but
-// the wanted devices' own: it removes every USB node (major 189) but a
-// wanted one at its place, a wanted one that has another name too (a
-// hard link the machine made: it outlives the device and would open
-// whatever device gets that bus address later), and everything else
-// in a bus dir (/dev/bus/usb/BBB/, subdirs included).
+// first, so that the cgroup rule (c 189:*) finds no USB node there but the
+// wanted devices' own: every other USB node, a wanted one with another name
+// too (a hard link the machine made outlives the device and would open
+// whatever gets that bus address later), and everything else in a bus dir.
 func usbSweep(entries []usbEntry, want map[[2]int]bool) []string {
 	var rm []string
 	for _, e := range entries {

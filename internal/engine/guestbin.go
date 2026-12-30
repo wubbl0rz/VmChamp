@@ -13,11 +13,10 @@ import (
 )
 
 // A vm machine gets this vmchamp's static binary for its guest tools, so they
-// update without a new base. It is shared read-only by virtiofsd --readonly
-// (plan.GuestBinTag) from a dir holding only a copy of it, keyed by SHA-256:
-// the guest can't write it and sees no other host files. A copy, not a hard
-// link: a binary overwritten in place would change under a running machine.
-// Boots prune dirs no runtime dir names (guestBinRef), under the lock.
+// update without a new base: shared read-only by virtiofsd --readonly from a
+// dir holding only a copy of it, keyed by SHA-256. A copy, not a hard link: a
+// binary overwritten in place would change under a running machine. Boots
+// prune dirs no runtime dir names (guestBinRef), under the lock.
 
 // guestBinRef is the runtime-dir file naming the guest binary dir in use.
 const guestBinRef = "guestbin"
@@ -70,10 +69,10 @@ func guestBinID(b []byte) string {
 	return hex.EncodeToString(sum[:])[:16]
 }
 
-// GuestBinID names this vmchamp's guest binary for a vm of the GOARCH
-// arch ("" the host's), as its dir is named: a running vm whose
-// MachinePaths.GuestBin has another name booted with the guest binary of
-// another vmchamp, and keeps it until its next start.
+// GuestBinID names this vmchamp's guest binary for a vm of the GOARCH arch
+// ("" the host's): a running vm whose MachinePaths.GuestBin has another name
+// booted with the guest binary of another vmchamp, and keeps it until its
+// next start.
 func GuestBinID(arch string) (string, error) {
 	exe, err := guestBinExe(arch)
 	if err != nil {

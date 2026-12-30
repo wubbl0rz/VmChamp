@@ -162,9 +162,9 @@ func vmDiskName(id string) string {
 // MakeVMBase makes the disk of image ref (ID id) in the builder unless it
 // exists, and returns its name (Base.Disk).
 //
-// On the host's engine it first creates the export container, which pins
-// the image, then releases EngineHost (ReleaseHost) so others can use the
-// engine while the builder works. Do not use e.Cli for anything else after.
+// On the host's engine it first creates the export container, which pins the
+// image, then releases HostEngine (ReleaseHost) so others can use the engine
+// while the builder works. Do not use e.Cli for anything else after.
 func (e *VMEngine) MakeVMBase(ctx context.Context, ref, id string, o MkdiskOptions) (string, error) {
 	name := vmDiskName(id)
 	if name == "" || strings.ContainsAny(name, "/.") {
@@ -524,9 +524,8 @@ func copySparse(in, out *os.File) error {
 const vmBaseGrace = 15 * time.Minute
 
 // PruneVMBases removes unneeded disk dirs in VMBasesDir and leftovers of
-// failed makes. Kept: dirs machines are on (and a layer's base), recorded
-// bases, and layers on a recorded base not superseded by a newer layer of
-// the same prekey (start --recreate). Failures are only logged.
+// failed makes. Kept: dirs machines are on, recorded bases, and layers
+// (keptVMLayers). Failures are only logged.
 func PruneVMBases(log io.Writer) (n int, freed int64) {
 	dir, err := VMBasesDir()
 	if err != nil {
@@ -581,15 +580,13 @@ func PruneVMBases(log io.Writer) (n int, freed int64) {
 	return n, freed
 }
 
-// keptVMLayers are the layer dirs of dir (entries) that stay, and every
-// dir below them, layer or base disk, by name. A layer is on a base
-// disk, or a project's custom layer on a feature layer or a base disk
-// (its overlay's backing file names it). One stays while a machine is
-// on it (machines). With none: a feature layer stays while its base is
-// recorded and no newer one of its prekey supersedes it (start
-// --recreate); a custom layer while its owner file (the project's
-// custom setup) is there, no newer one of that owner supersedes it and
-// what it is on stays.
+// keptVMLayers are the layer dirs of dir (entries) that stay, and every dir
+// below them (its overlay's backing file names it), by name. A layer stays
+// while a machine is on it (machines). With none: a feature layer while its
+// base is recorded and no newer one of its prekey supersedes it (start
+// --recreate); a custom layer while its owner file (the project's custom
+// setup) is there, no newer one of that owner supersedes it and what it is on
+// stays.
 func keptVMLayers(dir string, entries []os.DirEntry, machines, recorded map[string]bool) map[string]bool {
 	type layer struct {
 		rec  *VMLayer

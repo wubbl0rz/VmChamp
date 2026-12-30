@@ -8,10 +8,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// TreeSize is what the files under dir take by blocks, like du: holes do
-// not count, links are not followed, a hard-linked file counts once, and it
-// stays on dir's filesystem. Any error, ctx's end included, fails it: a
-// size missing part of the tree would be wrong.
+// TreeSize is what the files under dir take by blocks, like du: holes do not
+// count, links are not followed, a hard-linked file counts once. Any error
+// fails it: a size missing part of the tree would be wrong.
 func TreeSize(ctx context.Context, dir string) (int64, error) {
 	var root unix.Stat_t
 	if err := unix.Lstat(dir, &root); err != nil {

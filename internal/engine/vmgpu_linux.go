@@ -13,12 +13,11 @@ import (
 // gpuAttachWait bounds GPUAttach's QMP exchange.
 const gpuAttachWait = 5 * time.Second
 
-// GPUAttach hands the running GPU machine name a new D-Bus display
-// client and returns its end: a connected socket QEMU serves as a p2p
-// D-Bus peer (QMP getfd + add_client protocol=@dbus-display on the
-// display's own QMP socket). The viewer runs the D-Bus authentication as
-// client on it and registers its listener. Each call is a new client, so
-// a viewer that ended can attach again.
+// GPUAttach hands the running GPU machine name a new D-Bus display client and
+// returns its end: a connected socket QEMU serves as a p2p D-Bus peer (QMP
+// getfd + add_client on the display's own QMP socket). The viewer runs the
+// D-Bus authentication as client on it. Each call is a new client, so a
+// viewer that ended can attach again.
 func GPUAttach(ctx context.Context, name string) (*os.File, error) {
 	run, err := vmRuntimeDirRead(name)
 	if err != nil {

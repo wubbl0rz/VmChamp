@@ -12,18 +12,17 @@ import (
 // arm64 vm machines on an amd64 Linux host (the setting arch, experimental):
 // QEMU's TCG emulates the whole machine, so the host changes nothing (no
 // binfmt_misc, no packages). What it takes, all inside this vmchamp (build
-// tag arm64tcg: releases and build.sh on linux/amd64):
+// tag arm64tcg):
 //
 //   - the emulator bundle vmassets-tcg-arm64.tar.xz (tools/qemu-static,
 //     tcg-arm64): qemu-system-aarch64 with TCG for the machine, and
-//     qemu-aarch64 (user mode) for the RUN steps of its base's build,
-//     which run in the builder vm with a binfmt_misc handler there
-//     (QBuilder.Emulate), never on the host;
+//     qemu-aarch64 (user mode) for the RUN steps of its base's build in the
+//     builder vm (QBuilder.Emulate), never on the host;
 //   - a linux/arm64 vmchamp for the guest tools (guestbinary_embed_tcg.go).
 //
-// virtiofsd and vhost-device-vsock run on the host: the main bundle's.
-// For developers, VMCHAMP_QEMU_ARM64, VMCHAMP_QEMU_USER_ARM64 and
-// VMCHAMP_GUEST_BIN_ARM64 name their own instead.
+// virtiofsd and vhost-device-vsock are the main bundle's. For developers,
+// VMCHAMP_QEMU_ARM64, VMCHAMP_QEMU_USER_ARM64 and VMCHAMP_GUEST_BIN_ARM64
+// name their own instead.
 
 // tcgAssets is the embedded vmassets-tcg-arm64.tar.xz; nil when built
 // without the tag arm64tcg.
@@ -166,11 +165,10 @@ func EmulatorBrief() string {
 	return "arm64 · " + q + " tcg · " + t.source
 }
 
-// emulatedArgs are the first qemu args of an emulated arm64 vm, in place
-// of q35, KVM and the host's CPU: the virt board with a GICv3 and PCIe
-// (the same virtio-pci devices as on q35), TCG with a thread per vCPU and
-// a 256 MiB translation cache, the newest CPU QEMU emulates with the
-// cheapest pointer authentication.
+// emulatedArgs are the first qemu args of an emulated arm64 vm, in place of
+// q35, KVM and the host's CPU: the virt board with the same virtio-pci
+// devices, TCG with a thread per vCPU and a 256 MiB translation cache, the
+// newest CPU QEMU emulates with the cheapest pointer authentication.
 func emulatedArgs(s VMSpec) []string {
 	return []string{
 		"-name", qemuOpt(s.Name),

@@ -15,10 +15,9 @@ import (
 )
 
 // Machines run vmchamp too (container boot, the guest tools, the builder's
-// /init): a static linux build of the machine's arch. On a Linux host of
-// that arch it is this very binary; elsewhere (a Mac) a linux build made
-// from the same source with it and embedded (build tag guestbin, see
-// build.sh), unpacked into the cache once.
+// /init): a static linux build of the machine's arch. On a Linux host of that
+// arch it is this very binary; elsewhere a linux build embedded in it (build
+// tag guestbin, see build.sh), unpacked into the cache once.
 
 // guestBinaries are the embedded xz-compressed linux builds by GOARCH; a var for tests.
 var guestBinaries = map[string][]byte{}
@@ -105,10 +104,9 @@ func guestDirName(xzb []byte) string {
 }
 
 // OldGuestBinaries are the unpacked linux builds of other vmchamp builds
-// (each upgrade on a Mac leaves the one before): the dirs in the cache's
-// guest folder that none of this vmchamp's own builds names, and what
-// they take. Nothing runs from them (the guest gets a copy), and a
-// vmchamp whose dir is gone unpacks it again.
+// (each upgrade on a Mac leaves the one before), and what they take. Nothing
+// runs from them (the guest gets a copy), and a vmchamp whose dir is gone
+// unpacks it again.
 func OldGuestBinaries() (dirs []string, size int64, err error) {
 	cache, err := CacheRoot()
 	if err != nil {

@@ -194,12 +194,10 @@ const (
 	sockType  = 0xf // SOCK_TYPE_MASK: socket's type without SOCK_CLOEXEC, SOCK_NONBLOCK
 )
 
-// seccompFilter is Confine's filter: another arch is killed; x32 calls,
-// confineDenied and clone with cloneNamespaces get EPERM; clone3 ENOSYS (so
-// libc falls back to clone, whose flags BPF can see); non-AF_UNIX socket
-// EAFNOSUPPORT; with cp.NoConnect, connect and non-stream unix sockets EPERM;
-// with cp.Inet, any socket but stream and datagram ones of IPv4 and IPv6 and
-// rtnetlink EPERM, socketpair too (a datagram pair's sendto reaches any path).
+// seccompFilter is Confine's filter. Another arch is killed; clone3 gets
+// ENOSYS, so that libc falls back to clone, whose flags BPF can see. With
+// cp.Inet socketpair is denied too: a datagram pair's sendto reaches any
+// path.
 func seccompFilter(arch uint32, cp ConfineProfile) []unix.SockFilter {
 	type ins struct {
 		f      unix.SockFilter

@@ -48,11 +48,10 @@ type UpOptions struct {
 	Nested  bool // the VM can run its own VMs (/dev/kvm)
 	// Balloon returns freed guest memory to the host (VMSpec.Balloon, reclaimd).
 	Balloon bool
-	// USB: the machine takes the setting devices. A vm gets an xHCI
-	// (VMSpec.USB), a container the device rule for USB nodes
-	// (usbCgroupRule); the bridge plugs the devices in (VMSyncUSB,
-	// ContainerSyncUSB). On a rootless engine a container gets
-	// USBNodes instead, once: what was plugged in and the user's then.
+	// USB: the machine takes the setting devices. A vm gets an xHCI, a
+	// container the device rule for USB nodes (usbCgroupRule); the bridge
+	// plugs the devices in. On a rootless engine a container gets USBNodes
+	// instead, once: what was plugged in and the user's then.
 	USB      bool
 	USBNodes []string // host /dev/bus/usb/BBB/DDD
 	// GPU is a vm's setting gpu (ParseGPU: "" none, GPUNative).
@@ -128,9 +127,9 @@ type PortMapping struct {
 func (m *Machine) Running() bool { return m.State == "running" }
 
 // Alive: the machine's process lives (QEMU, the container), whatever its
-// guest does. It holds the disk, the name and the helpers, and Stop ends
-// it. A machine can be alive and not run: QEMU pauses a guest whose disk
-// cannot be written (io-error), an engine pauses a container.
+// guest does, and holds the disk, the name and the helpers. Alive and not
+// running: QEMU pauses a guest whose disk cannot be written (io-error), an
+// engine pauses a container.
 func (m *Machine) Alive() bool { return StateAlive(m.State) }
 
 // StateAlive is Machine.Alive for a state alone.

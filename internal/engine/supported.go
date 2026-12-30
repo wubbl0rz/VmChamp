@@ -15,12 +15,11 @@ import (
 )
 
 // Container machines run on rootful Docker or the user's rootless Podman,
-// with cgroup v2, on this kernel, seeing this host's files at the same
-// paths (docs/dev/variants.md): /work and the home are bind mounts owned by
-// the host user, which a root-remapping engine or one in another VM/host
-// breaks. Other engines are refused before any build (CheckEngine) but may
-// still build vm bases. An engine outside vmchamp's own container on the
-// same kernel (docker-outside-of-docker) is allowed if sharesFiles passes.
+// with cgroup v2, on this kernel, seeing this host's files at the same paths
+// (docs/dev/variants.md): /work and the home are bind mounts owned by the
+// host user, which a root-remapping engine or one in another VM/host breaks.
+// Other engines are refused before any build (CheckEngine) but may still
+// build vm bases. docker-outside-of-docker is allowed if sharesFiles passes.
 
 // errRootfulPodman is engineRefusal of rootful Podman.
 var errRootfulPodman = errors.New("rootful Podman is not supported for container machines: use your own rootless Podman (" + PodmanSocketUnit + "; vmchamp setup then offers it) or Docker")
