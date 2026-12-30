@@ -167,8 +167,13 @@ func rmFlags() (fl *flag.FlagSet, all, leftovers, force, yes *bool, machines *ma
 }
 
 // rmLeftovers removes leftovers of gone projects except p: sure ones without
-// asking, ones that may only look gone (Leftover.Unsure) after asking.
+// asking, ones that may only look gone (Leftover.Unsure) after asking. A p
+// without settings is no project, only the current directory: an old log or
+// lock of it is a leftover, as self status says.
 func rmLeftovers(ctx context.Context, p *project.Project, home string, force, yes bool) error {
+	if p != nil && !hasSettings(p) {
+		p = nil
+	}
 	mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
 	defer cancel()
 	ms, msErr, _ := installedMachines(mctx)

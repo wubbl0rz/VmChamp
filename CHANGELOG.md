@@ -45,6 +45,8 @@ section after the version it tags).
   Desktop on) was called `not made yet`, and `refresh` asked for a new login:
   `vmchamp auth` now names the engine and how to start it.
 - `vmchamp auth` no longer fails when no container engine runs.
+- `vmchamp rm --leftovers` said `no leftovers` in a directory whose old log
+  `vmchamp self status` had just called one.
 - `vmchamp fork` wrote the empty parts of sparse files (disk images in a home)
   out in full, so the copy could take far more room than the original.
 - macOS: the feature `nix` works. In a vm its setup failed without a word; in
