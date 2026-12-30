@@ -258,7 +258,7 @@ func localeStep(d *Distro, h Host) string {
 // machines are replaced (MachineHash). Bump it when existing machines lack
 // something vmchamp needs, not for what only new machines need.
 // TestMachineRev fails on every base change until someone has looked.
-const MachineRev = 42 // bump when what a machine gets from vmchamp changes (its bases rebuild)
+const MachineRev = 43 // bump when what a machine gets from vmchamp changes (its bases rebuild)
 
 // MachineHash covers everything that needs a new machine: MachineRev, the
 // base choices and the features (with manifest hashes). Not the base
@@ -372,6 +372,9 @@ func Setup(m Machine) string {
 	lines = append(lines, themeSetup())
 	lines = append(lines, fastfetchSetup(m)...)
 	lines = append(lines, repairSetup, notFoundSetup(m.Logins))
+	if m.OwnKernel {
+		lines = append(lines, vmKernelSetup)
+	}
 	if m.NixDisk {
 		lines = append(lines, nixDiskSetup(m.User, "/home/"+m.User))
 	}

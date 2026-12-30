@@ -616,6 +616,7 @@ func (st *starter) wake() error {
 		// A fresh ssh port each boot: the old one may be taken by now.
 		mb := engine.BackendOf(st.m)
 		st.booted = true
+		kernel := engine.KernelOf(st.m)
 		if err := mb.Boot(ctx, task.Log(), st.m); err != nil {
 			return err
 		}
@@ -625,6 +626,9 @@ func (st *starter) wake() error {
 		if st.m == nil {
 			return fmt.Errorf("%s vanished right after start", p.VM())
 		}
+		kernelStarted(task, p, st.m, kernel)
+	} else if st.m != nil {
+		kernelWaits(task, p, st.m)
 	}
 	if st.m != nil && st.m.NetdLost {
 		// A vm on macOS, or started by an older vmchamp.
