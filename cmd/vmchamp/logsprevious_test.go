@@ -27,7 +27,9 @@ func TestLogsPrevious(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeLog(t, console, "this boot\n")
-	args := func(more ...string) []string { return append([]string{"--console", "--previous", "-m", p.Dir}, more...) }
+	args := func(more ...string) []string {
+		return append([]string{"--console", "--previous", "-m", p.Dir}, more...)
+	}
 	if err := logs(ctx, args()); err == nil || err.Error() != p.Name+" has no console log of a boot before the last start" {
 		t.Errorf("without one: %v", err)
 	}
