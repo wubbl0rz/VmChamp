@@ -14,10 +14,9 @@ const usbDevMajor = 189
 // group or an ACL), as QEMU and a container need.
 func Usable(d Device) bool { return unix.Access(d.Node(), unix.R_OK|unix.W_OK) == nil }
 
-// Open opens d's node read-write, for a machine. It must be d's very
-// node: a character device of usb_device whose minor is d's bus and
-// address (the kernel's (bus-1)*128 + addr-1), so a link or another node
-// put there is refused.
+// Open opens d's node read-write, for a machine. It must be d's very node: a
+// character device whose minor is d's bus and address (the kernel's
+// (bus-1)*128 + addr-1), so a link or another node put there is refused.
 func Open(d Device) (*os.File, error) {
 	fd, err := unix.Open(d.Node(), unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NOCTTY, 0)
 	if err != nil {

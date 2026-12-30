@@ -14,20 +14,17 @@ import (
 )
 
 // The Mac's USB devices come from ioreg -a -r -c IOUSBHostDevice -l: a plist
-// with one dict per device at the top of its tree and its subtree
-// (interfaces, HID devices, disks). -r lists no match below another match
-// again: the devices behind a hub are only in the hub's subtree. No cgo:
-// vmchamp has none on a Mac.
+// with one dict per device at the top of its tree and its subtree. -r lists
+// no match below another match again: the devices behind a hub are only in
+// the hub's subtree. No cgo: vmchamp has none on a Mac.
 
 // IORegArgs are ioreg's arguments for ParseIOReg.
 var IORegArgs = []string{"-a", "-r", "-c", "IOUSBHostDevice", "-l"}
 
 // ParseIOReg reads ioreg's plist: the devices, as Scan has them on Linux.
 // Port is IOKit's locationID ("%08x"), Bus its top byte, Addr the USB
-// address. Left out: hubs, and keyboards and pointing devices (a HID
-// interface with the boot keyboard or mouse protocol, or a HID usage for a
-// pointer, mouse, keyboard or keypad): the Mac keeps those, its helper never
-// takes one.
+// address. Left out: hubs, and keyboards and pointing devices: the Mac keeps
+// those, its helper never takes one.
 func ParseIOReg(r io.Reader) ([]Device, error) {
 	v, err := parsePlist(r)
 	if err != nil {
