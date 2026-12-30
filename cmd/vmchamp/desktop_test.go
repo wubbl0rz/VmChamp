@@ -41,7 +41,7 @@ func TestDesktopForwardSocketsOnly(t *testing.T) {
 			t.Errorf("no %s in %q", want, args)
 		}
 	}
-	// The PoC's TCP helpers are gone.
+	// Unix sockets only: no TCP anywhere.
 	src, err := os.ReadFile("desktop.go")
 	if err != nil {
 		t.Fatal(err)

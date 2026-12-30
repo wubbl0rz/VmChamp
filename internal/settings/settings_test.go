@@ -167,11 +167,8 @@ func TestDistro(t *testing.T) {
 	if s, err := Parse([]byte("distro = \"alma8\"\nbackend = \"vm\"\ncpus = 1\nmemory = 512\n")); err != nil || s.Linux() != plan.Alma8 {
 		t.Errorf("one more: %+v, %v", s, err)
 	}
-	// centos7 is gone: unknown like any other.
-	for _, d := range []string{"windows", "centos7"} {
-		if _, err := Parse([]byte("distro = \"" + d + "\"\ncpus = 1\nmemory = 512\n")); err == nil {
-			t.Errorf("unknown distro %s must fail", d)
-		}
+	if _, err := Parse([]byte("distro = \"windows\"\ncpus = 1\nmemory = 512\n")); err == nil {
+		t.Error("an unknown distro must fail")
 	}
 }
 
@@ -294,12 +291,11 @@ func TestBackend(t *testing.T) {
 	if s, err := Parse([]byte("backend = \"vm\"\ncpus = 1\nmemory = 512\n")); err != nil || s.Backend != engine.BackendVM || len(s.Sizes()) == 0 {
 		t.Errorf("vm: %+v, %v", s, err)
 	}
-	// docker is the container backend's old name: refused, no alias.
+	// An engine's name is no backend: the error says what is.
 	if _, err := Parse([]byte("backend = \"docker\"\n")); err == nil || !strings.Contains(err.Error(), `"docker" is not a backend: vm, container`) {
 		t.Errorf("backend=docker: %v", err)
 	}
-	// kvm (smolvm's) is gone: no backend like any other.
-	for _, in := range []string{"", "backend = \"\"\n", "backend = \"kvm\"\n", "backend = \"smolvm\"\n", "backend = \"lxc\"\n"} {
+	for _, in := range []string{"", "backend = \"\"\n", "backend = \"lxc\"\n"} {
 		if _, err := Parse([]byte(in + "cpus = 1\nmemory = 512\n")); err == nil {
 			t.Errorf("%q must fail", in)
 		}

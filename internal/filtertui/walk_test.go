@@ -34,7 +34,7 @@ var walkKeys = []string{
 	"allow ", "deny ", "name/https ", "ip/tcp ",
 }
 
-// walkMsgs are the messages besides keys: sizes (tiny ones too), the
+// walkMsg is a message besides keys: sizes (tiny ones too), the
 // clock, new blocks.
 func walkMsg(r *rand.Rand) tea.Msg {
 	switch r.IntN(4) {
