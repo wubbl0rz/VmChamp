@@ -1,9 +1,8 @@
 package engine
 
 // Feature layers of the vm backend: VMBasesDir/layer-<key> holds a read-only
-// qcow2 overlay on the base disk plus layer.json; machines get overlays on it.
-// PruneVMBases keeps a layer while a machine uses it, or while it is the
-// newest of its prekey on the recorded base (the cache for the next project).
+// qcow2 overlay on the base disk plus layer.json; machines get overlays on
+// it. PruneVMBases removes those no longer needed (keptVMLayers).
 
 import (
 	"bytes"

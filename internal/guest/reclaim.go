@@ -15,20 +15,17 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// Reclaimd is `vmchamp internal reclaimd`: proactive reclaim of the
-// guest's idle page cache. Freed pages go back to the host by free page
-// reporting (virtio-balloon), but the page cache grows until memory is
-// full, so the host would lose all of it. Every Interval Reclaimd asks
-// the root cgroup's memory.reclaim for min(StepPct of memory, the cache
-// above FloorPct):
+// Reclaimd is `vmchamp internal reclaimd`: proactive reclaim of the guest's
+// idle page cache. Freed pages go back to the host by free page reporting
+// (virtio-balloon), but the page cache grows until memory is full, so the
+// host would lose all of it. Every Interval Reclaimd asks the root cgroup's
+// memory.reclaim for min(StepPct of memory, the cache above FloorPct):
 //
 //   - a round where memory is under pressure (PSI memory some avg10 above
 //     PSIMax) is skipped;
-//   - more file refaults (workingset_refault_file: pages read again soon
-//     after they were reclaimed) than RefaultMax pages in a round mean it
-//     hit the working set: it backs off for Cooldown.
-//
-// Anonymous memory goes back by itself when the guest frees it.
+//   - more file refaults (pages read again soon after they were reclaimed)
+//     than RefaultMax pages in a round mean it hit the working set: it backs
+//     off for Cooldown.
 type Reclaimd struct {
 	Interval, Cooldown time.Duration
 	StepPct, FloorPct  int

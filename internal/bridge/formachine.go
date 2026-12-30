@@ -25,11 +25,9 @@ var hostWho = sync.OnceValues(func() (home, name string) {
 // colon (as "path:3: error") or a backslash (an escape in JSON).
 var pathRE = regexp.MustCompile(`(^|[\s"'(\[=<])(~?/[^\s"'()\[\],;:\\]*)`)
 
-// ForMachine is s, a text of the host's that goes to the machine (an
-// error, a warning), without the host's paths and its user's name
-// (security audit B8): each absolute path, and each under ~, becomes
-// HostPath; the user's name elsewhere becomes "<user>". The bridge
-// logs the text in full.
+// ForMachine is s, a text of the host's that goes to the machine, without the
+// host's paths (HostPath instead) and its user's name ("<user>") (security
+// audit B8). The bridge logs the text in full.
 func ForMachine(s string) string {
 	home, name := hostWho()
 	return forMachine(s, home, name)

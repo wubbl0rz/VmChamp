@@ -1,11 +1,10 @@
 package main
 
-// askrule: an agent in the machine asks for a network rule
-// (vmchamp-info filter ask); the bridge checks it and records it (package
-// asks), the user decides in vmchamp filter. The machine is not trusted:
-// it gets only narrow rules asked (egress.Rule.Wide), at most
-// asks.MaxOpen open at once, a denied one not again for asks.DeniedFor,
-// and never changes a rule.
+// askrule: an agent in the machine asks for a network rule (vmchamp-info
+// filter ask); the bridge checks and records it (package asks), the user
+// decides in vmchamp filter. The machine is not trusted: it gets only narrow
+// rules asked (egress.Rule.Wide), few at once, a denied one not again for a
+// while.
 
 import (
 	"context"
@@ -25,9 +24,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// netAskView answers a net ask: the ask as recorded, or refused and
-// why. No notice goes to the user (too many notices, user 2026-12-11):
-// the agent tells them in its reply; status and ls show the open asks.
+// netAskView answers a net ask: the ask as recorded, or refused and why. No
+// notice goes to the user (too many): the agent tells them in its reply;
+// status and ls show the open asks.
 func netAskView(_ context.Context, p *project.Project, req bridge.Request, now time.Time) (*guest.NetAsk, error) {
 	refuse := func(rule, why string) (*guest.NetAsk, error) {
 		return &guest.NetAsk{Rule: rule, State: guest.AskRefused, Reason: why}, nil

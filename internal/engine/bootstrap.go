@@ -249,10 +249,10 @@ func builderDue(img BuilderImage, now time.Time) (built time.Time, due bool) {
 	return built, true
 }
 
-// pruneBuilderRevs removes image dirs, .tmp dirs and locks of revs other
-// than keep and running, under the bootstrap lock, skipping revs in use
-// (useBuilderRev): else two vmchamp binaries of different revs would
-// remove and rebootstrap each other's image. Returns the bytes freed.
+// pruneBuilderRevs removes image dirs, .tmp dirs and locks of revs other than
+// keep and running, under the bootstrap lock, skipping revs in use: else two
+// vmchamp binaries of different revs would remove and rebootstrap each
+// other's image. Returns the bytes freed.
 func pruneBuilderRevs(dir, keep, running string) (freed int64) {
 	entries, _ := os.ReadDir(dir)
 	revs := map[string]bool{}

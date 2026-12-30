@@ -8,10 +8,9 @@ import (
 	"slices"
 )
 
-// On a Mac several engines often answer at once (Colima, OrbStack, Docker
-// Desktop), and installing Docker Desktop makes its docker context the
-// current one: new machines then go there. These name the others and how
-// to switch.
+// On a Mac several engines often answer at once, and installing Docker
+// Desktop makes its docker context the current one: new machines then go
+// there. These name the others and how to switch.
 
 // OtherEngines are the usable engines at the default sockets other than
 // cur's daemon, each daemon once.

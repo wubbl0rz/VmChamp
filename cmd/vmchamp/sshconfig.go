@@ -184,9 +184,8 @@ func withRootKey(h runcfg.SSHHost) (runcfg.SSHHost, error) {
 }
 
 // execSSH replaces vmchamp with ssh into the machine, in /work (a scratch
-// machine stays in the home): a shell, or the command run (start --
-// COMMAND). -F uses only vmchamp's entry, so it works without the Include
-// in ~/.ssh/config.
+// machine: the home): a shell, or the command run. -F uses only vmchamp's
+// entry, so it works without the Include in ~/.ssh/config.
 func execSSH(conf, alias string, scratch bool, run []string) error {
 	ssh, err := exec.LookPath("ssh")
 	if err != nil {
@@ -197,9 +196,8 @@ func execSSH(conf, alias string, scratch bool, run []string) error {
 }
 
 // sshArgs passes theme to the machine's shell via SendEnv for the prompt's
-// colors, and remembers it in the machine in the same ssh (no extra round
-// trip) for later plain ssh sessions and vmchamp-info.
-// tty is ssh's terminal option (sshTTY).
+// colors, and remembers it in the machine in the same ssh for later plain ssh
+// sessions and vmchamp-info. tty is ssh's terminal option (sshTTY).
 func sshArgs(conf, alias, tty, command, theme string, env []string) ([]string, []string) {
 	argv := []string{"ssh", "-F", conf, tty}
 	if theme != "" {
@@ -222,11 +220,9 @@ func ensureInclude(t *ui.Task, p *project.Project, home string) {
 }
 
 // openReach tells why an editor vmchamp-open starts must not go to
-// s.OpenAlias(name) (through ~/.ssh/config, editors take no -F): setup
-// s's Include is not where ssh reads it for every host, or the alias
-// reaches another setup's machine of the same name (two setups with the
-// same ID, runcfg.ReachedBy: the editor would open a session there, not
-// in the machine that asked).
+// s.OpenAlias(name) (through ~/.ssh/config, editors take no -F): setup s's
+// Include is not where ssh reads it for every host, or the alias reaches
+// another setup's machine of the same name (runcfg.ReachedBy).
 func openReach(home string, s runcfg.Setup, name string) error {
 	state, err := runcfg.CheckInclude(home, s.Include)
 	if err != nil {

@@ -5,11 +5,10 @@ import (
 	"unicode"
 )
 
-// Scores of Fuzzy: each character matched, a match at the start of a
-// word (after a space, dot, dash, slash, colon, underscore, star or at
-// the start), one right after the previous match, the first match at
-// the very start; a gap between matches costs per character skipped (up
-// to fuzzyGapMax), and so do the characters before the first match.
+// Scores of Fuzzy: each character matched, a match at the start of a word,
+// one right after the previous match, the first match at the very start; a
+// gap costs per character skipped (up to fuzzyGapMax), and so do the
+// characters before the first match.
 const (
 	fuzzyChar        = 16
 	fuzzyWordStart   = 8

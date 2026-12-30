@@ -59,9 +59,9 @@ func crashTail(m *engine.Machine) []string {
 }
 
 // poweredOff tells whether the console ends cleanly on goos; the kernel
-// prints "reboot: Power down" even with quiet. On macOS a vm ends on a
-// reboot too (the bridge starts it again); on Linux QEMU boots it again, so
-// a vm that ended after "Restarting system" crashed there.
+// prints "reboot: Power down" even with quiet. On macOS a vm ends on a reboot
+// too; on Linux QEMU boots it again, so one that ended after "Restarting
+// system" crashed there.
 func poweredOff(goos string, lines []string) bool {
 	ends := []string{"Power down", "System halted"}
 	if goos == "darwin" {

@@ -9,15 +9,13 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// The feature nix keeps Nix's store in the home, <home>/.nix mounted on
-// /nix (cmd/vmchamp's nixVolume). On a Mac that share cannot hold one for
-// a vm: APFS ignores case, and packages as common as ncurses (terminfo's
-// e/ and E/) and the kernel's headers have names that differ only in
-// case. So there /nix is a disk of its own, ext4 made in the guest
-// (plan.nixDiskSetup): a qcow2 file beside the home, <home>.nix.qcow2, not
-// in it: the machine writes its home and could put a link to another file
-// of the user's there, which its next boot would open as the disk. Like
-// the home it outlives a new machine, and goes with it (rm, move).
+// The feature nix keeps Nix's store in the home, <home>/.nix mounted on /nix.
+// On a Mac that share cannot hold one for a vm: APFS ignores case, and
+// packages as common as ncurses have names that differ only in case. So there
+// /nix is a disk of its own, ext4 made in the guest: a qcow2 file beside the
+// home, not in it: the machine writes its home and could put a link to
+// another file of the user's there, which its next boot would open as the
+// disk. Like the home it outlives a new machine, and goes with it (rm, move).
 
 //
 // A container machine there shares the home from the same file system: its

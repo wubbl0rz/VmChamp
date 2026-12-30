@@ -10,11 +10,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ContainerUSB is `vmchamp internal container-usb UID:GID [BUS/ADDR...]`,
-// run privileged in a container machine (ContainerSyncUSB): it makes
-// /dev/bus/usb/BBB/DDD for each device given (major 189, its minor),
-// 0600 and owned by UID:GID, and removes every other USB node in /dev
-// (usbSweep). By dir fds, never following a link the machine planted.
+// ContainerUSB is `vmchamp internal container-usb UID:GID [BUS/ADDR...]`, run
+// privileged in a container machine: it makes /dev/bus/usb/BBB/DDD for each
+// device given, 0600 and owned by UID:GID, and removes every other USB node
+// in /dev (usbSweep). By dir fds, never following a link the machine planted.
 func ContainerUSB(args []string) error {
 	if os.Getenv("container") == "" {
 		return errors.New("container-usb: only in a container machine")
@@ -89,10 +88,9 @@ func makeUSBNode(top, bus, addr, uid, gid int) error {
 	return unix.Fchmodat(d, name, 0o600, 0)
 }
 
-// sweepDev removes from dir fd dev (/dev) what usbSweep says. A part
-// of /dev it cannot look into (too deep, or a dir it cannot open) does
-// not stop it: it sweeps what it found, then fails (the caller stops
-// the machine: a node may hide there).
+// sweepDev removes from dir fd dev (/dev) what usbSweep says. A part of /dev
+// it cannot look into does not stop it: it sweeps what it found, then fails
+// (a node may hide there).
 func sweepDev(dev int, want map[[2]int]bool) error {
 	var root unix.Stat_t
 	if err := unix.Fstat(dev, &root); err != nil {

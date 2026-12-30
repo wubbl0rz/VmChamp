@@ -40,10 +40,9 @@ func UsedGroups(rules string) []string {
 	return names
 }
 
-// GlobalBlocks are the groups of the global groups file (its content)
-// that names lists, as blocks (egress.FormatGroups): what the source
-// sends. Names the file has not (vmchamp's own groups, a feature's) are
-// left out.
+// GlobalBlocks are the groups of the global groups file (its content) that
+// names lists, as blocks (egress.FormatGroups). Names the file has not
+// (vmchamp's own groups, a feature's) are left out.
 func GlobalBlocks(file string, names []string) (string, error) {
 	gs, errs := egress.ParseGroups([]byte(file), egress.OriginGlobal)
 	var out []egress.Group

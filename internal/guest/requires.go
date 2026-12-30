@@ -7,10 +7,9 @@ import (
 	"strings"
 )
 
-// Requires is where a feature fits (a manifest's "requires"): kinds of
-// machine, Linuxes, and what else it needs (features, /dev/kvm, or one of
-// several alternatives). An empty list means any. The host enforces it;
-// vmchamp-info uses it only to list available features.
+// Requires is where a feature fits (a manifest's "requires"). An empty list
+// means any. The host enforces it; vmchamp-info uses it only to list
+// available features.
 type Requires struct {
 	// Kind are kinds of machine (RequireKinds): vm (its own kernel),
 	// container (the host's).
@@ -436,10 +435,9 @@ func kvmText(canKVM bool) string {
 	return "a vm with nested on"
 }
 
-// Text is r for a list: "vm", "debian,fedora", "vm; debian", "docker",
-// "kvm", "docker|podman|kvm" for alternatives, "not container on
-// alma8" for an Unfit, "not with docker on alma8" for one with
-// features, "" for everywhere.
+// Text is r for a list: "vm", "debian,fedora", "vm; debian",
+// "docker|podman|kvm" for alternatives, "not container on alma8" for an
+// Unfit, "not with docker on alma8" for one with features, "" for everywhere.
 func (r *Requires) Text() string {
 	if r == nil {
 		return ""

@@ -9,9 +9,7 @@ import (
 )
 
 // sshAgentKeys are the names of the keys this session's ssh agent
-// (SSH_AUTH_SOCK) offers, and whether there is one: in a machine with
-// auth = ssh, the keys of vmchamp's agent the host gave it (each named
-// after its key). A var for tests.
+// (SSH_AUTH_SOCK) offers, and whether there is one. A var for tests.
 var sshAgentKeys = agentKeyNames
 
 // agentKeyNames is sshAgentKeys' own.

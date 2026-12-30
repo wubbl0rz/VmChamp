@@ -1,12 +1,10 @@
 package guest
 
-// The desktop on a vm's own screen (vmchamp on macOS: libkrun's
-// virtio-gpu, which vmchamp-gpuview shows on the host): Xorg on the KMS
-// device instead of Xvnc, the same IceWM session, the same display :20.
-// The feature desktop installs the unit ScreenUnitFile and the polkit
-// rule on vm machines; vmchamp-desktop start starts the unit
-// vmchamp-desktop-screen@USER, a logind session of the user on tty7, so
-// Xorg runs as the user (rootless, with the devices from logind).
+// The desktop on a vm's own screen (vmchamp on macOS: libkrun's virtio-gpu):
+// Xorg on the KMS device instead of Xvnc, the same IceWM session, the same
+// display :20. The feature desktop installs the unit ScreenUnitFile and the
+// polkit rule on vm machines; the unit is a logind session of the user on
+// tty7, so Xorg runs rootless, with the devices from logind.
 
 import "strconv"
 
@@ -23,13 +21,12 @@ const screenReadyName = "vmchamp-desktop.ready"
 // screenStartWait is how long start waits for Xorg, in seconds.
 const screenStartWait = 30
 
-// screenSession is the session on the machine's screen, run by the unit
-// as sh -c with the argument DIR (the user's runtime dir): Xorg on tty7
-// (-keeptty: logind's session gives it the DRM and input devices), the
-// cookie and xhost rule of desktopSession, IceWM, an xterm in /work. The
-// guest's screen follows the viewer's window: the host changes the
-// display's size (a display change event), the kernel says so in the
-// connector's modes, and xrandr --auto takes the new preferred mode.
+// screenSession is the session on the machine's screen, run by the unit as sh
+// -c with the argument DIR (the user's runtime dir): Xorg on tty7 (-keeptty:
+// logind's session gives it the devices), the cookie and xhost rule of
+// desktopSession, IceWM, an xterm in /work. The guest's screen follows the
+// viewer's window: the host changes the display's size, the kernel says so in
+// the connector's modes, and xrandr --auto takes the new preferred mode.
 var screenSession = `set -u
 dir=$1
 auth=$dir/` + DesktopAuthName + `

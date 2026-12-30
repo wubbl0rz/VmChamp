@@ -146,7 +146,7 @@ func auditNotify(t *testing.T, m *machine) {
 	})
 	m.setSetting(t, "notify", "no")
 	out, err = m.ssh(t, sshTimeout, "vmchamp-notify --test off; echo exit=$?")
-	if err != nil || !strings.Contains(out, "not shown: notices are off") || !strings.Contains(out, "exit=1") {
+	if err != nil || !hasWords(out, "notify=yes", "exit=1") {
 		t.Errorf("notify=no: %v\n%s", err, indent(out))
 	}
 	out, err = m.ssh(t, sshTimeout, "vmchamp-notify off; echo exit=$?")

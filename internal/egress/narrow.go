@@ -42,17 +42,13 @@ var sharedParents = []string{
 // under tells whether n is d or a name under d.
 func under(n, d string) bool { return n == d || strings.HasSuffix(n, "."+d) }
 
-// Wide tells why r is too wide for a machine to ask for (vmchamp-info
-// filter ask), "" when it is narrow: an allow name/https or name/http
-// rule for one port (443, @https, 80, @http, 8443), of a name, of
-// *.name where name is no public suffix (*.example.com, not *.com,
-// *.co.uk or *.github.io), or of a group of names, each of them such,
-// that is none of vmchamp's wide groups (@internet, @lan, @host, ...)
-// and can be used. Never a deny, an ip/ rule (a name the machine picks
-// can point to any address), *, a network or an address group, a range
-// or a group of more than one port, a wildcard-DNS service (nip.io): a
-// machine is not trusted, it asks only for what a person can see at a
-// glance. Only asks use it; the user's own rules are not judged.
+// Wide tells why r is too wide for a machine to ask for (vmchamp-info filter
+// ask), "" when it is narrow: an allow name/https or name/http rule for one
+// port, of a name, of *.name where name is no public suffix (not *.co.uk or
+// *.github.io), or of a group of such names that is none of vmchamp's wide
+// ones. Never an ip/ rule (a name the machine picks can point to any address)
+// or a wildcard-DNS service (nip.io): a machine is not trusted, it asks only
+// for what a person can see at a glance. The user's own rules are not judged.
 func (r *Rule) Wide() string {
 	switch {
 	case !r.Allow:

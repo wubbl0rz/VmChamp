@@ -11,11 +11,10 @@ import (
 )
 
 // The machine's copies on their way to the host's viewer (vmchamp-plasma
-// watch, internal gpu-copy, vmchamp-gpuview --copy) are copy frames
-// (not clipwire.go's ClipFrames of a Mac vm's screen): a line
-// with the length in bytes, then the text (UTF-8, no NUL, at most
-// PlasmaPasteMax bytes); a line "-" is a copy that is no text (an image,
-// nothing, too long), which the host leaves out.
+// watch, internal gpu-copy, vmchamp-gpuview --copy) are copy frames (not
+// clipwire.go's ClipFrames): a line with the length in bytes, then the text
+// (UTF-8, no NUL, at most PlasmaPasteMax bytes); a line "-" is a copy that is
+// no text, which the host leaves out.
 
 // copyLineMax is the longest frame line ReadCopyFrame reads.
 const copyLineMax = 15

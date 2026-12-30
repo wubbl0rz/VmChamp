@@ -1,9 +1,9 @@
 package main
 
 // While a rules or groups file has errors, netd ignores it and keeps its last
-// error-free version (egress.WatchRules, egress.GlobalSource); without one
-// since netd started, the rules deny everything and the global groups are
-// broken. vmchamp asks the running netd which applies.
+// error-free version; without one since netd started, the rules deny
+// everything and the global groups are broken. vmchamp asks the running netd
+// which applies.
 
 import (
 	"context"

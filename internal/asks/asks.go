@@ -1,13 +1,10 @@
-// Package asks keeps what a machine asked for (askrule): an agent in a
-// filtered machine asks for a network rule with vmchamp-info filter ask,
-// the bridge on the host records it here, and the user decides in
-// vmchamp filter (allow until stop, allow always, deny). One file per
-// project (project.AskFile), JSON, written whole under a lock.
+// Package asks keeps what a machine asked for: an agent in a filtered machine
+// asks for a network rule with vmchamp-info filter ask, the bridge on the
+// host records it here, and the user decides in vmchamp filter. One JSON file
+// per project (project.AskFile), written whole under a lock.
 //
-// The machine is not trusted: the bridge checks a rule before it gets
-// here (egress.Rule.Wide, the network mode), and only the host writes
-// a decision. File keeps at most MaxOpen open asks, one per rule, and a
-// denied rule is not asked again for DeniedFor.
+// The machine is not trusted: the bridge checks a rule before it gets here
+// (egress.Rule.Wide, the network mode), and only the host writes a decision.
 package asks
 
 import (
@@ -34,8 +31,8 @@ const (
 // (ErrFull) until the user decided some.
 const MaxOpen = 10
 
-// DeniedFor is how long a denied rule is not asked for again: a short
-// brake on an agent asking again at once (user, 2026-12-12).
+// DeniedFor is how long a denied rule is not asked for again: a short brake
+// on an agent asking again at once.
 const DeniedFor = 5 * time.Minute
 
 // keepFor is how long a decided ask stays in the file (the last one
@@ -43,7 +40,7 @@ const DeniedFor = 5 * time.Minute
 const keepFor = time.Hour
 
 // NoteUntilStop ends the note of a rule allowed until the machine stops
-// ("asked by NAME · until stop"): StopRules takes such rules out again.
+// ("asked by NAME · until stop"): StripUntilStop takes such rules out again.
 const NoteUntilStop = " · until stop"
 
 // Note is the note of a rule allowed on an ask of machine name.
@@ -168,11 +165,10 @@ func (a *Ask) key() string {
 	return a.Rule
 }
 
-// Add records an ask of rule (checked already), key its egress.Rule.Key,
-// at now: new reports whether it is new (the same rule asked again
-// while open, written in any way, is the same ask). A DeniedError if
-// the rule was denied less than DeniedFor ago, written in any way;
-// ErrFull if MaxOpen asks are open.
+// Add records an ask of rule (checked already), key its egress.Rule.Key: the
+// same rule asked again while open, written in any way, is the same ask (new
+// false). A DeniedError if it was denied less than DeniedFor ago; ErrFull if
+// MaxOpen asks are open.
 func (f *File) Add(rule, key, why string, now time.Time) (a Ask, new bool, err error) {
 	f.prune(now)
 	if o := f.open(key); o != nil {
@@ -189,10 +185,8 @@ func (f *File) Add(rule, key, why string, now time.Time) (a Ask, new bool, err e
 	return a, true, nil
 }
 
-// Decide records the user's answer to the open ask of rule asked at
-// asked (the ask the user saw: one asked again after a stop is another):
-// allowed (until the machine stops or always) or denied. False if no
-// such ask is open.
+// Decide records the user's answer to the open ask of rule asked at asked
+// (one asked again after a stop is another). False if no such ask is open.
 func (f *File) Decide(rule string, asked time.Time, allowed, untilStop bool, now time.Time) bool {
 	var o *Ask
 	for i := range f.Asks {

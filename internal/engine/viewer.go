@@ -27,12 +27,11 @@ const ViewerInstallHint = "apt install tigervnc-viewer, dnf install tigervnc or 
 
 var errNoViewer = errors.New("no VNC viewer: this vmchamp has none built in and vncviewer is not installed · " + ViewerInstallHint + ", or set VMCHAMP_VNCVIEWER")
 
-// ViewerTool is the viewer of VNC desktops: $VMCHAMP_VNCVIEWER (source
-// env, a TigerVNC-like vncviewer), else $VMCHAMP_GPUVIEW (env, ours),
-// else the built-in vmchamp-gpuview (embedded: ownViewer), else the
-// host's vncviewer in PATH (host). own: it is vmchamp-gpuview (--vnc
-// SOCKET), else a vncviewer (its options). Ours takes security type None
-// only: it is for the user's own Unix socket of an ssh forward.
+// ViewerTool is the viewer of VNC desktops: $VMCHAMP_VNCVIEWER (source env, a
+// TigerVNC-like vncviewer), else $VMCHAMP_GPUVIEW (env, ours), else the
+// built-in one (embedded), else the host's vncviewer in PATH (host). own: it
+// is vmchamp-gpuview (--vnc SOCKET), which takes security type None only: it
+// is for the user's own Unix socket of an ssh forward.
 func ViewerTool() (path, source string, own bool, err error) {
 	t := viewerFrom(os.Getenv, ownViewer, exec.LookPath)
 	return t.path, t.source, t.own, t.err
@@ -45,10 +44,9 @@ func LookViewerTool() (path, source, version string, err error) {
 	return t.path, t.source, t.version, t.err
 }
 
-// ownViewer and lookOwnViewer find the built-in viewer (ok false when
-// there is none), with and without extracting it: on Linux the viewer
-// bundle's (embeddedViewer, lookViewer), on macOS the vm bundle's, beside
-// vmchamp-krun (gpuview_darwin.go).
+// ownViewer and lookOwnViewer find the built-in viewer (ok false when there
+// is none), with and without extracting it: on Linux the viewer bundle's, on
+// macOS the vm bundle's, beside vmchamp-krun (gpuview_darwin.go).
 var ownViewer, lookOwnViewer = embeddedViewer, lookViewer
 
 type viewerTool struct {
@@ -133,10 +131,10 @@ func parseViewerVersion(s string) string {
 	return ""
 }
 
-// gpuViewBin is the GPU viewer (tools/gpuview): a GPU machine's screen
-// from QEMU's D-Bus display, and the viewer of VNC desktops (ViewerTool).
-// It is the viewer bundle; dynamic against glibc (SDL3 inside loads the host's Wayland or X11
-// and EGL; the host's Mesa imports the guest's dmabufs).
+// gpuViewBin is the GPU viewer (tools/gpuview): a GPU machine's screen from
+// QEMU's D-Bus display, and the viewer of VNC desktops. Dynamic against glibc
+// (SDL3 inside loads the host's Wayland or X11 and EGL; the host's Mesa
+// imports the guest's dmabufs).
 const gpuViewBin = "vmchamp-gpuview"
 
 var errNoGPUView = errors.New("no GPU viewer: this vmchamp has no viewer bundle built in · build it with one (./build.sh), or set VMCHAMP_GPUVIEW")

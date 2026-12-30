@@ -11,11 +11,10 @@ import (
 )
 
 // The builder vm runs the RUN steps of an emulated arch's base (emulate.go)
-// through qemu-user: the emulator bundle's static qemu-aarch64, registered
-// in the builder's own binfmt_misc (never the host's). Flags: F opens the
-// interpreter at registration, so it works in every container; O and C
-// give setuid programs their credentials, as a native run would; P keeps
-// argv[0].
+// through the emulator bundle's static qemu-aarch64, registered in the
+// builder's own binfmt_misc (never the host's). Flags: F opens the
+// interpreter at registration, so it works in every container; O and C give
+// setuid programs their credentials, as a native run would; P keeps argv[0].
 
 // binfmtName is the handler's name in the builder's binfmt_misc.
 const binfmtName = "vmchamp-aarch64"

@@ -51,10 +51,8 @@ func Scratch(name string) *Project {
 	return p
 }
 
-// LoginName is the login machine's name (vmchamp auth): vmchamp's own
-// machine, which no project or scratch machine may have. Its machine is
-// VM() as any: vmchamp-vmchamp-auth, so a scratch machine auth made before
-// stays the user's.
+// LoginName is the login machine's name (vmchamp auth), which no project or
+// scratch machine may have.
 const LoginName = "vmchamp-auth"
 
 // Login is the login machine: a scratch machine whose files are vmchamp's
@@ -112,10 +110,9 @@ func RandomName() string {
 // ValidName tells whether s can name a machine (as Sanitize makes them).
 func ValidName(s string) bool { return nameRe.MatchString(s) }
 
-// VM is the name of the project's machine (a VM or a container):
-// vmchamp-NAME in the default setup, vmchamp-ID-NAME in another one
-// (SetupID), so the setups of one user never share a machine on one
-// engine or in one runtime dir.
+// VM is the name of the project's machine: vmchamp-NAME in the default setup,
+// vmchamp-ID-NAME in another one, so that one user's setups never share a
+// machine on an engine or in the runtime dir.
 func (p *Project) VM() string { return machinePrefix() + p.Name }
 
 // NameOf is the project name in the machine name vm (the inverse of VM);
@@ -141,10 +138,8 @@ const DefaultUser = "champ"
 // from ConfigFile.
 var UserName = DefaultUser
 
-// vmUser is UserName with the host user's uid and primary gid, so files
-// in the mounted project and home keep their owner (virtiofsd and
-// Podman's keep-id map only these). main refuses root on the host, so the
-// uid is never 0.
+// vmUser is UserName with the host user's uid and primary gid: virtiofsd and
+// Podman's keep-id map only these. main refuses root, so the uid is never 0.
 func vmUser() (string, int, int) {
 	return UserName, os.Getuid(), os.Getgid()
 }

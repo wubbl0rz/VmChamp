@@ -219,11 +219,10 @@ func ibeam(size int, fill, rim uint32) *cursorImage {
 	return img
 }
 
-// cursorColours are the fill and the rim colour (0xRRGGBB) of a cursor
-// such as the pointer's arrow, for the own I-beam to match its theme.
-// Its opaque pixels fall in a dark and a light group; the rim is the
-// group most at the edge (next to a pixel not opaque). False when the
-// cursor has no two such groups.
+// cursorColours are the fill and the rim colour (0xRRGGBB) of a cursor such
+// as the pointer's arrow, for the own I-beam to match its theme: its opaque
+// pixels fall in a dark and a light group, the rim is the one most at the
+// edge. False when the cursor has no two such groups.
 func cursorColours(img *cursorImage) (fill, rim uint32, ok bool) {
 	if img == nil || img.W <= 0 || img.H <= 0 || len(img.Pix) != img.W*img.H {
 		return 0, 0, false

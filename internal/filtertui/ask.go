@@ -1,12 +1,10 @@
 package filtertui
 
-// The machine's asks (askrule): an agent in the machine asked for rules
-// (vmchamp-info filter ask), up to asks.MaxOpen at once. They show on
-// top of the blocked pane, each marked; Enter on one opens a choice
-// (allow until the machine stops, allow always, deny), d denies, A
-// allows all after a confirmation that lists each again. As every
-// change here they are staged: Ctrl+S writes the rules (noted "asked by
-// NAME", "· until stop" if so) and then the answers.
+// The machine's asks (askrule) show on top of the blocked pane, each marked;
+// Enter on one opens a choice (allow until the machine stops, allow always,
+// deny), d denies, A allows all after a confirmation that lists each again.
+// They are staged as every change here: Ctrl+S writes the rules (noted "asked
+// by NAME", "· until stop" if so) and then the answers.
 
 import (
 	"errors"
@@ -321,10 +319,9 @@ func (m Model) askHint(a *asks.Ask) string {
 // askShown is how many entries of a group the ask dialog writes out.
 const askShown = 8
 
-// askWhat are the lines of the ask dialog that say what its rule opens:
-// the names (a group's written out, cut with "and N more"), how they
-// are checked, the ports in words; wide why the rule is too wide for a
-// machine to ask for by now (the groups may have changed), "" if not.
+// askWhat are the lines of the ask dialog that say what its rule opens; wide
+// why the rule is too wide for a machine to ask for by now (the groups may
+// have changed), "" if not.
 func (m Model) askWhat(rule string) (lines []string, wide string) {
 	r, err := m.rs.ParseLine(rule)
 	if err != nil {

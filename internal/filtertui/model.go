@@ -737,10 +737,9 @@ func (m *Model) clamp() {
 	}
 }
 
-// shownBlocks are the blocks to offer: with a rule that would allow
-// them, not allowed by now, not staged already (nor their group's; a
-// rule there but off does not count); newest first, those of a group
-// together.
+// shownBlocks are the blocks to offer: with a rule that would allow them, not
+// allowed by now, not staged already (nor their group's); newest first, those
+// of a group together.
 func (m Model) shownBlocks() []blocks.Target {
 	var out []blocks.Target
 	for _, t := range m.blks {

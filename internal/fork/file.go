@@ -1,12 +1,10 @@
 package fork
 
-// A file of a fork (vmchamp fork --save, --from) is what the source sends
-// to a target, kept: no second format. Its first line is "vmchamp-fork-file
-// <Proto>", then comes the stream (hello, Manifest, parts) as zstd, then
-// the footer, the sha256 of all before it. A file cut off or changed is
-// refused by the footer before any of it is read (File.Verify). The sum
-// is no signature: who makes a file makes its sum, so what is in it stays
-// untrusted, and the receive's own limits hold.
+// A file of a fork (vmchamp fork --save, --from) is what the source sends to
+// a target, kept: the line "vmchamp-fork-file <Proto>", the stream as zstd,
+// and the sha256 of all before it. A file cut off or changed is refused
+// before any of it is read (File.Verify). The sum is no signature: what is in
+// it stays untrusted, and the receive's own limits hold.
 
 import (
 	"context"
@@ -39,10 +37,10 @@ const footerLen = len(footerStart) + 2*sha256.Size + 1
 // (its memory when read).
 const fileWindow = 8 << 20
 
-// WriteFile writes m and its parts from trees (part name → dir) into the
-// new file path (0600), whole or not at all: a file of that name is never
-// replaced. It returns the file's size. progress, if not nil, gets the
-// bytes of all parts read so far.
+// WriteFile writes m and its parts from trees (part name → dir) into the new
+// file path (0600), whole or not at all, never over a file there. It returns
+// the file's size. progress, if not nil, gets the bytes of all parts read so
+// far.
 func WriteFile(ctx context.Context, path string, m *Manifest, trees map[string]string, progress func(int64)) (int64, error) {
 	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".part-"+randHex())
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)

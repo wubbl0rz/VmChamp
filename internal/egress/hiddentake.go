@@ -29,9 +29,8 @@ func (t HiddenTake) String() string {
 }
 
 // HiddenTakes are the rules that would decide q with a hidden group of
-// vmchamp's in place of the user's of its name, where that differs from
-// the rule that decides q now (Explain): the rule names the group, and
-// vmchamp's takes q in it. lan: @lan, as Explain.
+// vmchamp's in place of the user's of its name, where that differs from the
+// rule that decides q now (Explain). lan: @lan, as Explain.
 func (rs *Rules) HiddenTakes(q Query, lan []netip.Prefix) []HiddenTake {
 	hs := rs.Hidden()
 	if len(hs) == 0 {

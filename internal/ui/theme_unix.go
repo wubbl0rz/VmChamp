@@ -15,10 +15,9 @@ func isTerminal(fd int) bool {
 	return err == nil
 }
 
-// queryTerminal writes bgQuery to out and returns what the terminal
-// answers on in within timeout, until the DA1 answer ends it. in is in
-// raw mode meanwhile (no echo, no line editing) and gets its mode back
-// in any case.
+// queryTerminal writes bgQuery to out and returns what the terminal answers
+// on in within timeout, until the DA1 answer ends it. in is in raw mode
+// meanwhile and gets its mode back in any case.
 func queryTerminal(in, out int, timeout time.Duration) []byte {
 	old, err := unix.IoctlGetTermios(in, getTermios)
 	if err != nil {

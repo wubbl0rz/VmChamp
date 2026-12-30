@@ -10,10 +10,10 @@ import (
 	"syscall"
 )
 
-// goneCheck tells whether a project directory os.Stat does not find is
-// gone for sure, or may only look gone: on a drive or share that is not
-// mounted, or in a locked encrypted folder. rm deletes a project's home
-// without asking only if it is gone for sure.
+// goneCheck tells whether a project directory os.Stat does not find is gone
+// for sure, or may only look gone (a drive not mounted, a locked encrypted
+// folder). rm deletes a project's home without asking only if it is gone for
+// sure.
 type goneCheck struct {
 	mounted map[string]bool // mount points of /proc/self/mountinfo
 	fstab   map[string]bool // mount points of /etc/fstab
@@ -85,17 +85,16 @@ func deviceOf(path string) (uint64, error) {
 	return uint64(st.Dev), nil
 }
 
-// MayOnlyLookGone is why the project directory dir, which os.Stat does
-// not find, may still be there (a drive not mounted, ...), "" if it is
-// gone for sure: for move --relink, which lists the projects whose
-// directory is gone.
+// MayOnlyLookGone is why the project directory dir, which os.Stat does not
+// find, may still be there (a drive not mounted, ...), "" if it is gone for
+// sure.
 func MayOnlyLookGone(dir string) string { return hostGoneCheck().why(dir) }
 
-// why tells why dir, which os.Stat does not find, may still be there,
-// "" if it is gone for sure: its nearest existing parent is a dir that
-// is no mount point waiting for its drive (in fstab but not mounted,
-// empty on the filesystem of its own parent, or where removable drives
-// go), is not encrypted, and no link on the way leads nowhere.
+// why tells why dir, which os.Stat does not find, may still be there, "" if
+// it is gone for sure: its nearest existing parent is no mount point waiting
+// for its drive (in fstab but not mounted, empty on the filesystem of its own
+// parent, or where removable drives go), is not encrypted, and no link on the
+// way leads nowhere.
 func (g *goneCheck) why(dir string) string {
 	at := filepath.Clean(dir)
 	missing := []string{}

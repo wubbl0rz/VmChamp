@@ -36,9 +36,9 @@ var upgradeClient = &http.Client{Transport: &http.Transport{
 // selfUpgrade fetches the latest release's SHA256SUMS and its minisign
 // signature, verifies them with the compiled-in release key, and takes the
 // version from the signed comment. If newer, it downloads this platform's
-// binary, checks its sum and replaces this executable atomically. It refuses
-// without a release key, for package-managed installs, for unwritable
-// directories and for downgrades. --check only reports.
+// binary, checks its sum and replaces this executable. It refuses without a
+// release key, for package-managed installs, for unwritable directories and
+// for downgrades.
 func selfUpgrade(ctx context.Context, args []string) error {
 	fl, check := selfUpgradeFlags()
 	parseFlags(fl, args)

@@ -64,10 +64,8 @@ func viewerItem(path, source, version string, err error) Item {
 }
 
 // sandboxItem is how the virtiofsd of vm machines is sandboxed: mode is
-// virtiofsd_sandbox, c whether its namespace sandbox works here (on a
-// host whose AppArmor restricts user namespaces: a probe, or the loaded
-// profiles before the first start), landlock whether the kernel has
-// Landlock. Unless the project is on vm (vm false) it is Info.
+// virtiofsd_sandbox, c whether its namespace sandbox works here, landlock
+// whether the kernel has Landlock. Unless the project is on vm it is Info.
 func sandboxItem(mode string, c engine.UsernsCheck, landlock, vm bool) Item {
 	it := Item{Status: OK, Label: "virtiofsd sandbox", Brief: "namespace"}
 	unset := "vmchamp self config --unset virtiofsd_sandbox"

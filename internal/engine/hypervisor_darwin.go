@@ -36,10 +36,10 @@ const NoVMs = "no usable Hypervisor.framework or vm helper"
 // VMsHint is how a host gets vms, "" if it cannot.
 const VMsHint = "use a vmchamp with the vm helper built in, on Apple Silicon"
 
-// krunHV is libkrun on Hypervisor.framework: a vmchamp-krun per vm
-// (kruntool.go, internal/krun), which vmchamp gives a krun.Spec and talks to
-// on its control socket. The vm's shares and its vsock device are in that
-// process; only netd and consoled are beside it.
+// krunHV is libkrun on Hypervisor.framework: a vmchamp-krun per vm, which
+// vmchamp gives a krun.Spec and talks to on its control socket. The vm's
+// shares and its vsock device are in that process; only netd and consoled are
+// beside it.
 type krunHV struct{}
 
 // Files of a vm in its runtime dir.
@@ -184,9 +184,9 @@ func krunSpec(s VMSpec) (krun.Spec, error) {
 }
 
 // shareByNumber is sh's directory as /.vol/<device>/<inode>, found without
-// following a symlink if it is pinned (VMShare.Pin). It names the directory
-// looked at here, whatever is put at its path later: APFS gives an inode
-// number out once.
+// following a symlink if it is pinned (VMShare.Pin): whatever is put at its
+// path later, it names the directory looked at here (APFS gives an inode
+// number out once).
 func shareByNumber(sh VMShare) (string, error) {
 	open := os.Open
 	if sh.Pin {
@@ -336,8 +336,8 @@ func HVFSupport() (bool, error) {
 
 // RebootedStopped tells whether the vm name is stopped because it rebooted
 // inside: libkrun ends with its guest, where QEMU boots it again. The
-// kernel's last words on the console say which end it was. The bridge starts
-// the machine again then, as it does for a container.
+// kernel's last words on the console say which end it was; the bridge then
+// starts the machine again.
 func (VMBackend) RebootedStopped(ctx context.Context, name string) (bool, error) {
 	m, _, err := vmMachine(ctx, name)
 	if err != nil || m == nil || m.State != "stopped" {

@@ -19,7 +19,7 @@ import (
 // ServeSSHUnix pipes each connection on localSocket (0600, dir 0700) to
 // remotePath on t's machine, half-closing each way so Docker's hijacked
 // attach and exec work. It reconnects a dropped ssh connection and serves
-// until ctx ends or stop closes the socket and all piped connections.
+// until ctx ends or stop.
 func ServeSSHUnix(ctx context.Context, t *SSHTarget, remotePath, localSocket string) (stop func(), err error) {
 	dir := filepath.Dir(localSocket)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

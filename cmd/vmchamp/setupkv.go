@@ -94,9 +94,8 @@ func onlyNetworkPair(pairs []string) (string, bool) {
 }
 
 // setPairs applies pairs to s like the form (settings.Set), in
-// settings.ApplyOrder: backend before network and sizes, features last. A
-// new name must not be
-// fixed or taken. It returns the name.
+// settings.ApplyOrder. A new name must not be fixed or taken. It returns the
+// name.
 func setPairs(s *settings.Settings, h settings.Host, pairs []string, name string, fixed bool, taken func(string) string) (string, error) {
 	keys := settings.ApplyOrder()
 	pairs = slices.Clone(pairs)

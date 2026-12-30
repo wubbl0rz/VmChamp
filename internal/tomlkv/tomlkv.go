@@ -1,8 +1,6 @@
-// Package tomlkv reads and writes vmchamp's own flat TOML files: a
-// project's settings (package settings) and vmchamp's config (package
-// config). Each has top-level keys only, of strings, whole numbers,
-// booleans and lists of strings; # starts a comment. Errors name the
-// line.
+// Package tomlkv reads and writes vmchamp's own flat TOML files: a project's
+// settings and vmchamp's config. Top-level keys only, of strings, whole
+// numbers, booleans and lists of strings. Errors name the line.
 package tomlkv
 
 import (
@@ -195,10 +193,9 @@ func Lines(b []byte) []string {
 	return ls
 }
 
-// Set returns the file b with key set to value (a TOML value, Format's):
-// its line gets the new value, the spacing before it kept (a comment
-// after the old value goes with it); else key = value is added as the
-// last line. The rest stays as it is. It checks neither key nor value.
+// Set returns the file b with key set to value (a TOML value, Format's): its
+// line gets the new value (a comment after the old one goes with it), else
+// key = value is added as the last line. It checks neither key nor value.
 func Set(b []byte, key, value string) []byte {
 	at := Line(b, key)
 	end := lineEnd(b)

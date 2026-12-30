@@ -217,9 +217,8 @@ func consequence(w io.Writer, k *config.Key) {
 
 // configEdit edits the file in $VISUAL or $EDITOR (else vi), created from
 // config.Template if missing. Emptied, it is the template again, in the
-// editor again with resetLines on top (taken out after). Afterwards it
-// reports parse errors (offering to edit again if interactive) and the
-// consequences of changed keys.
+// editor again with resetLines on top. Afterwards it reports parse errors
+// (offering to edit again) and the consequences of changed keys.
 func configEdit(ctx context.Context, w io.Writer, path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err

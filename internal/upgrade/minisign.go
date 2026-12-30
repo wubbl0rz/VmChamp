@@ -1,19 +1,15 @@
 package upgrade
 
-// minisign 2's SLH-DSA format (https://jedisct1.github.io/minisign/,
-// minisign 2.0.0's src/minisign.c), read here with the standard
-// library's SHA-256 and CIRCL's SLH-DSA (FIPS 205): no minisign
-// library. Ed25519 keys and signatures (minisign 0.12 and older) are
-// refused: SLH-DSA only.
+// minisign 2's SLH-DSA format (minisign 2.0.0's src/minisign.c), read with
+// the standard library's SHA-256 and CIRCL's SLH-DSA (FIPS 205). Ed25519 keys
+// and signatures (minisign 0.12 and older) are refused.
 //
-// A public key (minisign2.pub) is a base64 line, after an untrusted
-// comment line, of "SL" (2 bytes), the key ID (8) and the
-// SLH-DSA-SHA2-128s key (32). A signature file (.minisig2) is three
-// lines: an untrusted comment; base64 of "SL", the key ID (8) and the
-// signature (7856); "trusted comment: " and the comment. The signature
-// is SLH-DSA-SHA2-128s, context "minisign", over SHA-256 of the file
-// followed by the trusted comment: it covers the comment, so there is
-// no global signature line.
+// A public key (minisign2.pub) is a base64 line, after an untrusted comment
+// line, of "SL" (2 bytes), the key ID (8) and the SLH-DSA-SHA2-128s key (32).
+// A signature file (.minisig2) is three lines: an untrusted comment; base64
+// of "SL", the key ID (8) and the signature (7856); "trusted comment: " and
+// the comment. The signature, context "minisign", is over SHA-256 of the file
+// followed by the trusted comment: no global signature line is needed.
 
 import (
 	"crypto/sha256"

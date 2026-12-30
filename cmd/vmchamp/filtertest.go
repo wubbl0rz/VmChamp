@@ -142,11 +142,10 @@ func queryWords(q egress.Query) string {
 	return s
 }
 
-// filterTest shows the rule deciding q, the group entry that matched, the
-// excludes that skipped earlier rules, and if denied, a rule that would
-// allow it. On ports other than 443 and 80 the flow may or may not carry
-// its name; if that changes the answer, each variant is shown. allowed:
-// any answer allows it.
+// filterTest shows the rule deciding q, the excludes that skipped earlier
+// rules, and if denied, a rule that would allow it. On ports other than 443
+// and 80 the flow may or may not carry its name; if that changes the answer,
+// each variant is shown. allowed: any answer allows it.
 func filterTest(ctx context.Context, p *project.Project, w io.Writer, arg string, q egress.Query) (allowed bool, err error) {
 	_, _, rs, errs, err := projectRules(p)
 	if err != nil {

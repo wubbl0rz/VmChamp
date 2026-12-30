@@ -17,10 +17,9 @@ import (
 )
 
 // A vm machine on macOS shows its desktop on a screen of its own
-// (engine.DisplaySocket): vmchamp-gpuview gets the frames from the vm
-// process, no ssh forward and no VNC in between. The desktop in the machine
-// is then Xorg on that screen (guest/screen.go); a machine whose Linux has
-// no Xorg for it keeps Xvnc and the forward.
+// (engine.DisplaySocket), no ssh forward and no VNC in between. The desktop
+// in the machine is then Xorg on that screen (guest/screen.go); a machine
+// whose Linux has no Xorg for it keeps Xvnc and the forward.
 
 // screenStarted is what vmchamp-desktop start says when the desktop is on
 // the machine's screen.
@@ -78,10 +77,9 @@ func openScreenDesktop(ctx context.Context, conf, alias, sock string, p *project
 	return v.Process.Release()
 }
 
-// screenViewerArgs are the viewer's arguments: the display socket, the
-// window title (the machine's name) and clip, the command that carries
-// the clipboard (desktopClipCommand; one --clip per word). Without one
-// (clipboard=no) the viewer gets --no-clipboard: nothing goes in or out.
+// screenViewerArgs are the viewer's arguments: the display socket, the window
+// title and clip, the command that carries the clipboard (one --clip per
+// word; none, clipboard=no: --no-clipboard).
 func screenViewerArgs(sock, title string, clip []string) []string {
 	args := []string{"--krun", sock, "--title", title}
 	if len(clip) == 0 {
@@ -93,12 +91,11 @@ func screenViewerArgs(sock, title string, clip []string) []string {
 	return args
 }
 
-// setDesktopLayout gives the machine's desktop (display :20, its screen
-// or Xvnc) the host's keyboard layout, at each start --desktop, also one
-// that runs already. A Mac vm's screen gets keys by position and reads
-// them by its layout. Xvnc goes by the characters, but one its layout
-// lacks it adds only when it is typed, and the first is lost. A failure of
-// ssh is a warning.
+// setDesktopLayout gives the machine's desktop (display :20) the host's
+// keyboard layout, at each start --desktop. A Mac vm's screen gets keys by
+// position and reads them by its layout. Xvnc goes by the characters, but one
+// its layout lacks it adds only when it is typed, and the first is lost. A
+// failure of ssh is a warning.
 func setDesktopLayout(ctx context.Context, conf, alias string) {
 	kb := hostKeyboardLayout()
 	cmd := layoutCommand(kb, runtime.GOOS == "darwin")

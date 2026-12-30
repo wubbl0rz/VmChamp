@@ -19,10 +19,9 @@ import (
 // The clipboard of the desktop on a vm's own screen (guest/clipwire.go):
 // vmchamp-gpuview runs internal desktop-clip for as long as its window is
 // open, which runs vmchamp-desktop clipboard in the machine over ssh and
-// relays the frames. It lets through only the host's pastes into the
-// machine (UTF-8, at most guest.ClipMax bytes) and the machine's copies
-// that vmchamp-copy would take (bridge.CheckText); the viewer keeps a copy
-// only while its window has the keyboard focus. None with clipboard=no.
+// relays the frames. It lets through only the host's pastes into the machine
+// and the machine's copies that vmchamp-copy would take (bridge.CheckText).
+// None with clipboard=no.
 
 // desktopClipCommand is the viewer's clipboard command for p (internal
 // desktop-clip), none with clipboard=no.

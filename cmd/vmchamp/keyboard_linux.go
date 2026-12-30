@@ -11,11 +11,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 )
 
-// hostKeyboard is this host's keyboard layout (the first one) for the
-// session on a GPU machine's screen: the desktop's own setting first
-// (KDE's kxkbrc, GNOME's input sources), then the system's (X11's
-// 00-keyboard.conf as localectl writes it, Debian's /etc/default/keyboard).
-// Zero if none is found or it is no valid layout.
+// hostKeyboard is this host's keyboard layout (the first one) for the session
+// on a GPU machine's screen: the desktop's own setting first (KDE, GNOME),
+// then the system's. Zero if none is found or it is no valid layout.
 func hostKeyboard() guest.Keyboard {
 	home, _ := os.UserHomeDir()
 	cfg := os.Getenv("XDG_CONFIG_HOME")

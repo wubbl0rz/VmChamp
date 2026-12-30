@@ -10,10 +10,10 @@ import (
 )
 
 // A halted machine (engine.Machine.Halted) is alive without its guest
-// running: QEMU paused it after a failed disk write (io-error, the disk
-// of the host is full), someone paused it, it crashed. stop and rm end
-// it like a running one; start continues it where it can
-// (engine.Machine.Resumable) and says how to restart it where not.
+// running: QEMU paused it after a failed disk write (the host's disk is
+// full), someone paused it, it crashed. stop and rm end it like a running
+// one; start continues it where it can (engine.Machine.Resumable) and says
+// how to restart it where not.
 
 // haltedFix is the fix line for the halted m: start where that continues
 // it, else stop and start. cmd colours a command (ui.Cyan; nil: plain).

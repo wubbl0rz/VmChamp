@@ -92,11 +92,9 @@ type SSHHost struct {
 // shadows a real host's name in the user's ssh config or network.
 const AliasSuffix = ".vmchamp"
 
-// Alias is the ssh alias of project name's machine in the setup with ID
-// id (Setup.ID): ssh NAME.vmchamp in the default setup, NAME.ID.vmchamp
-// in another one, so two setups' machines of the same name never share
-// an alias. The ID goes in the middle: ssh NAME<Tab> still completes.
-// The machine's hostname stays the plain name; only ssh sees the rest.
+// Alias is the ssh alias of project name's machine in the setup with ID id:
+// the ID keeps two setups' machines apart, and stands in the middle so that
+// ssh NAME<Tab> still completes.
 func Alias(id, name string) string {
 	if id == "" {
 		return name + AliasSuffix
@@ -104,39 +102,31 @@ func Alias(id, name string) string {
 	return name + "." + id + AliasSuffix
 }
 
-// OpenAlias is the alias editors started by vmchamp-open use: never with
-// an ssh agent, even with SSHHost.AgentSocket, since the guest
-// decides when such a connection happens; only sessions the user starts
-// get the agent. Project names have no dot, so it never names another
-// machine.
+// OpenAlias is the alias editors started by vmchamp-open use: never with an
+// ssh agent, since the guest decides when such a connection happens. Project
+// names have no dot, so it never names another machine.
 func OpenAlias(id, name string) string { return "open." + Alias(id, name) }
 
 // RootAlias is the alias for root in project name's machine: the root key
-// only (IdentitiesOnly) and never the host's ssh agent, so nothing in the
-// machine gets an agent that could log it in as root. A prefix so that
-// ssh NAME<Tab> still completes to the one alias of NAME.
+// only and never the host's ssh agent, which could log the machine in as
+// root. A prefix, so that ssh NAME<Tab> has one alias to complete to.
 func RootAlias(id, name string) string { return "root." + Alias(id, name) }
 
-// SSHConfig renders the entry: Alias(h.Setup, h.Name), its OpenAlias and, with
-// h.RootIdentityFile, its RootAlias.
+// SSHConfig renders the entry: Alias(h.Setup, h.Name), its OpenAlias and,
+// with h.RootIdentityFile, its RootAlias.
 //
-// X11: no entry turns forwarding on; the user asks per session (ssh -X/-Y).
-// Every entry says ForwardX11Trusted no, ahead of Debian's and Ubuntu's
-// "yes", so -X is untrusted everywhere and only -Y hands the machine the
-// host's display (keystrokes, screenshots). OpenAlias and RootAlias also
-// say ForwardX11 no, ahead of a user's "Host *" yes; ssh -X still wins.
+// X11: ForwardX11Trusted no, ahead of Debian's and Ubuntu's "yes", so that
+// only -Y hands the machine the host's display (keystrokes, screenshots).
+// OpenAlias and RootAlias also say ForwardX11 no, ahead of a user's "Host *".
 //
-// The host key is pinned (audit VM-F3): StrictHostKeyChecking yes with the
-// machine's own known_hosts, no global one, no updates, so a local user
-// who grabbed the machine's 127.0.0.1 port gets no login, input or agent.
+// The host key is pinned (audit VM-F3): a local user who grabbed the
+// machine's 127.0.0.1 port gets no login, input or agent.
 //
-// Pinned against a user's "Host *" after the Include (first value wins;
-// audit LV-2): ForwardAgent in every block, and ProxyJump none when
-// connecting to 127.0.0.1 (a jump host's 127.0.0.1 is another machine).
-// Not pinned, the user's choice: forwardings (ClearAllForwardings would
-// drop command-line ones too), LocalCommand, SendEnv.
-//
-// Paths are quoted for ssh with % doubled; Check refuses what cannot be.
+// Pinned against a user's "Host *" after the Include (first value wins; audit
+// LV-2): ForwardAgent, and ProxyJump none for 127.0.0.1 (a jump host's is
+// another machine). Not pinned, the user's choice: forwardings
+// (ClearAllForwardings would drop command-line ones too), LocalCommand,
+// SendEnv.
 func SSHConfig(h SSHHost) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# managed by vmchamp: %s\n", h.Name)
@@ -179,9 +169,8 @@ func hostBlock(b *strings.Builder, alias string, h SSHHost, agent, x11 string) {
 	}
 	if agent != "" && agent != "yes" && agent != "no" {
 		// ssh forwards only if an agent is there: SSH_AUTH_SOCK, which
-		// IdentityAgent sets, else nothing reaches the machine without
-		// one on the host. Logins still take only IdentityFile
-		// (IdentitiesOnly); the host's own agent is never asked.
+		// IdentityAgent sets. Logins still take only IdentityFile
+		// (IdentitiesOnly).
 		fmt.Fprintf(b, "  IdentityAgent %s\n", agent)
 	}
 	if x11 != "" {
@@ -211,10 +200,9 @@ func configPath(path string) string {
 	return `"` + strings.ReplaceAll(path, "%", "%%") + `"`
 }
 
-// Check refuses paths configPath cannot quote: a control char (a newline
-// would add lines), " or \ (ssh's quoting), "${" (ssh expands env vars
-// there, unescapably); and a Name or User that is no plain name (they go
-// into the entry as they are: a newline would add options of its own).
+// Check refuses what configPath cannot quote: a control char (a newline would
+// add lines), " or \, "${" (ssh expands it, unescapably); and a Name or User
+// that is no plain name, for the same reason.
 func (h SSHHost) Check() error {
 	if !project.ValidName(h.Name) {
 		return fmt.Errorf("the machine name %q: want lower case letters, digits, _ and - (at most 32)", h.Name)
@@ -304,10 +292,8 @@ var errConfigChanged = errors.New("~/.ssh/config changed meanwhile")
 const removeConfig = "\x00remove"
 
 // updateSSHConfig changes home's ~/.ssh/config to change(content, exists)
-// ("" for a missing file; the same content: no write; removeConfig: the
-// file goes). One vmchamp at a time (a lock on ~/.ssh, mk: made if
-// missing), and again from the start if the file changed meanwhile (the
-// user's editor), so no update is lost.
+// (removeConfig: the file goes), under a lock on ~/.ssh (mk: made if missing)
+// and again from the start if the user's editor changed the file meanwhile.
 func updateSSHConfig(home string, mk bool, change func(config string, exists bool) (string, error)) error {
 	dir := filepath.Join(home, ".ssh")
 	if mk {
@@ -370,12 +356,9 @@ func withInclude(config, want string) string {
 	return head + config
 }
 
-// writeSSHConfigIf replaces the ssh config at path with content if
-// same() still holds right before (else errConfigChanged): a copy is
-// written beside it, synced, and renamed over it, so a failure or a
-// crash never leaves it half written or empty, and a symlinked config
-// (dotfiles) stays a link, its target replaced, with the target's
-// permissions.
+// writeSSHConfigIf replaces the ssh config at path with content if same()
+// still holds right before (else errConfigChanged). By a rename, so a crash
+// never leaves it half written; a symlinked config (dotfiles) stays a link.
 func writeSSHConfigIf(path, content string, same func() bool) error {
 	mode := fs.FileMode(0o600)
 	if real, err := filepath.EvalSymlinks(path); err == nil {
@@ -454,10 +437,10 @@ func ensureKey(dir, name, comment string) (string, string, error) {
 	return priv, strings.TrimSpace(string(pub)), nil
 }
 
-// makeKey runs ssh-keygen for priv unless it is there. A lock serializes
-// two first starts: ssh-keygen finding the other's key would ask to
-// overwrite it and fail without a terminal. A private key without its
-// .pub is left alone (check says how to make the .pub).
+// makeKey runs ssh-keygen for priv unless it is there. The lock serializes
+// two first starts: ssh-keygen finding the other's key would ask to overwrite
+// it. A private key without its .pub is left alone (check says how to make
+// it).
 func makeKey(dir, priv, comment string) error {
 	l, err := os.OpenFile(filepath.Join(dir, "key.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {

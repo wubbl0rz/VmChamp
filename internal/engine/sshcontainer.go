@@ -2,13 +2,12 @@ package engine
 
 // Fast path for ssh-stdio: asking the engine costs ~70 ms per connection, so
 // ContainerSSH first dials the netd ssh forward found in the machine's
-// runtime dir, and falls back to one inspect. The runtime dir is keyed by
-// EngineID, cached per endpoint (engineIDFile) to save two engine calls.
+// runtime dir, and falls back to one inspect. The dir is keyed by EngineID,
+// cached per endpoint (engineIDFile) to save two engine calls.
 //
 // A port file may be stale, so the connection counts only if the runtime
-// dir's live netd serves this container on this endpoint and port; netd
-// holds the port for its lifetime. A just-stopped machine's netd closes
-// before sshd's banner, and the engine then says why.
+// dir's live netd serves this container on this endpoint and port; netd holds
+// the port for its lifetime.
 
 import (
 	"bufio"

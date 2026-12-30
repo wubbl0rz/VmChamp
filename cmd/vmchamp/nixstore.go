@@ -9,21 +9,19 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// The feature nix keeps Nix's store in the machine's home, mounted on
-// /nix (the paths of Nix's binary cache are /nix/store's): it outlives
-// a new machine, as the profile in the home does. Like a clone's /work
-// (cloneWork), a dir of the home as a volume of its own.
+// The feature nix keeps Nix's store in the machine's home, mounted on /nix
+// (the paths of Nix's binary cache are /nix/store's), so that it outlives a
+// new machine, as the profile in the home does.
 const (
 	nixFeature   = "nix"
 	nixStoreDir  = ".nix"
 	nixStorePath = "/nix"
 )
 
-// nixVolume is the volume of the home's Nix store (homeDir/.nix on
-// /nix) when features have nix, else "". It makes the dir. The machine
-// writes the home: anything there but a dir (a symlink to a host dir of
-// the user's) is refused; checkVolumes checks the path again at the
-// start.
+// nixVolume is the volume of the home's Nix store (homeDir/.nix on /nix) when
+// features have nix, else "". It makes the dir. The machine writes the home:
+// anything there but a dir (a symlink to a host dir of the user's) is
+// refused.
 func nixVolume(homeDir, features string) (string, error) {
 	names, err := settings.ParseFeatures(features)
 	if err != nil || !slices.Contains(names, nixFeature) {

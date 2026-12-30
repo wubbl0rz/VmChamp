@@ -1,7 +1,5 @@
-// Package ui formats vmchamp's terminal output: the line of a running
-// command (Task), warnings, the sections and key/value details of status
-// and check, and the logo. Colors are used only when stdout is a
-// terminal and NO_COLOR is unset, so piped output stays plain.
+// Package ui formats vmchamp's terminal output. Colors are used only when
+// stdout is a terminal and NO_COLOR is unset, so piped output stays plain.
 package ui
 
 import (

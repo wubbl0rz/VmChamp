@@ -9,11 +9,10 @@ import (
 )
 
 // trimDisk gives the Mac back the space that the guest freed in the qcow2
-// path, which no vm may have open. Our libkrun makes holes of the clusters
-// a guest discard frees as it runs (patches/imago in tools/vmassets-darwin,
-// as QEMU does); this catches the rest: clusters freed otherwise (a copy on
-// write, old tables) and what a vm stopped hard left. That it did not work
-// takes nothing from a machine but space, so callers go on after an error.
+// path, which no vm may have open. Our libkrun does it for guest discards as
+// it runs (patches/imago in tools/vmassets-darwin); this catches the rest:
+// clusters freed otherwise and what a vm stopped hard left. A failure costs
+// only space, so callers go on after an error.
 func (krunHV) trimDisk(path string) error {
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {

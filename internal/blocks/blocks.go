@@ -1,9 +1,7 @@
-// Package blocks is the record of what a machine in network mode
-// filtered was refused: the last MaxEvents refusals (Event) and a summary
-// per target (Target) with the rule line that would allow it. netd keeps
-// it (Recorder) beside the project's rules file (Path); the filter view
-// shows it and offers its suggestions, unattended blocked prints it. Host
-// only, capped, cleared by x in the filter view, removed by rm.
+// Package blocks is the record of what a machine in network mode filtered was
+// refused: the last MaxEvents refusals and a summary per target with the rule
+// line that would allow it. netd writes it beside the project's rules file
+// (Path); the filter view and unattended blocked show it.
 package blocks
 
 import (
@@ -92,9 +90,8 @@ type Target struct {
 	// targets' names under domain; 0: one target.
 	Names int `json:"names,omitempty"`
 	// Group is a group of the project's rules the target's name is in
-	// ("@debian"), GroupAllow the rule line that would allow the group
-	// as Allow would the target; set by vmchamp, which knows the
-	// groups, not by netd's record.
+	// ("@debian"), GroupAllow the rule line that would allow it. Set by
+	// vmchamp, which knows the groups, not by netd's record.
 	Group      string `json:"group,omitempty"`
 	GroupAllow string `json:"group_suggest,omitempty"`
 	// AllowedBy is the rule of the project's rules that allows what was

@@ -1,9 +1,8 @@
 package filtertui
 
-// The groups pane (@): every group the rules can use, by origin. Only
-// the global ones (group blocks in the global groups file) can be
-// changed, staged like the rules; vmchamp's and the features' are
-// read-only (c copies one).
+// The groups pane (@): every group the rules can use, by origin. Only the
+// global ones can be changed, staged like the rules; vmchamp's and the
+// features' are read-only (c copies one).
 
 import (
 	"slices"
@@ -86,10 +85,9 @@ func words(l string) ([]string, string) {
 	return strings.Fields(strings.ToLower(body)), strings.TrimSpace(note)
 }
 
-// readGroups are the group blocks of the global groups file b, as own
-// groups of origin. A block is its group line and the include and
-// exclude lines right after it (a blank or comment line ends it, as
-// egress reads it).
+// readGroups are the group blocks of the global groups file b, as own groups
+// of origin. A block is its group line and the include and exclude lines
+// right after it (as egress reads it).
 func readGroups(b []byte, origin string) []GroupRow {
 	var out []GroupRow
 	var cur *GroupRow
@@ -160,11 +158,10 @@ func blockLines(g GroupRow) []string {
 	return out
 }
 
-// applyGroups is the file b with the own groups of origin as staged:
-// read are those read from it, now those now. A changed group's block
-// is written anew in its place, a deleted one goes (and a blank line it
-// leaves twice), a new one goes at the end after a blank line. Every
-// other line stays.
+// applyGroups is the file b with the own groups of origin as staged: read are
+// those read from it, now those now. A changed group's block is written anew
+// in its place, a deleted one goes, a new one goes at the end after a blank
+// line. Every other line stays.
 func applyGroups(b []byte, origin string, read, now []GroupRow) []byte {
 	lines := splitLines(b)
 	has := func(gs []GroupRow, name string) bool {

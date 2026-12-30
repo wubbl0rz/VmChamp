@@ -99,7 +99,7 @@ func TestCompCommands(t *testing.T) {
 	var names []string
 	for _, c := range cmds {
 		if c.hidden {
-			continue // fork: not offered (TestInternalHidden), only its words
+			continue // fork: not offered (TestHiddenCommands), only its words
 		}
 		names = append(names, c.name)
 		if c.summary == "" {
@@ -272,15 +272,6 @@ func TestCompletionHelp(t *testing.T) {
 	}
 }
 
-func TestCompletionScripts(t *testing.T) {
-	for _, shell := range []string{"bash", "zsh", "fish"} {
-		_, stderr, code := runMain(t, "completion", shell)
-		if code != 0 || stderr != "" {
-			t.Errorf("completion %s: exit %d, stderr %q", shell, code, stderr)
-		}
-	}
-}
-
 // TestCompletionPath: completion --path makes the scripts run that vmchamp
 // (a package's /usr/bin/vmchamp), not the one that printed them.
 func TestCompletionPath(t *testing.T) {
@@ -300,7 +291,10 @@ func TestCompletionPath(t *testing.T) {
 		if strings.Contains(with, exe) {
 			t.Errorf("completion --path %s: the script still names %s", shell, exe)
 		}
-		without, _, _ := runMain(t, "completion", shell)
+		without, stderr, code := runMain(t, "completion", shell)
+		if code != 0 || stderr != "" {
+			t.Errorf("completion %s: exit %d, stderr %q", shell, code, stderr)
+		}
 		if strings.Contains(without, path) {
 			t.Errorf("completion %s names %s without --path", shell, path)
 		}

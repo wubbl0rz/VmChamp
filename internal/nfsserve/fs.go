@@ -160,11 +160,11 @@ func (f *SFTPFS) Readlink(n string) (string, error) {
 	return Contain(f.Dir, p, t)
 }
 
-// Contain is the target t of the link at p as the Mac may see it: in the
-// tree root, relative; ErrOutside if it leaves root. The answer is always
-// the cleaned form (leading ".." then plain names): a target like
-// b/../../x is checked as text, but the Mac's kernel resolves the link b
-// first and its ".." can then climb out of the mount.
+// Contain is the target t of the link at p as the Mac may see it: in the tree
+// root, relative; ErrOutside if it leaves root. The answer is always the
+// cleaned form: a target like b/../../x is checked as text, but the Mac's
+// kernel resolves the link b first and its ".." can then climb out of the
+// mount.
 func Contain(root, p, t string) (string, error) {
 	full := t
 	if !strings.HasPrefix(t, "/") {

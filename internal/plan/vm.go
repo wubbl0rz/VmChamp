@@ -188,10 +188,9 @@ const vmOnly = "ConditionVirtualization=vm"
 // VMBootPath is where VMBootScript goes, VMBootUnit's ExecStart.
 const VMBootPath = "/opt/vmchamp/vm-boot"
 
-// VMBootScript installs, at every boot, the authorized keys of u and root
-// (engine.vmTarget) and the hostname from the kernel command line, and the
-// pinned host key from the HostKeySerial disk. Without a readable key it
-// makes one.
+// VMBootScript installs, at every boot, the authorized keys of u and root and
+// the hostname from the kernel command line, and the pinned host key from the
+// HostKeySerial disk. Without a readable key it makes one.
 func VMBootScript(u string) []string {
 	lines := []string{"#!/bin/sh", "set -e", "umask 022", "u=" + shq.Quote(u), "k= r= n="}
 	lines = append(lines, cmdlineArgs([2]string{"k", CmdlineKey}, [2]string{"r", CmdlineRootKey}, [2]string{"n", CmdlineHost})...)
@@ -450,10 +449,10 @@ var inodedUnit = []string{
 	"WantedBy=multi-user.target",
 }
 
-// sshPenalties turn off PerSourcePenalties (OpenSSH 9.8) where supported:
-// all VM connections come from netd's one address, so probes while sshd
-// starts would lock out everyone. sshd -t needs host keys: throwaway ones,
-// removed in the same step so no image layer has them.
+// sshPenalties turn off PerSourcePenalties (OpenSSH 9.8) where supported: all
+// VM connections come from netd's one address, so probes while sshd starts
+// would lock out everyone. sshd -t needs host keys: throwaway ones, removed
+// in the same step so no image layer has them.
 var sshPenalties = []string{
 	`ssh-keygen -A`,
 	`mkdir -p /run/sshd`,

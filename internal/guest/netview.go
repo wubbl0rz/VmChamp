@@ -1,9 +1,8 @@
 package guest
 
-// vmchamp-info filter: read-only views of the network rules in the
-// machine. The host computes them (same code as vmchamp filter) and hands
-// them over the bridge as JSON, without the rules file's comments.
-// Nothing here can change rules, groups or the record of blocks.
+// vmchamp-info filter: read-only views of the network rules in the machine.
+// The host computes them and hands them over the bridge as JSON, without the
+// rules file's comments.
 
 import (
 	"encoding/json"
@@ -438,10 +437,9 @@ func WriteNetBlocked(w io.Writer, bl *NetBlocked, now time.Time, verbose bool) e
 	return err
 }
 
-// writeHostAdds writes rule (and its group's, askGroup) as the host
-// command that adds it, each alone on its line with nothing in front, so
-// a triple-click copies exactly the command (F102); the label goes on the
-// line above.
+// writeHostAdds writes rule (and its group's, askGroup) as the host command
+// that adds it, each alone on its line with nothing in front, so a
+// triple-click copies exactly the command; the label goes on the line above.
 func writeHostAdds(b *strings.Builder, label, rule, group, askGroup string, above int) {
 	name := machineName()
 	fmt.Fprintf(b, "%s\n%s\n", label, HostAddCommand(name, rule, above))
@@ -454,11 +452,11 @@ func writeHostAdds(b *strings.Builder, label, rule, group, askGroup string, abov
 // if not recorded; a var for tests.
 var machineName = func() string { return readKV(path(InfoFile))[InfoName] }
 
-// HostAddCommand is the host command that adds rule to machine's rules
-// (-m: from any folder; none if machine is ""), above rule above (0:
-// last): vmchamp filter add -m myapp "allow name/https pypi.org:@https".
-// A rule with a character the shell takes in double quotes is quoted in
-// single quotes: the text comes from names the machine looked up.
+// HostAddCommand is the host command that adds rule to machine's rules (-m;
+// none if machine is ""), above rule above (0: last): vmchamp filter add -m
+// myapp "allow name/https pypi.org:@https". A rule with a character the shell
+// takes in double quotes is quoted in single quotes: the text comes from
+// names the machine looked up.
 func HostAddCommand(machine, rule string, above int) string {
 	q := `"` + rule + `"`
 	if strings.ContainsAny(rule, "\"$`\\!'\n\r") {

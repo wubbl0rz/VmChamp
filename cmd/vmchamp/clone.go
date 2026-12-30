@@ -23,11 +23,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// A cloned project has no mount of its directory: its /work is the
-// machine's own git repo, kept in its home on the host (cloneWork), so it
-// survives a new machine. Commits move only via git over ssh through the
-// remote remoteName: the host never runs git in the machine's repo, whose
-// hooks and config the machine controls.
+// A cloned project has no mount of its directory: its /work is the machine's
+// own git repo, kept in its home on the host, so it survives a new machine.
+// Commits move only via git over ssh: the host never runs git in the
+// machine's repo, whose hooks and config the machine controls.
 
 // cloneWork is the directory in a home that is a cloned machine's /work.
 const cloneWork = "work"
@@ -63,11 +62,11 @@ func hasClone(home string) bool {
 }
 
 // hostGit runs git in p's directory with ssh through conf. The machine may
-// have written that repo's hooks and config (it was mounted before clone
-// was turned on): hostgit's Command runs none of them, and a repo whose
-// config hostgit.CheckConfig refuses gets no git at all. Remotes are
-// named by URL (machineURL), never by remoteName, whose settings come from
-// the repo config.
+// have written that repo's hooks and config (it was mounted before clone was
+// turned on): hostgit's Command runs none of them, and a repo
+// hostgit.CheckConfig refuses gets no git at all. Remotes are named by URL
+// (machineURL), never by remoteName, whose settings come from the repo
+// config.
 func hostGit(ctx context.Context, p *project.Project, conf string, args ...string) (string, error) {
 	if _, ok := gitChecked.Load(p.Dir); !ok {
 		if err := hostgit.CheckConfig(ctx, p.Dir); err != nil {
@@ -202,8 +201,8 @@ echo wip`
 
 // pullClone is vmchamp pull, also run by rm before it deletes the home: it
 // fetches every branch and the uncommitted work of cloned p's machine into
-// the project's repo (pullRepo), booting m if stopped (booted tells the
-// caller). what is "" if the home holds no repo yet.
+// the project's repo, booting m if stopped (booted). what is "" if the home
+// holds no repo yet.
 func pullClone(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, home string) (what string, notes []string, booted bool, err error) {
 	homeDir, err := p.HomeDir()
 	if err != nil || !hasClone(homeDir) {
@@ -288,9 +287,9 @@ func cloneID(p *project.Project, s *settings.Settings) (string, error) {
 // pullRepo fetches /work's branches as prefix/<branch> and the uncommitted
 // work (wipScript) as prefix/wip. Branches the machine rewrote are
 // overwritten and ones it dropped are kept, each with a note. Snapshots are
-// recognised by commit (isSnapshot), not name; a real branch named wip
-// pushes the snapshot to wip-2, -3, ... A branch to change that is
-// checked out on the host is an error, raised before fetching.
+// recognised by commit (isSnapshot), not name; a real branch named wip pushes
+// the snapshot to wip-2, … A branch to change that is checked out on the host
+// is an error, raised before fetching.
 func pullRepo(ctx context.Context, p *project.Project, conf, prefix string) (string, []string, error) {
 	if err := ensureRemote(ctx, p); err != nil {
 		return "", nil, err

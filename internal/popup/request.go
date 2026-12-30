@@ -1,13 +1,10 @@
-// Package popup is vmchamp's own question window: a machine's question
-// with a few buttons, drawn on an X11 display (also one forwarded over
-// ssh -Y), with a text field if asked (Input). `vmchamp internal popup`
-// runs it; vmchamp hands it a Request on stdin and reads the Result from
-// stdout.
+// Package popup is vmchamp's own question window: a machine's question with a
+// few buttons, drawn on an X11 display (also one forwarded over ssh -Y), with
+// a text field if asked (Input). `vmchamp internal popup` runs it.
 //
-// It draws with the X core protocol and XRender: the glyphs of an
-// embedded font are rasterised here and sent once, so a change (a button
-// under the pointer, a key) costs the display a few hundred bytes, not a
-// picture of the window.
+// It draws with the X core protocol and XRender: the glyphs of an embedded
+// font are rasterised here and sent once, so a change costs the display a few
+// hundred bytes, not a picture of the window.
 package popup
 
 import (
@@ -183,12 +180,9 @@ func Line(s string, n int) string {
 	return clip(strings.Join(Paragraphs(s), " "), n)
 }
 
-// Paragraphs is s as plain text, one string per line: bytes that are not
-// UTF-8 become U+FFFD; control characters (C0, DEL, C1), format
-// characters (bidi controls, zero width ones) and other blank runes go;
-// tabs and other spaces become one space; blank lines at the start and
-// the end go, and runs of blank lines become one. So no text hides,
-// reorders or overdraws another.
+// Paragraphs is s as plain text, one string per line: control, format and
+// other blank runes go, so that no text hides, reorders or overdraws another;
+// tabs and other spaces become one space, runs of blank lines one.
 func Paragraphs(s string) []string {
 	s = strings.ToValidUTF8(s, "�")
 	s = strings.NewReplacer("\r\n", "\n", "\r", "\n", " ", "\n", " ", "\n").Replace(s)

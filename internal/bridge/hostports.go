@@ -9,9 +9,8 @@ import (
 // The host side of a forward: which host ports a machine may take, and
 // the URL the host's browser opens one at.
 
-// keptPort is a host port, or a range of them, that no machine may
-// take for a forward: a well-known service on the host's localhost. A
-// machine listening there (one that is down now, or starts later)
+// keptPort is a host port, or a range, that no machine may take for a
+// forward: a machine listening there while the well-known service is down
 // would get its clients' passwords, tokens and data (audit B3).
 type keptPort struct {
 	from, to int
@@ -19,11 +18,10 @@ type keptPort struct {
 }
 
 // KeptPorts are the host ports a forward may not take (documented in the
-// vmchamp-forward help and docs/dev/host-trust.md): their clients connect
-// on localhost without asking (databases, queues, engine and cluster APIs,
-// local AI servers, debuggers, proxies, X11, VNC, Jupyter). Podman's API
-// is a unix socket only. Common web dev ports (3000, 5173, 8000, 8080, …)
-// stay free: forwarding to them is what vmchamp-forward is for.
+// vmchamp-forward help and docs/dev/host-trust.md): their clients connect on
+// localhost without asking. Podman's API is a unix socket only. Common web
+// dev ports (3000, 5173, 8000, 8080, …) stay free: they are what
+// vmchamp-forward is for.
 var KeptPorts = []keptPort{
 	{1080, 1080, "SOCKS proxy"},
 	{1234, 1234, "LM Studio"},
@@ -83,14 +81,11 @@ func keptFor(port int) string {
 	return ""
 }
 
-// KeptPortsText lists KeptPorts for a help text in two columns, each
-// line indented two spaces: a port (or range) and its service without
-// a leading "the", "a" or "an", as
+// KeptPortsText lists KeptPorts for a help text in two columns, in order down
+// the first, then the second, each line indented two spaces:
 //
 //	1080  SOCKS proxy                 8086  InfluxDB
 //	2375-2377 Docker API              9000  ClickHouse, MinIO, php-fpm
-//
-// Ports are in order down the first column, then the second.
 func KeptPortsText() string {
 	width := 0 // of the single ports, for the names to line up
 	for _, k := range KeptPorts {
@@ -125,14 +120,12 @@ func KeptPortsText() string {
 	return strings.Join(lines, "\n")
 }
 
-// LocalHost is the host name a forward of the machine name is opened at
-// in the host's browser: "<name>.localhost". Browsers resolve every
-// *.localhost to the loopback, but it is an origin and a cookie host of
-// its own: the machine's pages get no cookie the browser holds for
-// localhost (other apps on the host), and host services that trust the
-// origin localhost do not trust them (audit B2). The name is made a DNS
-// label: lower case, [a-z0-9-], no hyphen at either end, at most 63
-// bytes; "vmchamp" if nothing is left.
+// LocalHost is the host name a forward of the machine name is opened at in
+// the host's browser: "<name>.localhost". Browsers resolve it to the
+// loopback, but as an origin and a cookie host of its own: the machine's
+// pages get no cookie of localhost, and host services that trust that origin
+// do not trust them (audit B2). The name is made a DNS label; "vmchamp" if
+// nothing is left.
 func LocalHost(name string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(name) {

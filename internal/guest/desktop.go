@@ -1,11 +1,9 @@
 package guest
 
-// The feature desktop's session (vmchamp-desktop, the guest binary's
-// internal guest desktop): a TigerVNC Xvnc with IceWM and an xterm,
-// run as the machine's user. Xvnc listens on a Unix socket only (mode
-// 0600, in the user's runtime dir), never on TCP: the host reaches it
-// with an ssh forward from a socket of its own (vmchamp start
-// --desktop). Research: docs/notes/desktop-research.md, connect-plan.md.
+// The feature desktop's session (vmchamp-desktop, the guest binary's internal
+// guest desktop): a TigerVNC Xvnc with IceWM and an xterm, run as the
+// machine's user. Xvnc listens on a Unix socket only (0600, in the user's
+// runtime dir), never on TCP: the host reaches it with an ssh forward.
 
 import (
 	"bufio"
@@ -56,14 +54,13 @@ Programs started with DISPLAY=:@D show up on it. The user sees it from
 the host with: vmchamp start --desktop
 `, "@D", strconv.Itoa(DesktopDisplay))
 
-// desktopResources are the X resources the session merges (xrdb): a
-// dark xterm in the wallpaper's tones, the cursor in vmchamp's gold
-// (ui.LogoStops), a readable font; a selection stays the machine's
-// (PRIMARY, middle click), Ctrl+Shift+C copies it to the clipboard
-// (which reaches the host), Ctrl+Shift+V pastes the clipboard; so do
-// Ctrl+Insert and Shift+Insert (xterm's own pastes PRIMARY), which the
+// desktopResources are the X resources the session merges (xrdb). A selection
+// stays the machine's (PRIMARY, middle click); Ctrl+Shift+C copies it to the
+// clipboard (which reaches the host), Ctrl+Shift+V pastes the clipboard; so
+// do Ctrl+Insert and Shift+Insert (xterm's own pastes PRIMARY), which the
 // viewer on a Mac sends for Cmd+C and Cmd+V (gpuview/cmdkeys.h). Lines of
-// "name: value", without quotes (they go into a double-quoted word of a single-quoted sh -c).
+// "name: value", without quotes (they go into a double-quoted word of a
+// single-quoted sh -c).
 const desktopResources = `XTerm*faceName: DejaVu Sans Mono
 XTerm*faceSize: 11
 XTerm*background: #161b22
@@ -73,19 +70,17 @@ XTerm*selectToClipboard: false
 XTerm*VT100.translations: #override Ctrl Shift <Key>C: copy-selection(CLIPBOARD) \n Ctrl Shift <Key>V: insert-selection(CLIPBOARD) \n Ctrl <Key>Insert: copy-selection(CLIPBOARD) \n Shift <Key>Insert: insert-selection(CLIPBOARD)
 XTerm*saveLines: 10000`
 
-// desktopSession is the session, run detached (setsid) by Desktop's
-// start as sh -c with the arguments DIR SOCKET: Xvnc on DesktopDisplay,
-// on the Unix socket SOCKET (0600) and on no TCP port (-rfbport -1,
-// -nolisten tcp), IceWM with its configuration in DIR (written before,
-// IceWM), started again should it end; a terminal in /work whenever a
-// viewer connects and none is open. Its pid file and log are in DIR.
-// No VNC password: only the user (and root) can open the socket. Only
-// the user's programs (and root's) may use the display: Xvnc checks a
-// cookie (-auth, DesktopAuthName in DIR, which the session's programs
-// get in XAUTHORITY) and lets in the user's uid without it (xhost
-// si:localuser, for programs started with DISPLAY=:20 only); other
-// users of the machine are refused. -SendPrimary=0: only the clipboard
-// (a copy) goes to the viewer, not every selection (PRIMARY).
+// desktopSession is the session, run detached (setsid) by Desktop's start as
+// sh -c with the arguments DIR SOCKET: Xvnc on the Unix socket SOCKET (0600)
+// and on no TCP port, IceWM with its configuration in DIR, started again
+// should it end; a terminal in /work whenever a viewer connects and none is
+// open.
+//
+// No VNC password: only the user (and root) can open the socket. Xvnc checks
+// a cookie (DesktopAuthName in DIR) and lets in the user's uid without it
+// (xhost si:localuser, for programs started with DISPLAY=:20 only); other
+// users of the machine are refused. -SendPrimary=0: only the clipboard (a
+// copy) goes to the viewer, not every selection.
 var desktopSession = `set -u
 dir=$1 sock=$2
 pidf=$dir/vmchamp-desktop.pid log=$dir/vmchamp-desktop.log

@@ -11,11 +11,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// EmptyDir empties dir, a container machine's home on the host, as root in
-// a throwaway container (any vmchamp base, no network). Files made there by
+// EmptyDir empties dir, a container machine's home on the host, as root in a
+// throwaway container (any vmchamp base, no network): files made there by
 // root or by rootless Podman inside the machine belong to root or to
-// subordinate ids, which the user cannot remove directly. A vm machine's
-// home needs none of this: virtiofsd runs as the user.
+// subordinate ids, which the user cannot remove directly.
 func EmptyDir(ctx context.Context, dir string) error {
 	cli, err := dockerClient(ctx)
 	if err != nil {

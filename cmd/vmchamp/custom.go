@@ -1,10 +1,8 @@
 package main
 
-// A project's custom setup (package custom) at a start: its run_layer
-// into a layer of the project's own on the features' layer
-// (customLayerSource), its run_user in the machine once per version of
-// it (runCustomUser). The file is the host's (project.CustomFile),
-// vmchamp setup edits it (editCustom).
+// A project's custom setup (package custom) at a start: its run_layer into a
+// layer of the project's own (customLayerSource), its run_user in the machine
+// once per version of it (runCustomUser).
 
 import (
 	"bytes"
@@ -91,10 +89,9 @@ func customLog(p *project.Project, what string) (io.Writer, func(), error) {
 	return f, func() { f.Close() }, nil
 }
 
-// customLayerSource is src with p's custom layer on it (built first if
-// there is none of this run_layer), for a new machine of p: without a
-// run_layer (custom.Empty) src. ref is the base image's (a container's
-// without features: its image). fresh (start --recreate): a new one.
+// customLayerSource is src with p's custom layer on it (built first if there
+// is none of this run_layer), for a new machine of p; src itself without a
+// run_layer. ref is the base image's. fresh (start --recreate): a new one.
 func customLayerSource(ctx context.Context, t *ui.Task, cli func() (*engineConn, error), p *project.Project, s *settings.Settings, src *baseSource, ref string, sc custom.Script, fresh bool) (*baseSource, error) {
 	hash := custom.Hash(sc.LayerBody)
 	if hash == "" {
@@ -185,11 +182,10 @@ func customLayerSource(ctx context.Context, t *ui.Task, cli func() (*engineConn,
 	return &out, nil
 }
 
-// runCustomUser runs p's run_user in its running machine m as the
-// machine's user, unless it ran in this version there already (and
-// passed). It fails: a warning on t, start goes on, the next start
-// runs it again. Its output goes to the custom log; the host records
-// how it went (CustomStateFile, for status).
+// runCustomUser runs p's run_user in its running machine m as the machine's
+// user, unless it ran in this version there already (and passed). If it
+// fails: a warning on t, start goes on, the next start runs it again. The
+// host records how it went (CustomStateFile, for status).
 func runCustomUser(ctx context.Context, t *ui.Task, p *project.Project, s *settings.Settings, m *engine.Machine, sc custom.Script) {
 	hash := custom.Hash(sc.UserBody)
 	if hash == "" {
@@ -229,11 +225,10 @@ func runCustomUser(ctx context.Context, t *ui.Task, p *project.Project, s *setti
 	ui.Sub(t.Log(), "ran the run_user of the custom setup in %s", ui.Dur(time.Since(t0)))
 }
 
-// removeCustomImages removes p's custom layer images (a container's) of
-// the engine, if it answers: they are of no other project.
-// Without the engine lock (engine.Open): they are p's alone (their
-// prekey holds p's key), and the caller holds p's machine lock, so no
-// start of p builds or uses them meanwhile.
+// removeCustomImages removes p's custom layer images of the engine, if it
+// answers. Without the engine lock: they are p's alone (their prekey holds
+// p's key), and the caller holds p's machine lock, so no start of p builds or
+// uses them meanwhile.
 func removeCustomImages(ctx context.Context, t *ui.Task, p *project.Project) {
 	cli, err := engine.Open(ctx)
 	if err != nil {

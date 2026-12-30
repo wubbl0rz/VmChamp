@@ -20,10 +20,10 @@ const (
 // errQcow2Tables: the tables contradict each other; leave the file alone.
 var errQcow2Tables = errors.New("its tables are damaged")
 
-// qcow2Free is the clusters of the image f that nothing uses, joined. They
-// are those with refcount 0; a table that points at one all the same is
-// damage, and an error. So is what vmchamp and libkrun do not write: snapshots,
-// compressed clusters, incompatible features.
+// qcow2Free is the clusters of the image f that nothing uses (refcount 0),
+// joined. A table that points at one all the same is damage, and an error; so
+// is what vmchamp and libkrun do not write: snapshots, compressed clusters,
+// incompatible features.
 func qcow2Free(f *os.File) ([]byteRange, error) {
 	be := binary.BigEndian
 	h := make([]byte, qcow2HeaderLen)

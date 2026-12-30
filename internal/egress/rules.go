@@ -129,10 +129,10 @@ type Rule struct {
 
 	tgt   target
 	ports []portRange // sorted, merged; nil for ip/icmp
-	// wide: an ip/ allow whose addresses hold all of @internet: every
-	// name resolves (its addresses are open anyway, on the rule's own
-	// protocol and ports; a name/ allow still takes only the addresses
-	// handed out for its own names).
+	// wide: an ip/ allow whose addresses hold all of @internet: every name
+	// resolves (its addresses are open anyway, on the rule's own protocol and
+	// ports; a name/ allow still takes only the addresses handed out for its
+	// own names).
 	wide bool
 }
 
@@ -198,10 +198,9 @@ func (r *Rule) Ref() string { return strconv.Itoa(r.Num) }
 // Label is "rule 3".
 func (r *Rule) Label() string { return "rule " + r.Ref() }
 
-// Key is r in one form for every way of writing it, to tell whether two
-// rules are the same: the name without a trailing dot, lower case, the
-// ports as numbers (443 for @https, 0443 or 443-443), ranges merged.
-// Not a rule to write (a port group of several ports gives 80,443).
+// Key is r in one form for every way of writing it, to tell whether two rules
+// are the same. Not a rule to write (a port group of several ports gives
+// 80,443).
 func (r *Rule) Key() string {
 	var b strings.Builder
 	if r.Allow {
@@ -358,10 +357,10 @@ const Format = "allow|deny <kind>/<proto> <target>:<ports>, as allow name/https 
 // the global groups file.
 var ErrGroupInRules = errors.New("groups go in the global groups file")
 
-// Parse reads a rules file with the groups of srcs (nil: none; vmchamp's
-// are Shipped). A bad line is skipped and returned as an error, sorted by
-// line (other levels' group errors first, line 0), so it never changes
-// what the other lines do. A rule with a broken group stays (Rule.Broken).
+// Parse reads a rules file with the groups of srcs (nil: none). A bad line is
+// skipped and returned as an error, sorted by line (other levels' group
+// errors first, line 0), so it never changes what the other lines do. A rule
+// with a broken group stays (Rule.Broken).
 func Parse(b []byte, srcs []GroupSource) (*Rules, []error) {
 	return parse(b, fetch(srcs), "")
 }
@@ -435,10 +434,9 @@ func wordError(f []string) error {
 	return fmt.Errorf("%s: want allow or deny (%s)", f[0], Format)
 }
 
-// parse is Parse with the levels read. origin "": a rules file, whose
-// group blocks are errors (ErrGroupInRules); else a groups file (rules in
-// it are ParseGroups's to refuse), whose groups get origin and their
-// lines (Group.Line).
+// parse is Parse with the levels read. origin "": a rules file, whose group
+// blocks are errors (ErrGroupInRules); else a groups file, whose groups get
+// origin and their lines (Group.Line).
 func parse(b []byte, levels []level, origin string) (*Rules, []error) {
 	type raw struct {
 		line int
@@ -917,12 +915,10 @@ func portSpec(port int) string {
 	return strconv.Itoa(port)
 }
 
-// Suggest is the rule that would allow what was refused: kind "dns" (a
-// name netd's DNS refused), "tcp", "udp" or "icmp" to name (the name
-// the flow carried or its address was given out for; "": none) at addr
-// (an IPv4 address, or "host": the host alias) and port. A name on 443
-// gets name/https, on 80 name/http, anything else an ip/ rule (a name's
-// addresses, or the address /32); a name netd's DNS refused name/https.
+// Suggest is the rule that would allow what was refused: kind "dns" (a name
+// netd's DNS refused), "tcp", "udp" or "icmp" to name ("": none) at addr (an
+// IPv4 address, or "host": the host alias) and port. A name on 443 or refused
+// by netd's DNS gets name/https, on 80 name/http, anything else an ip/ rule.
 // "" if no rule can take it.
 func Suggest(kind, name, addr string, port int) string {
 	return suggest(kind, name, addr, port, 0)
@@ -944,9 +940,8 @@ func SuggestCarried(kind, name, addr string, port int, carried string) string {
 }
 
 // HostName tells a name of the host as other tools have it
-// (host.docker.internal, host.containers.internal): in a machine the
-// host is @host, at its address (vmchamp-info), not a name netd's DNS
-// answers.
+// (host.docker.internal, host.containers.internal): in a machine the host is
+// @host, not a name netd's DNS answers.
 func HostName(name string) bool {
 	return strings.HasPrefix(name, "host.") && strings.HasSuffix(name, ".internal")
 }

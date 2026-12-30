@@ -1,7 +1,5 @@
-// Package config is vmchamp's own settings, for every project: the file
-// project.ConfigFile (~/.config/vmchamp/config.toml), TOML as the
-// projects' settings files are, # starting a comment. The file is
-// optional, each key too: what it leaves out is the default.
+// Package config is vmchamp's own settings, for every project: the TOML file
+// project.ConfigFile. The file and each key are optional.
 package config
 
 import (
@@ -44,7 +42,7 @@ const (
 	VirtiofsdNamespace = "namespace"
 	// VirtiofsdConfine: no namespaces, vmchamp internal confine (Landlock,
 	// seccomp, no_new_privs) instead. Weaker: for a host whose AppArmor
-	// refuses virtiofsd a user namespace where its profile cannot be
+	// refuses virtiofsd a user namespace and where its profile cannot be
 	// installed.
 	VirtiofsdConfine = "confine"
 )
@@ -216,10 +214,9 @@ func Parse(b []byte) (*Config, error) {
 
 var userRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
-// ValidUser says why name cannot be the machine user's, nil if it can:
-// a Linux user name (lower case, [a-z_][a-z0-9_-], at most 32), not
-// root nor a user or group the machines' Linuxes (or the features) have
-// of their own, which useradd would refuse or the user would share.
+// ValidUser says why name cannot be the machine user's, nil if it can: a
+// Linux user name that no user or group of the machines' Linuxes or the
+// features has.
 func ValidUser(name string) error {
 	switch {
 	case name == "":

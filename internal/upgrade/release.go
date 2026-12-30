@@ -1,9 +1,6 @@
-// Package upgrade is what vmchamp self upgrade needs: a release's
-// signed SHA256SUMS checked with the release key compiled in (minisign
-// 2, SLH-DSA),
-// its version from the trusted comment, the binary's sum, the
-// executable replaced atomically, and whether a package manager owns
-// it.
+// Package upgrade is what vmchamp self upgrade needs: a release's SHA256SUMS
+// checked with the release key compiled in, the executable replaced
+// atomically, and whether a package manager owns it.
 package upgrade
 
 import (
@@ -30,12 +27,11 @@ const DefaultURL = "https://github.com/wubbl0rz/VmChamp/releases/latest/download
 // harmless, the release key's signature decides what is installed.
 const URLEnv = "VMCHAMP_UPGRADE_URL"
 
-// releaseKey is the minisign 2 (SLH-DSA) public key releases are
-// signed with: the base64 line of the release key's minisign2.pub
-// (docs/dev/release.md). It is public, compiled in and nothing at run
-// time replaces it; test builds set a test key by -ldflags
-// "-X github.com/wubbl0rz/VmChamp/internal/upgrade.releaseKey=U0…".
-// "": that build cannot check a release, self upgrade refuses.
+// releaseKey is the minisign 2 (SLH-DSA) public key releases are signed with
+// (docs/dev/release.md). Nothing at run time replaces it; test builds set a
+// test key by -ldflags "-X
+// github.com/wubbl0rz/VmChamp/internal/upgrade.releaseKey=U0…". "": that
+// build cannot check a release, self upgrade refuses.
 var releaseKey = "U0xfGBbPLWwyTZZ/LSDnvTdr/rksLI3FM5+oNnsp67AfGdtZ8vcFVp7n"
 
 // ErrNoKey is self upgrade's error in a build without releaseKey.

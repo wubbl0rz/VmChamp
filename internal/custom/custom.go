@@ -1,11 +1,9 @@
-// Package custom is a project's custom setup: a shell script of the
-// user's on the host (project.CustomFile) with exactly two functions,
-// run_layer and run_user. run_layer runs as root once into a layer of
-// the project's own (cached, on the features' layer), run_user as the
-// user in the machine at its first start and after it changed. Nothing
-// else may stand outside them but comments and blank lines, so that
-// each part is known on its own: a change of run_user alone builds
-// nothing. This package reads and checks the file; it never runs it.
+// Package custom is a project's custom setup: a shell script of the user's on
+// the host (project.CustomFile) with exactly two functions: run_layer runs as
+// root once into a cached layer of the project's own, run_user as the user in
+// the machine at its first start and after it changed. Nothing else may stand
+// outside them, so that a change of run_user alone builds nothing. This
+// package reads and checks the file; it never runs it.
 package custom
 
 import (
@@ -59,10 +57,10 @@ type Script struct {
 // head is a function's first line: its name, "()", "{", alone.
 var head = regexp.MustCompile(`^(run_layer|run_user)[ \t]*\(\)[ \t]*\{[ \t]*$`)
 
-// Parse reads a custom setup: exactly run_layer and run_user, each once,
-// each from a line "NAME() {" to a line "}" at its start; outside them
-// only comments ("#") and blank lines. An empty text (blanks only) is an
-// error too: Parse(Template) is how a missing file reads.
+// Parse reads a custom setup: exactly run_layer and run_user, each once, each
+// from a line "NAME() {" to a line "}" at its start; outside them only
+// comments and blank lines. An empty text is an error too: Parse(Template) is
+// how a missing file reads.
 func Parse(text string) (Script, error) {
 	if strings.TrimSpace(text) == "" {
 		return Script{}, errors.New("the file is empty: it needs run_layer() and run_user()")

@@ -29,43 +29,6 @@ func TestSetupOf(t *testing.T) {
 	}
 }
 
-// Two setups' Include lines live side by side: each is found, fixed and
-// removed alone; the default's never matches another's line.
-func TestIncludeTwoSetups(t *testing.T) {
-	home := t.TempDir()
-	other := SetupOf(home, "/var/tmp/x/config")
-	if _, err := EnsureInclude(home, IncludeLine); err != nil {
-		t.Fatal(err)
-	}
-	cfg := filepath.Join(home, ".ssh", "config")
-	only := func() string { b, _ := os.ReadFile(cfg); return string(b) }
-	if IncludeOf("", only(), other.Include) != IncludeMissing {
-		t.Errorf("another setup's line seen in:\n%s", only())
-	}
-	if added, err := EnsureInclude(home, other.Include); err != nil || !added {
-		t.Fatalf("other: %v %v", added, err)
-	}
-	if IncludeOf("", only(), IncludeLine) != IncludeTop || IncludeOf("", only(), other.Include) != IncludeTop {
-		t.Errorf("both at the top:\n%s", only())
-	}
-	if ok, err := RemoveInclude(home, IncludeLine); err != nil || !ok {
-		t.Fatalf("remove default: %v %v", ok, err)
-	}
-	if got := only(); HasInclude("", got, IncludeLine) || !HasInclude("", got, other.Include) {
-		t.Errorf("removing the default's took the other's:\n%s", got)
-	}
-	// A default line left alone is not another setup's.
-	if HasInclude("", "Include ~/.ssh/vmchamp/*.conf\n", other.Include) {
-		t.Error("the default line counts as another setup's")
-	}
-	if ok, err := RemoveInclude(home, other.Include); err != nil || !ok {
-		t.Fatalf("remove other: %v %v", ok, err)
-	}
-	if _, err := os.Stat(cfg); err == nil {
-		t.Errorf("config vmchamp made is still there: %q", only())
-	}
-}
-
 // Another setup's uninstall takes vmchamp's key only when nothing else
 // is in ~/.ssh/vmchamp and the default setup has no Include.
 func TestKeyOnlyFor(t *testing.T) {

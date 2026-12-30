@@ -10,11 +10,10 @@ import (
 	"strings"
 )
 
-// The setting gpu of a vm machine: GPUOff (the default, no GPU) or
-// GPUNative: a virtio-gpu with DRM native context on the host's AMD render
-// node (virglrenderer in QEMU, no host Mesa), its screen shown through
-// QEMU's D-Bus display by vmchamp's own viewer (start --desktop). Linux
-// hosts only (gpu_linux.go).
+// The setting gpu of a vm machine: GPUOff (the default) or GPUNative: a
+// virtio-gpu with DRM native context on the host's AMD render node
+// (virglrenderer in QEMU, no host Mesa), its screen shown through QEMU's
+// D-Bus display by vmchamp's own viewer (start --desktop). Linux hosts only.
 const (
 	GPUOff    = "off"
 	GPUNative = "native"
@@ -41,12 +40,12 @@ const (
 	displayQMPFile = "qmp-display.sock"
 )
 
-// GPU memory: what a native-context guest allocates on the host's GPU
-// (VRAM and GTT, i.e. host RAM) is bounded neither by the guest's memory
-// nor by QEMU's cgroup (docs/notes/gpuhang-2026-12-17.md: an 8 GiB guest
-// took 16.6 GiB and the host OOM killer ended QEMU). So every GPU machine
-// has a budget, counted per buffer in virglrenderer (QEMU's drm-mem-limit,
-// our patch): an allocation above it fails in the guest (ENOMEM).
+// GPU memory: what a native-context guest allocates on the host's GPU (VRAM
+// and GTT, i.e. host RAM) is bounded neither by the guest's memory nor by
+// QEMU's cgroup (an 8 GiB guest took 16.6 GiB and the host OOM killer ended
+// QEMU). So every GPU machine has a budget, counted per buffer in
+// virglrenderer (QEMU's drm-mem-limit, our patch): an allocation above it
+// fails in the guest (ENOMEM).
 const (
 	// gpuMemDefaultDiv: without the setting gpu_memory, a quarter of the
 	// host's memory.
@@ -71,11 +70,10 @@ func GPUMemDefaultMiB(hostMiB int) int {
 	return max(GPUMemMinMiB, hostMiB/gpuMemDefaultDiv)
 }
 
-// gpuHostmemMiB is the size of the virtio-gpu's host-visible window (blob
-// resources the guest maps; a BAR, a power of two, only what is used is
-// backed) for a budget of mib: at least the budget, so the budget refuses
-// an allocation before the window overflows (an overflow leaves the guest
-// program in an unkillable wait; gpuhang §3).
+// gpuHostmemMiB is the size of the virtio-gpu's host-visible window (a BAR, a
+// power of two, only what is used is backed) for a budget of mib: at least
+// the budget, so that the budget refuses an allocation before the window
+// overflows (which leaves the guest program in an unkillable wait).
 func gpuHostmemMiB(mib int) int {
 	h := 256
 	for h < mib {
@@ -84,15 +82,13 @@ func gpuHostmemMiB(mib int) int {
 	return h
 }
 
-// gpuArgs are qemu's arguments of a GPU machine: the render node (node,
-// a path: QEMU opens it anew for each guest GPU context, as each needs an
-// open file of its own, i.e. its own GPU address space on the host;
-// gpudesk 2026-12-17: one shared fd made two guest processes' buffers
-// clash), the virtio-gpu with DRM native context only
-// (no virgl/OpenGL on the host, no Venus), keyboard and tablet for the
-// viewer, the D-Bus display for one viewer at a time over a socket
-// vmchamp hands it (p2p; dmabufs passed as they are, no EGL in QEMU) and
-// the QMP socket of that hand-off.
+// gpuArgs are qemu's arguments of a GPU machine. The render node is a path:
+// QEMU opens it anew for each guest GPU context, as each needs an open file
+// of its own, i.e. its own GPU address space on the host (one shared fd made
+// two guest processes' buffers clash). DRM native context only: no
+// virgl/OpenGL on the host, no Venus. The D-Bus display takes one viewer at a
+// time over a socket vmchamp hands it by the QMP socket (p2p; dmabufs passed
+// as they are, no EGL in QEMU).
 func gpuArgs(run, node string, memMiB int) []string {
 	mem := strconv.Itoa(memMiB) + "M"
 	hostmem := strconv.Itoa(gpuHostmemMiB(memMiB)) + "M"
@@ -107,12 +103,11 @@ func gpuArgs(run, node string, memMiB int) []string {
 
 // QemuConfine is the Landlock profile of the confined qemu of spec s (a GPU
 // machine: the render node sits in QEMU, security audit VM-F2): rw only its
-// runtime dir (sockets, pidfile, the host key disk), its writable disks (the
-// root overlay, as files), the console log without consoled, /dev/kvm and the
-// one render node (no other device of /dev/dri); read only the kernel, the
-// initrd, read-only disks, the backing files (base, feature layers), the ROMs
-// (data) and the sysfs libdrm reads about the GPU. Nothing else of the machine
-// dir: not machine.json, no new file (audit F2). It refuses to run without Landlock.
+// runtime dir, its writable disks (as files), the console log without
+// consoled, /dev/kvm and the one render node; read only what it boots from,
+// the backing files, the ROMs (data) and the sysfs libdrm reads about the
+// GPU. Nothing else of the machine dir: not machine.json, no new file (audit
+// F2). It refuses to run without Landlock.
 func QemuConfine(s VMSpec, backing []string, data string) ConfineProfile {
 	p := ConfineProfile{RW: []string{s.RuntimeDir}, NeedLandlock: true}
 	inRun := func(f string) bool { return strings.HasPrefix(f, s.RuntimeDir+"/") }

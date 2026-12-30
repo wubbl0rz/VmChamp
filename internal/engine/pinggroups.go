@@ -1,10 +1,9 @@
 package engine
 
-// Ping in a container machine needs unprivileged ICMP sockets (no setuid or
-// cap_net_raw on ping, no CAP_NET_RAW for the user), so
-// net.ipv4.ping_group_range must include the user's group. It is per network
-// namespace and /proc/sys is read-only in the machine, so it is set through
-// HostConfig.Sysctls (Podman's default "0 0" allows only root).
+// Ping in a container machine needs unprivileged ICMP sockets, so
+// net.ipv4.ping_group_range must include the user's group. /proc/sys is
+// read-only in the machine, so it is set through HostConfig.Sysctls (Podman's
+// default "0 0" allows only root).
 //
 // The kernel maps the range's ends through the writer's user namespace and
 // compares host gids. In rootless Podman's keep-id namespace the user's gid
@@ -55,8 +54,7 @@ func pingGroups(ctx context.Context, cli *docker.Client, k engineKind) (string, 
 }
 
 // keepIDGroups is the ping_group_range covering all groups of a keep-id
-// namespace over Podman's gid map gids: from the group with the lowest host
-// gid to the one with the highest. If that range is inverted, only the
+// namespace over Podman's gid map gids. If that range is inverted, only the
 // user's own group; "" if gids is empty.
 func keepIDGroups(gids []idMap) string {
 	var n, own int64

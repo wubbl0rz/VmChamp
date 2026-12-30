@@ -33,10 +33,8 @@ var (
 	}
 )
 
-// PackageOwner is the package manager that owns one of paths (the
-// executable as started, and its real path), nil if none does. Paths
-// under Homebrew's Cellar or the Nix store are theirs; else dpkg, rpm
-// and pacman are asked, those of them this host has.
+// PackageOwner is the package manager that owns one of paths (the executable
+// as started, and its real path), nil if none does.
 func PackageOwner(ctx context.Context, paths ...string) *Owner {
 	for _, p := range paths {
 		switch {
@@ -83,10 +81,8 @@ func dpkgOwner(ctx context.Context, path string) *Owner {
 	return nil
 }
 
-// rpmOwner asks rpm -qf, which fails for a file no package has. The
-// update names dnf (Fedora, RHEL, AlmaLinux) or zypper (openSUSE), the
-// one this host has; dnf with --refresh, as it may keep a repo's
-// metadata for days.
+// rpmOwner asks rpm -qf, which fails for a file no package has. dnf gets
+// --refresh, as it may keep a repo's metadata for days.
 func rpmOwner(ctx context.Context, path string) *Owner {
 	if _, err := lookPath("rpm"); err != nil {
 		return nil
