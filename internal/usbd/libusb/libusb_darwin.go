@@ -167,9 +167,10 @@ func Capture(d usbd.Dev) (usbd.Captured, error) {
 	return c, nil
 }
 
-// take opens dev and takes it from macOS: darwin captures the whole device,
-// once, whatever the interface. NOT_FOUND is an error too: macOS let go of
-// the device, but it did not open again; it may only need a moment then.
+// take opens dev and takes it from macOS: darwin captures the whole
+// device, once, whatever the interface. Any error is one, NOT_FOUND too:
+// macOS let go of the device, but it did not open again. It may only need
+// a moment then.
 func take(dev *C.libusb_device) (*C.libusb_device_handle, error) {
 	var err error
 	for try := range 3 {

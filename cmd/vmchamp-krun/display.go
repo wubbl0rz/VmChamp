@@ -3,11 +3,11 @@
 package main
 
 // The vm's screen (libkrun's virtio-gpu, 2D) and its keyboard and tablet
-// (virtio-input), for vmchamp-gpuview: internal/krun/display.go serves them.
-// libkrun calls the display callbacks on its gpu thread; they only copy
-// numbers under a lock and wake the server through a pipe, so the guest never
-// waits for the viewer. Each frame goes straight into shared memory that the
-// viewer maps.
+// (virtio-input), for vmchamp-gpuview: internal/krun/display.go serves them
+// on the display socket. libkrun calls the display callbacks on its gpu
+// thread; they only copy numbers under a lock and wake the server through
+// a pipe, so the guest never waits for the viewer. libkrun writes each
+// frame straight into shared memory that the viewer maps.
 
 /*
 #include <errno.h>

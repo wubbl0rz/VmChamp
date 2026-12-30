@@ -27,7 +27,7 @@ func main() {
 	// libkrun looks for libkrunfw (a kernel vmchamp does not use) by its bare
 	// name, and dyld tries the current directory for that. vmchamp is started
 	// in project folders, which guests can write: a planted library would run
-	// here.
+	// here. The hardened runtime (build.sh) refuses it too.
 	if err := os.Chdir("/"); err != nil {
 		fail(err)
 	}

@@ -12,10 +12,10 @@ import (
 
 // GuestAccept is the guest's end of one device, run as root by the host's
 // bridge (vmchamp internal guest usbip): it loads vhci-hcd, listens on vsock
-// port VsockPort, says "ready" on w, takes one connection from the host (CID
-// 2 only: a process of the guest itself could otherwise put a device of its
-// making into the kernel), imports the device and hands the connection to
-// vhci-hcd.
+// port VsockPort, says "ready" on w, takes one connection from the host
+// (CID 2 only: a process of the guest itself could otherwise put a device of
+// its making into the kernel), imports the device and hands the connection
+// to vhci-hcd. It ends then; the kernel keeps the connection.
 func GuestAccept(w io.Writer, wait time.Duration) error {
 	if err := LoadVHCI(); err != nil {
 		return err

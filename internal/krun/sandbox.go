@@ -7,12 +7,12 @@ import (
 	"strings"
 )
 
-// The helper's sandbox (Seatbelt, as Apple's own daemons use it). libkrun's
-// virtio-fs opens whatever path a guest's request makes: it takes names with
-// "../" and follows links. Root in the guest can have a kernel that sends
-// such, and the helper runs as the Mac's user. So nothing but the files of
-// its Spec is open to it, and a hole in any of libkrun's devices leads no
-// further either.
+// The helper's sandbox (Seatbelt, as Apple's own daemons and browsers use
+// it). libkrun's virtio-fs opens whatever path a guest's request makes: it
+// takes names with "../" and follows links. A guest's own kernel sends
+// neither, but root in the guest can have another one, and the helper runs as
+// the Mac's user. So nothing but the files of its Spec is open to it, and a
+// hole in any of libkrun's devices leads no further either.
 
 // Sandbox is the profile for s, for this process, whose paths must be real ones (no links: the
 // kernel compares them with what a file is called in the end), and the

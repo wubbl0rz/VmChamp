@@ -86,11 +86,10 @@ func newVM(s krun.Spec, console *os.File) (*vm, error) {
 	do("serial port", C.krun_add_serial_console_default(v.ctx, -1, C.int(console.Fd())))
 
 	for _, d := range s.Disks {
-		// Never KRUN_SYNC_NONE: libkrun keeps a qcow2's tables in memory
-		// until a flush, which the guest then cannot ask for: unless its
-		// kernel resets the disk when it powers off (Debian 12's and Ubuntu
-		// 22.04's do not), all it wrote is lost. RELAXED is fsync without
-		// F_FULLFSYNC: cheap.
+		// Never KRUN_SYNC_NONE: libkrun keeps a qcow2's tables in memory until a
+		// flush, which the guest then cannot ask for. Unless its kernel resets
+		// the disk when it powers off (Debian 12's and Ubuntu 22.04's do not),
+		// all it wrote is lost. RELAXED is fsync without F_FULLFSYNC: cheap.
 		format := C.KRUN_DISK_FORMAT_RAW
 		if d.Qcow2 {
 			format = C.KRUN_DISK_FORMAT_QCOW2

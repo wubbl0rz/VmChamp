@@ -5,12 +5,13 @@
 // connection into a vm machine, whose guest imports it into vhci-hcd.
 //
 // vmchamp talks to it on a unix socket: one JSON request per line, one JSON
-// reply per line; an attach comes with the connection's fd (SCM_RIGHTS). Only
-// the user it was installed for may talk to it (the peer's uid). Its devices
-// go back to macOS when that connection ends, also when the bridge crashed.
+// reply per line; an attach comes with the connection's fd (SCM_RIGHTS).
+// Only the user it was installed for may talk to it (the peer's uid). Its
+// devices go back to macOS when that connection ends: a vmchamp bridge that
+// ends (the machine stopped, or it crashed) leaves no device captured.
 //
-// The capture itself is the Backend (cgo, in cmd/vmchamp-usbd); all else here
-// is plain Go, tested on any OS with a Backend in software.
+// The capture itself is the Backend, IOKit in cmd/vmchamp-krun (cgo); all
+// else here is plain Go, tested on any OS with a Backend in software.
 package usbd
 
 import (
@@ -72,8 +73,9 @@ type Dev struct {
 	// Hub: a hub, never captured.
 	Hub bool
 	// Input: a keyboard or pointing device (a HID interface with the boot
-	// keyboard or mouse protocol, or a HID usage for one): never captured,
-	// the Mac's own keyboard and mouse stay the Mac's.
+	// keyboard or mouse protocol, or a HID usage of the generic desktop page
+	// for a pointer, mouse, keyboard or keypad): never captured, the Mac's
+	// own keyboard and mouse stay the Mac's.
 	Input bool
 }
 

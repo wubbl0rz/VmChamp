@@ -3,8 +3,9 @@
 package usb
 
 // A vmchamp built with the tag usbvirtual lists the USB helper's software
-// devices (usbd.Virtual) as plugged in: the live test of an installed helper
-// on a Mac without a device. Never in a release.
+// devices (package usbd, Virtual) as plugged in: the
+// live test of an installed helper started with --virtual, on a Mac
+// without a device. Never in a release.
 func init() {
 	for i, d := range []Device{
 		{Port: "fe100000", Product: 1, Serial: "VMCHAMP0001", Name: "virtual serial port", Class: "serial"},

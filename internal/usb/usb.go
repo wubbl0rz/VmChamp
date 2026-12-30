@@ -1,11 +1,14 @@
 // Package usb is the host's USB devices a machine may get (the setting
-// devices): what the host has (Scan), the setting's entries (Spec), which
-// device an entry picks (Pick), and the udev rule that lets the user use a
-// device (UdevRule).
+// devices): what the host has (Scan, from sysfs, no lsusb needed), the
+// setting's entries (Spec: vendor:product, optionally :serial), which
+// device an entry picks (Pick), and the udev rule that lets the user
+// use a device (UdevRule).
 //
-// A machine gets only the devices its entries pick, one by one, never a bus
-// or a hub. Two of the same model without a serial in the entry pick none, so
-// a second stick of the same make never lands in a machine by surprise.
+// A machine gets only the devices its entries pick, one by one, never a
+// bus or a hub. An entry picks a device only when exactly one plugged-in
+// device matches it: two of the same model without a serial in the entry
+// pick none (Pick says so), so a second stick of the same make never
+// lands in a machine by surprise.
 package usb
 
 import (
