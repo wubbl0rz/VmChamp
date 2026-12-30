@@ -36,14 +36,14 @@ func TestKernelLine(t *testing.T) {
 		t.Error("a warning of a kernel that waits")
 	}
 	is := kernelItems(engine.KernelInfo{Now: "6.1", Failed: "6.2", Console: "/m/console.kernel.log"})
-	if len(is) != 1 || is[0].Status != check.Warn || is[0].Detail != "the kernel 6.2 did not get to a login, the machine keeps 6.1" || is[0].Hint != "less /m/console.kernel.log · its console" {
+	if len(is) != 1 || is[0].Status != check.Warn || is[0].Detail != "6.2 did not get to a login, the machine keeps 6.1" || is[0].Hint != "less /m/console.kernel.log · its console" {
 		t.Errorf("%+v", is)
 	}
 }
 
 func TestKernelRefused(t *testing.T) {
 	is := kernelItems(engine.KernelInfo{Now: "6.1", Failed: "6.2", Refused: "no x86 kernel (bzImage)"})
-	if len(is) != 1 || is[0].Detail != "the kernel 6.2 in the machine is refused, it keeps 6.1: no x86 kernel (bzImage)" || is[0].Hint != "" {
+	if len(is) != 1 || is[0].Detail != "6.2 is refused, the machine keeps 6.1: no x86 kernel (bzImage)" || is[0].Hint != "" {
 		t.Errorf("%+v", is)
 	}
 }

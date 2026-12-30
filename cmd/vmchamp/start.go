@@ -617,6 +617,9 @@ func (st *starter) wake() error {
 		mb := engine.BackendOf(st.m)
 		st.booted = true
 		kernel := engine.KernelOf(st.m)
+		if kernel.Next != "" {
+			task.Phase("starting the machine with its new kernel %s", kernel.Next)
+		}
 		if err := mb.Boot(ctx, task.Log(), st.m); err != nil {
 			return err
 		}

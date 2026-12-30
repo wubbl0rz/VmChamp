@@ -291,9 +291,38 @@ func TestBootKeepsNext(t *testing.T) {
 		if s := strings.Join(*got, " "); s != c.want {
 			t.Errorf("%s: booted %s, want %s", c.name, s, c.want)
 		}
-		if k := loadVMKernels(dir); k.Next == nil || k.Failed != nil {
+		k := loadVMKernels(dir)
+		if k.Next == nil || k.Failed != nil || (k.Next.Tries != 0) != (c.name == "ctrl+c") {
 			t.Errorf("%s: %+v", c.name, k)
 		}
+	}
+}
+
+// Starts cut off again and again: the waiting kernel may hang.
+func TestBootCutOff(t *testing.T) {
+	dir := kernelDir(t)
+	var cancel context.CancelFunc
+	got := kernelBoots(t, dir, func(r string) error {
+		if r == "2.0" {
+			cancel()
+			return context.Canceled
+		}
+		return nil
+	})
+	for i := range 3 {
+		var ctx context.Context
+		ctx, cancel = context.WithCancel(t.Context())
+		err := vmBootKernel(ctx, io.Discard, dir, &vmState{})
+		cancel()
+		if (err == nil) != (i == 2) {
+			t.Errorf("start %d: %v", i, err)
+		}
+	}
+	if s := strings.Join(*got, " "); s != "2.0 2.0 1.0" {
+		t.Errorf("booted %s", s)
+	}
+	if k := loadVMKernels(dir); k.Next != nil || k.Failed == nil || k.Failed.Refused != "2 starts with it were cut off" {
+		t.Errorf("%+v", k)
 	}
 }
 

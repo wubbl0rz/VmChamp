@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/check"
@@ -95,7 +96,7 @@ func kernelStarted(t *ui.Task, p *project.Project, m *engine.Machine, before eng
 // kernelFailedText is of a kernel that did not boot or was refused.
 func kernelFailedText(i engine.KernelInfo) string {
 	if i.Refused != "" {
-		return "the kernel " + i.Failed + " in the machine is refused, it keeps " + i.Now + ": " + i.Refused
+		return "the kernel " + i.Failed + " is refused, the machine keeps " + i.Now + ": " + i.Refused
 	}
 	return "the kernel " + i.Failed + " did not get to a login, the machine keeps " + i.Now
 }
@@ -129,7 +130,7 @@ func kernelItems(i engine.KernelInfo) []check.Item {
 	if i.Failed == "" {
 		return nil
 	}
-	it := check.Item{Status: check.Warn, Label: "kernel", Detail: kernelFailedText(i)}
+	it := check.Item{Status: check.Warn, Label: "kernel", Detail: strings.TrimPrefix(kernelFailedText(i), "the kernel ")}
 	if i.Console != "" {
 		it.Hint = "less " + shq.Word(i.Console) + " · its console"
 	}
