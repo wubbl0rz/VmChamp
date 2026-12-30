@@ -78,10 +78,9 @@ func (m Model) page(p Pane) int {
 	return max(1, rows)
 }
 
-// boxesHeight is how many lines go below the boxes (search, hint, the
-// keys help, the status) and the boxes' height, borders included, in a
-// terminal h lines high. The keys take two lines at least: the boxes
-// keep their size while a row is edited.
+// boxesHeight is how many lines go below the boxes and the boxes' height,
+// borders included, in a terminal h lines high. The keys take two lines at
+// least: the boxes keep their size while a row is edited.
 func boxesHeight(help string, h int) (below, H int) {
 	below = 1 + 1 + max(2, lipgloss.Height(help)) + 1
 	return below, max(5, h-1-below)

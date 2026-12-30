@@ -155,10 +155,10 @@ func word(v string, pos int) (idx int, tok string, fields []string) {
 	return idx, tok, f
 }
 
-// suggestions are what fits the word at the cursor (tok, the part of
-// it to complete) best first: allow or deny, the kinds, at the target
-// the blocked names then the groups with their contents, after the
-// colon the port groups (the kind's own first).
+// suggestions are what fits the word at the cursor (tok, the part of it to
+// complete) best first: allow or deny, the kinds, at the target the blocked
+// names then the groups, after the colon the port groups (the kind's own
+// first).
 func (m Model) suggestions() (tok string, items []sugg) {
 	v := m.edit.Value()
 	idx, tok, f := word(v, cursorAt(m.edit))
