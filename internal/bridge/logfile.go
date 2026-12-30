@@ -8,13 +8,10 @@ import (
 	"syscall"
 )
 
-// LogFile is a log file only for the user, appended to, that rotates:
-// once it has grown to max bytes, a write first renames it to Old (path
-// ".1", replacing the one there) and starts a new one, so there are at
-// most two. Writes from several goroutines are fine. Other processes may
-// append to the same path (each with a LogFile of its own, or a child's
-// stdout): one that finds the file renamed by another goes on in the new
-// one.
+// LogFile is a log file only for the user, appended to, that rotates: once it
+// has grown to max bytes, a write first renames it to Old, so there are at
+// most two. Other processes may append to the same path: one that finds the
+// file renamed by another goes on in the new one.
 type LogFile struct {
 	mu       sync.Mutex
 	path     string

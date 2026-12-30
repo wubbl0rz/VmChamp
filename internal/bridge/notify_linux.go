@@ -19,13 +19,12 @@ import (
 )
 
 // Desktop shows notices to the user of the host (Config.Notice): on the
-// desktop's notification server over D-Bus if there is one, else as OSC
-// 777 on the terminal of the user's ssh login used last, else not at
-// all. One Desktop per machine: each notice on D-Bus closes the one
-// before and is a new one, so a flood never stacks up and each pops up
-// (many servers change a replaced notification, replaces_id, in place
-// without showing it again). A Question closes none and is closed by
-// none.
+// desktop's notification server over D-Bus if there is one, else as OSC 777
+// on the terminal of the user's ssh login used last, else not at all. Each
+// notice on D-Bus closes the one before and is a new one: a flood never
+// stacks up and each pops up (many servers change a replaced one,
+// replaces_id, in place without showing it again). A Question closes none and
+// is closed by none.
 type Desktop struct {
 	mu   sync.Mutex
 	last note // the notice shown last on D-Bus
@@ -81,12 +80,10 @@ func (d *Desktop) Notice(title, body string) (way, why string) {
 	return NoticeNone, busWhy + "; " + ptyWhy
 }
 
-// Question shows title and body as Notice does, for a question that
-// waits for the user: on D-Bus a notification of its own each time (it
-// closes none, no later notice closes it), urgent (urgency critical,
-// an icon) and never expiring, so it stands out and stays until end
-// (never nil) takes it away: the question is over, its text of no use.
-// The terminal way (OSC 777) has neither urgency nor an end.
+// Question shows title and body as Notice does, for a question that waits for
+// the user: on D-Bus a notification of its own, urgent and never expiring,
+// until end (never nil) takes it away. The terminal way (OSC 777) has neither
+// urgency nor an end.
 func (d *Desktop) Question(title, body string) (end func(), way, why string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -124,10 +121,9 @@ const (
 	notifPath = "/org/freedesktop/Notifications"
 )
 
-// busAddress is the address of the session bus: DBUS_SESSION_BUS_ADDRESS
-// (of vmchamp start), else the socket bus in XDG_RUNTIME_DIR or
-// /run/user/UID (systemd's user bus); "" for none. Only unix sockets: a
-// tcp one could hang the bridge for minutes, and the bus is local.
+// busAddress is the address of the session bus: DBUS_SESSION_BUS_ADDRESS (of
+// vmchamp start), else systemd's user bus; "" for none. Only unix sockets: a
+// tcp one could hang the bridge for minutes.
 func (d *Desktop) busAddress() string {
 	if a := d.getenv("DBUS_SESSION_BUS_ADDRESS"); a != "" {
 		for _, v := range strings.Split(a, ";") {
@@ -150,13 +146,10 @@ func (d *Desktop) busAddress() string {
 }
 
 // onBus shows the notice on the desktop's notification server, within
-// noticeWait, urgent or not (noticeBus.Notify): the note and "" if it
-// did, else why not. The note last (nil: none) is closed first and
-// forgotten; one that is gone (the user closed it) or a server slow to
-// close it does not matter. It needs a server that owns the name, or one that D-Bus can start where there is a display
-// (WAYLAND_DISPLAY, DISPLAY): a headless host with only a .service file
-// starts nothing. No actions, sounds or hints but the urgency; markup
-// escaped where the server reads it.
+// noticeWait: the note and "" if it did, else why not. The note last (nil:
+// none) is closed first; it does not matter if that fails. It needs a server
+// that owns the name, or a display with which D-Bus can start one: a headless
+// host with only a .service file starts nothing.
 func (d *Desktop) onBus(title, body string, last *note, urgent bool) (note, string) {
 	const none = "no notification server on the session bus"
 	addr := d.busAddress()
@@ -281,10 +274,10 @@ func (g godbus) CloseNote(ctx context.Context, id uint32) error {
 
 func (g godbus) Close() error { return g.c.Close() }
 
-// onPty writes the notice as OSC 777 to the user's ssh login pty used
-// last (loginPty): the outer terminal, below any tmux or herdr on the
-// host, which would swallow it from a pane. One write that does not
-// block: a stalled ssh drops it. It is the pty, or "" and why not.
+// onPty writes the notice as OSC 777 to the user's ssh login pty used last:
+// the outer terminal, below any tmux or herdr on the host, which would
+// swallow it from a pane. One write that does not block: a stalled ssh drops
+// it.
 func (d *Desktop) onPty(title, body string) (pty, why string) {
 	p, dev, why := d.loginPty()
 	if p == "" {
@@ -296,11 +289,10 @@ func (d *Desktop) onPty(title, body string) (pty, why string) {
 	return p, ""
 }
 
-// loginPty is the user's ssh login pty on the host that was used last,
-// and its device: of the processes that lead a session with a terminal
-// and whose parent is sshd (sshd-session from OpenSSH 9.8), the
-// pty (a /dev/pts/N of the user's) with the newest access time, which
-// input sets (what w shows as IDLE). "" and why if none.
+// loginPty is the user's ssh login pty on the host that was used last, and
+// its device: of the session leaders whose parent is sshd (sshd-session from
+// OpenSSH 9.8), the pty with the newest access time, which input sets (what w
+// shows as IDLE). "" and why if none.
 func (d *Desktop) loginPty() (path string, dev uint64, why string) {
 	path, dev, _, why = d.loginSession()
 	return path, dev, why
@@ -353,10 +345,9 @@ func (d *Desktop) loginSession() (path string, dev uint64, leader string, why st
 		if major < 136 || major > 143 || minor > 255 {
 			continue
 		}
-		// A container machine's processes are in the host's /proc, may
-		// have the user's uid and a pty with the number of a host one:
-		// only a leader in vmchamp's own pid and mount namespaces is a
-		// login on the host.
+		// A container machine's processes are in the host's /proc, may have
+		// the user's uid and a pty with the number of a host one: only a
+		// leader in vmchamp's own namespaces is a login on the host.
 		if !d.hostNS(pid) {
 			continue
 		}

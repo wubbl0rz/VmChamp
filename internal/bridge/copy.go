@@ -26,11 +26,9 @@ const CopyFetchWait, CopyClipWait = 6 * time.Second, 3 * time.Second
 var fetchWait, clipWait = CopyFetchWait, CopyClipWait
 
 // copy puts what vmchamp-copy request id wants copied into the host's
-// clipboard: read by Config.Fetch, at most MaxCopy bytes of UTF-8. Control
-// and format characters, blank letters, lone combining marks (blank) and a
-// carriage return outside \r\n (loneCR) are refused; trailing line ends
-// are cut (Trim). At most CopyBurst, then CopyRate a second; each is told
-// to the user (Config.Notice) unless Config.Clipboard says quiet.
+// clipboard: read by Config.Fetch, checked by CheckText, at most CopyBurst,
+// then CopyRate a second. Each is told to the user (Config.Notice) unless
+// Config.Clipboard says quiet.
 func (s *server) copy(id string) error {
 	if s.c.Fetch == nil || s.c.Clipboard == nil {
 		return errors.New("this vmchamp copies nothing")
@@ -116,11 +114,10 @@ func (s *server) copy(id string) error {
 	return nil
 }
 
-// CheckText is what of b may go into the host's clipboard by vmchamp-copy's
-// rules (copy): UTF-8 at most MaxCopy bytes, no control or invisible format
-// characters, no blank letters or lone marks, no carriage return outside
-// \r\n; the line ends at the end cut (Trim). The desktop's copies take
-// the same way.
+// CheckText is what of b may go into the host's clipboard: UTF-8 of at most
+// MaxCopy bytes, no control or invisible format characters, no blank letters
+// or lone marks, no carriage return outside \r\n; the line ends at the end
+// cut. The desktop's copies take the same way.
 func CheckText(b []byte) ([]byte, error) {
 	switch {
 	case len(b) > MaxCopy:
@@ -144,20 +141,16 @@ func CheckText(b []byte) ([]byte, error) {
 	return b, nil
 }
 
-// Copies into the clipboard: CopyBurst at once, then CopyRate a second
-// (one every 5 s), counted apart from the editors and forwards: a
-// machine cannot swap the clipboard under the user's hands at will
-// (audit B1).
+// Copies into the clipboard: CopyBurst at once, then CopyRate a second,
+// counted apart from the editors and forwards: a machine must not swap the
+// clipboard under the user's hands at will (audit B1).
 const CopyBurst, CopyRate = 3, 0.2
 
-// format is the first invisible format character in the UTF-8 b, and
-// its byte offset; -1: none. Those are Unicode's Cf (the bidi
-// embeddings, overrides and isolates U+202A-U+202E and U+2066-U+2069,
-// the marks U+200E/U+200F, zero-width space U+200B, word joiner, BOM,
-// soft hyphen, …) and the line and paragraph separators U+2028/U+2029:
-// a pasted command would show other than it runs (audit B1). The
-// joiners U+200C and U+200D stay: emoji and several scripts need them,
-// and they change no order.
+// format is the first invisible format character in the UTF-8 b, and its byte
+// offset; -1: none. Those are Unicode's Cf (bidi controls, zero-width space,
+// BOM, soft hyphen, …) and the separators U+2028/U+2029: a pasted command
+// would show other than it runs (audit B1). The joiners U+200C and U+200D
+// stay: emoji and several scripts need them, and they change no order.
 func format(b []byte) (rune, int) {
 	for i, r := range string(b) {
 		if isFormat(r) {
@@ -176,11 +169,9 @@ func isFormat(r rune) bool {
 }
 
 // blank is the first blank character (ui.Blank) in the UTF-8 b, or a
-// combining mark (Unicode M) at the start of b or of a line, with
-// nothing to combine with: one there combines with what the terminal
-// shows before the paste (the prompt), or with nothing. Its byte offset;
-// -1: none. Combining marks after a letter (accents, U+0336's strike
-// through) stay.
+// combining mark at the start of b or of a line, and its byte offset; -1:
+// none. A mark there combines with what the terminal shows before the paste
+// (the prompt), or with nothing; one after a letter stays.
 func blank(b []byte) (rune, int) {
 	lineStart := true
 	for i, r := range string(b) {
@@ -192,11 +183,10 @@ func blank(b []byte) (rune, int) {
 	return 0, -1
 }
 
-// loneCR is the byte offset of the first carriage return in b that is
-// not part of a \r\n, -1 if none. In a terminal without bracketed paste
-// it is Enter, and on the screen it goes back to the start of the line,
-// over what was before it: "echo one\rrm -rf x" ran echo one and showed
-// as one line (audit VV-3). Old Mac line ends are no reason for it.
+// loneCR is the byte offset of the first carriage return in b that is not
+// part of a \r\n, -1 if none. Without bracketed paste it is Enter, and on the
+// screen it hides what was before it: "echo one\rrm -rf x" ran echo one and
+// showed as one line (audit VV-3).
 func loneCR(b []byte) int {
 	for i, c := range b {
 		if c == '\r' && (i+1 == len(b) || b[i+1] != '\n') {
@@ -226,11 +216,10 @@ func Trim(b []byte) []byte {
 	return bytes.TrimRight(b, "\r\n")
 }
 
-// control is the first control character in the UTF-8 b but tab, "\n"
-// and "\r", and its byte offset; -1: none. C0, DEL and C1 all go: ESC
-// [201~ (or C1's CSI U+009B 201~) pasted into a terminal would end its
-// bracketed paste and run what follows. "\r" comes with text from
-// Windows (\r\n); alone it is refused (loneCR).
+// control is the first control character in the UTF-8 b but tab, "\n" and
+// "\r" (for loneCR), and its byte offset; -1: none. C0, DEL and C1 all go:
+// ESC [201~ (or C1's CSI 201~) pasted into a terminal would end its bracketed
+// paste and run what follows.
 func control(b []byte) (rune, int) {
 	for i, r := range string(b) {
 		if unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r' {

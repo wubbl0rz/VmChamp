@@ -37,10 +37,9 @@ var displayRE = regexp.MustCompile(`^[A-Za-z0-9._/\-\[\]]*:[0-9]{1,5}(\.[0-9]{1,
 // host or a socket path.
 var loginDisplayRE = regexp.MustCompile(`^(localhost|127\.0\.0\.1)?:[0-9]{1,4}(\.[0-9]{1,3})?$`)
 
-// xDisplay is the X display for the popup and its Xauthority file ("":
-// the default, ~/.Xauthority): those of the user's ssh login used last
-// (from its login shell's environment, so a login with ssh -Y), else
-// those vmchamp start ran with; where they came from, or why none.
+// xDisplay is the X display for the popup and its Xauthority file ("": the
+// default): those of the user's ssh login used last (so a login with ssh -Y),
+// else those vmchamp start ran with; where they came from, or why none.
 func (d *Desktop) xDisplay() (display, xauth, from, why string) {
 	_, _, leader, _ := d.loginSession()
 	if leader != "" {
@@ -121,13 +120,11 @@ func popupEnv(base []string, display, xauth string) []string {
 	return env
 }
 
-// Popup shows body (NoticeText's) from machine, label (NoticeLabel's)
-// in the title, in the host's own window: `vmchamp internal popup` on
-// the X display xDisplay finds, with one button, OK. It is NoticePopup
-// once the window shows (within popupShowWait), else NoticeNone and
-// why; done gets what the user did once the window is gone (or after
-// popupTimeout). One window per machine at a time: while one is open
-// another is a NoticeNone.
+// Popup shows body (NoticeText's) from machine, label in the title, in the
+// host's own window (`vmchamp internal popup`) on the X display xDisplay
+// finds. It is NoticePopup once the window shows, else NoticeNone and why;
+// done gets what the user did. One window per machine at a time: another
+// meanwhile is a NoticeNone.
 func (d *Desktop) Popup(machine, label, body string, done func(result string)) (way, why string) {
 	d.popMu.Lock()
 	if d.popOpen {
