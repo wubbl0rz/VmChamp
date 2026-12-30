@@ -1,0 +1,82 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/wubbl0rz/VmChamp/internal/check"
+	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
+)
+
+func TestKernelLine(t *testing.T) {
+	waits := engine.KernelInfo{Now: "6.1", Next: "6.2"}
+	for _, c := range []struct {
+		i                engine.KernelInfo
+		running, verbose bool
+		want             string
+	}{
+		{waits, true, false, "6.1 · 6.2 after stop and start"},
+		{waits, false, false, "6.1 · 6.2 at the next start"},
+		{engine.KernelInfo{Now: "6.1"}, true, false, ""},
+		{engine.KernelInfo{Now: "6.1"}, true, true, "6.1"},
+		{engine.KernelInfo{}, true, true, ""},
+	} {
+		if got := ui.Plain(kernelLine(c.i, c.running, c.verbose)); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.i, got, c.want)
+		}
+	}
+	if kernelItems(waits) != nil {
+		t.Error("a warning of a kernel that waits")
+	}
+	is := kernelItems(engine.KernelInfo{Now: "6.1", Failed: "6.2", Console: "/m/console.kernel.log"})
+	if len(is) != 1 || is[0].Status != check.Warn || is[0].Detail != "the kernel 6.2 did not get to a login, the machine keeps 6.1" || is[0].Hint != "less /m/console.kernel.log · its console" {
+		t.Errorf("%+v", is)
+	}
+}
+
+// kernelBackend is a backend whose machine has the kernels of news, one a look.
+type kernelBackend struct {
+	engine.VMBackend
+	news  []error // nil: a kernel
+	taken int
+	done  func()
+}
+
+func (b *kernelBackend) KernelNews(context.Context, string) (bool, error) {
+	if len(b.news) == 0 {
+		b.done()
+		return false, nil
+	}
+	err := b.news[0]
+	b.news = b.news[1:]
+	return err == nil, err
+}
+
+func (b *kernelBackend) TakeKernel(context.Context, string) (string, error) {
+	b.taken++
+	return "6.2", nil
+}
+
+func TestWatchKernel(t *testing.T) {
+	first, every := kernelFirst, kernelEvery
+	t.Cleanup(func() { kernelFirst, kernelEvery = first, every })
+	kernelFirst, kernelEvery = time.Millisecond, time.Millisecond
+	t.Setenv("VMCHAMP_DIR", t.TempDir())
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	down := errors.New("no answer\x1b[2J")
+	b := &kernelBackend{news: []error{down, down, nil}, done: cancel}
+	var said []string
+	watchKernel(ctx, b, &project.Project{Name: "p"}, func(f string, a ...any) { said = append(said, strings.TrimSpace(fmt.Sprintf(f, a...))) })
+	want := []string{"its newer kernel: no answer?[2J", "took its kernel 6.2 for the next start"}
+	if !slices.Equal(said, want) || b.taken != 1 {
+		t.Errorf("said %q, taken %d", said, b.taken)
+	}
+}

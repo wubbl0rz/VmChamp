@@ -321,7 +321,7 @@ func (m *setupMachine) run(mc Machine) {
 	if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
 		m.t.Fatalf("setup: %v %s", err, out)
 	}
-	if !strings.Contains(m.read("log"), "repair \n") {
+	if !strings.Contains(m.read("log"), "repair --start\n") {
 		m.t.Fatal("setup did not run the repair script")
 	}
 }
