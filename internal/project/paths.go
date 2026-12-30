@@ -193,10 +193,9 @@ func GlobalMountsFile() (string, error) {
 	return configPath("mounts.json")
 }
 
-// SafeRulesFile is RulesFile, an error if resolving it looks up any entry
-// (the file, a dir on the way, a symlink's target) in the project dir or
-// HomeDir: the machine writes there and must not widen its own rules.
-// CheckPlace checks this and more at each start.
+// SafeRulesFile is RulesFile, an error if resolving it looks up any entry in
+// the project dir or HomeDir: the machine writes there and must not widen its
+// own rules.
 func (p *Project) SafeRulesFile() (string, error) {
 	path, err := p.RulesFile()
 	if err != nil {
@@ -319,13 +318,11 @@ func under(dir func() (string, error), elem []string) (string, error) {
 	return filepath.Join(append([]string{d}, elem...)...), nil
 }
 
-// RemoveHome removes a home dir (or HomesDir) entirely. Read-only dirs
-// (Go's module cache) defeat os.RemoveAll, so on failure it makes them
-// writable and retries.
+// RemoveHome removes a home dir (or HomesDir) entirely. Read-only dirs (Go's
+// module cache) defeat os.RemoveAll: then it makes them writable and retries.
 //
-// The machine writes in a home, so nothing here follows a symlink:
-// RemoveAll and WalkDir don't, and chmodDir uses O_NOFOLLOW in case a dir
-// was swapped for a link after the walk saw it.
+// The machine writes in a home, so nothing here follows a symlink: chmodDir
+// uses O_NOFOLLOW in case a dir was swapped for a link after the walk saw it.
 func RemoveHome(dir string) error {
 	err := os.RemoveAll(dir)
 	if err == nil {
@@ -369,10 +366,9 @@ func ForkDir() (string, error) { return dataPath("fork") }
 // often publish.
 func KeysDir() (string, error) { return dataPath("keys") }
 
-// AuthDir holds what vmchamp auth notes for good (no secrets: the account
-// of a login, which machine got a login and when). In the data dir: it
-// outlives a reboot, which the runtime dir (engine.AuthDir: locks,
-// sockets) does not, and ~/.config is what dotfiles repos publish.
+// AuthDir holds what vmchamp auth notes for good (no secrets). In the data
+// dir: the runtime dir does not outlive a reboot, and ~/.config is what
+// dotfiles repos publish.
 func AuthDir() (string, error) { return dataPath("auth") }
 
 // SettingsDir holds the SettingsFile of every project.
