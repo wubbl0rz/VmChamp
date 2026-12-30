@@ -4,9 +4,9 @@ libusb 1.0.30 sha256:fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c
 imago 0.2.6 sha256:806cbce8c1481e696ef9edf13e8cb41fea77557607146f60f9ceba809ba36238 with patches/imago
 vmchamp-usbd source sha256:bb79b4c10b5e842c22630f20f24d7a110cc583db83d5499e8b41b4609446658f
 sdl3 3.4.22 sha256:60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
-libvncserver 0.9.15 sha256:62352c7795e231dfce044beb96156065a05a05c974e5de9e023d688d8ff675d7
+libvncserver 0.9.15 sha256:62352c7795e231dfce044beb96156065a05a05c974e5de9e023d688d8ff675d7 with tools/viewer-static/patches
 cmake 4.5.1 sha256:e1fb288543e4eb2a410e385ecebc64323bda51f0205782f2b094ccd5d572ca2d (builds SDL3 and libvncclient)
-vmchamp-gpuview source sha256:635a64bdbf9b7f5c71b612245ab1e31c014622d069991892ec8177e5896c8224
+vmchamp-gpuview source sha256:f22e4e9871fc372c70737760ff3d855ed2fe5fbf5ade488eff2117c5082eb8a8
 rustc 1.100.1 (20ddd0171 2026-11-25)
 go version go1.27.5 darwin/arm64
 Apple clang version 21.0.0 (clang-2100.5.3.3)
