@@ -1,10 +1,9 @@
 package guest
 
 // vmchamp-info filter ask: an agent in the machine asks the user for a
-// network rule (askrule). The host checks it (only narrow rules: names
-// and groups of names) and records it; no notice goes out: the agent
-// tells the user, who decides in vmchamp filter on the host. Nothing
-// here changes a rule.
+// network rule. The host checks and records it; no notice goes out: the agent
+// tells the user, who decides in vmchamp filter on the host. Nothing here
+// changes a rule.
 
 import (
 	"encoding/json"

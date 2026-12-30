@@ -1,13 +1,11 @@
 package guest
 
 // The clipboard of the desktop on a vm's own screen (vmchamp on macOS):
-// vmchamp-gpuview on the host runs vmchamp internal desktop-clip, which
-// runs vmchamp-desktop clipboard in the machine over ssh, for as long as
-// the window is open. Both ends speak ClipFrames over that one
-// connection: the host's text goes in on a paste key (ClipPaste, answered
-// ClipOK or ClipErr), the machine's copies (CLIPBOARD, not PRIMARY) come
-// out as ClipCopy. The viewer keeps a copy only while its window has the
-// keyboard focus; the host's relay refuses what vmchamp-copy refuses.
+// vmchamp internal desktop-clip on the host runs vmchamp-desktop clipboard in
+// the machine over ssh, for as long as the window is open. Both ends speak
+// ClipFrames: the host's text goes in on a paste key (ClipPaste, answered
+// ClipOK or ClipErr), the machine's copies (CLIPBOARD, not PRIMARY) come out
+// as ClipCopy.
 
 import (
 	"encoding/binary"

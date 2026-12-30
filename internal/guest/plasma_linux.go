@@ -26,10 +26,9 @@ var plasmaSystemctl = func(args ...string) (string, error) {
 	return string(out), err
 }
 
-// Plasma is vmchamp-plasma ACTION (PlasmaUsage), as the machine user:
-// start, stop or status; session is the unit's ExecStart. It writes
-// what it says to w; ErrUsage, ErrHelp, and ErrPlasmaStopped from
-// status if it does not run.
+// Plasma is vmchamp-plasma ACTION (PlasmaUsage), as the machine user; session
+// is the unit's ExecStart. It writes what it says to w; ErrUsage, ErrHelp,
+// and ErrPlasmaStopped from status if it does not run.
 func Plasma(w io.Writer, args []string) error {
 	if len(args) == 0 {
 		return ErrUsage
@@ -168,10 +167,9 @@ func plasmaState(unit string) map[string]string {
 	return systemdProps(out)
 }
 
-// plasmaUp tells whether the session on the GPU screen takes
-// connections: a Wayland compositor's socket (KWin, labwc, ...) or an X
-// display other than the desktop's Xvnc (a socket left by one that died
-// does not count).
+// plasmaUp tells whether the session on the GPU screen takes connections: a
+// Wayland compositor's socket or an X display other than the desktop's Xvnc
+// (a socket left by one that died does not count).
 func plasmaUp() bool { return waylandUp(runtimeDir()) || xDisplay(xSocketDir) != "" }
 
 // waylandUp tells whether a Wayland socket (wayland-N) in dir takes
@@ -228,12 +226,11 @@ func runtimeDir() string {
 	return "/run/user/" + strconv.Itoa(os.Getuid())
 }
 
-// plasmaSessionExec is the unit's ExecStart, as the user in the new
-// logind session: the session's output into PlasmaLogName in the
-// runtime dir (0600, new each start), the host's keyboard layout (start
-// --keyboard) as XKB_DEFAULT_LAYOUT and _VARIANT (read by libxkbcommon
-// in KWin, wlroots and others where the user configured none), then
-// exec argv, or plasmaSession without one (a drop-in may run another
+// plasmaSessionExec is the unit's ExecStart, as the user in the new logind
+// session: the session's output into PlasmaLogName in the runtime dir (0600,
+// new each start), the host's keyboard layout as XKB_DEFAULT_LAYOUT and
+// _VARIANT (for KWin, wlroots and others where the user configured none),
+// then exec argv, or plasmaSession without one (a drop-in may run another
 // session: ExecStart=... session labwc).
 func plasmaSessionExec(argv []string) error {
 	if os.Getenv("INVOCATION_ID") == "" || os.Getenv("XDG_SESSION_ID") == "" {
@@ -306,11 +303,10 @@ func plasmaPaste(in io.Reader) error {
 	return plasmaClipboard(string(b))
 }
 
-// pasteTool is the program that sets the clipboard of the session on
-// the GPU screen, with its environment: wl-copy for a Wayland session
-// (a live wayland-N in the runtime dir: KWin, labwc, sway, ...), else
-// xclip for an X session (the lowest X display but the desktop's Xvnc).
-// By what the session is, not by which desktop.
+// pasteTool is the program that sets the clipboard of the session on the GPU
+// screen, with its environment: wl-copy for a Wayland session, else xclip for
+// an X session (the lowest X display but the desktop's Xvnc). By what the
+// session is, not by which desktop.
 func pasteTool(runtime, xdir, home string) (argv, env []string, err error) {
 	if s := waylandSocket(runtime); s != "" {
 		return []string{"wl-copy"}, []string{"XDG_RUNTIME_DIR=" + runtime, "WAYLAND_DISPLAY=" + s}, nil
@@ -330,11 +326,10 @@ func pasteTool(runtime, xdir, home string) (argv, env []string, err error) {
 // pastePackage names the package that has a paste tool.
 var pastePackage = map[string]string{"wl-copy": "wl-clipboard", "xclip": "xclip"}
 
-// sessionClipboardSet puts text into the clipboard of the session on the
-// GPU screen (pasteTool). The tool goes on in the background serving the
-// text (wl-copy and xclip fork), in a session of its own so the ssh
-// connection's end does not take it; its output goes to a file, not a
-// pipe this process would wait on.
+// sessionClipboardSet puts text into the clipboard of the session on the GPU
+// screen. The tool goes on in the background serving the text, in a session
+// of its own so the ssh connection's end does not take it; its output goes to
+// a file, not a pipe this process would wait on.
 func sessionClipboardSet(text string) error {
 	home, _ := os.UserHomeDir()
 	argv, env, err := pasteTool(runtimeDir(), xSocketDir, home)
@@ -409,12 +404,11 @@ const (
 )
 
 // plasmaFollow is the session's mode follower: the viewer's window size
-// reaches the guest as a new preferred mode of the virtio-gpu connector
-// (a hotplug). KWin switches to it by itself; wlroots compositors
-// (labwc, sway) keep their old mode list and X its mode (only sessions
-// of a drop-in run it: startFollow). So on every DRM change event it
-// sets the connector's new preferred mode: wlr-randr --custom-mode for
-// a Wayland session, xrandr --auto for an X session.
+// reaches the guest as a new preferred mode of the virtio-gpu connector (a
+// hotplug). KWin switches to it by itself; wlroots compositors (labwc, sway)
+// keep their old mode list and X its mode (only sessions of a drop-in run it:
+// startFollow). So on every DRM change event it sets the connector's new
+// preferred mode.
 func plasmaFollow() error {
 	fd, err := syscall.Socket(syscall.AF_NETLINK, syscall.SOCK_DGRAM|syscall.SOCK_CLOEXEC, syscall.NETLINK_KOBJECT_UEVENT)
 	if err != nil {
@@ -431,10 +425,9 @@ func plasmaFollow() error {
 	if err := syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &tv); err != nil {
 		return err
 	}
-	// Once at the start, when the session is up: the mode the compositor
-	// took at its start may lack the refresh the viewer gave QEMU since
-	// (a custom mode without one runs at 60 Hz, and the guest's page
-	// flips follow the mode).
+	// Once at the start: the mode the compositor took may lack the refresh
+	// the viewer gave QEMU since (a custom mode without one runs at 60 Hz,
+	// and the guest's page flips follow the mode).
 	last := map[string]string{}
 	for end := time.Now().Add(followStartWait); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
 		if waylandSocket(runtimeDir()) != "" || xDisplay(xSocketDir) != "" {
@@ -518,12 +511,11 @@ func preferredMode(dir, out string) string {
 	return ""
 }
 
-// followMode sets each connected output whose preferred mode changed
-// from last to it, in the session that runs (Wayland before X). The
-// hotplug comes before virtio-gpu's new modes and EDID are read (they
-// show up in sysfs a little later, without another event): so it looks
-// again every 100 ms until nothing changed for followSettle (at most
-// followWait), and takes each new value, the refresh too.
+// followMode sets each connected output whose preferred mode changed from
+// last to it, in the session that runs (Wayland before X). The hotplug comes
+// before virtio-gpu's new modes and EDID are read, without another event: so
+// it looks again every 100 ms until nothing changed for followSettle (at most
+// followWait).
 func followMode(last map[string]string) {
 	start := time.Now()
 	quiet := start
@@ -552,10 +544,10 @@ func followMode(last map[string]string) {
 	}
 }
 
-// edidRefresh is "@HZ" ("@59.960") of mode m ("1280x720") from the
-// first detailed timing of connector out's EDID, which QEMU writes with
-// the host monitor's refresh rate; "" when it is not m. Without it
-// wlr-randr's custom mode has no refresh and wlroots paces wrongly.
+// edidRefresh is "@HZ" ("@59.960") of mode m ("1280x720") from the first
+// detailed timing of connector out's EDID, which QEMU writes with the host
+// monitor's refresh rate; "" when it is not m. wlroots paces wrongly without
+// it.
 func edidRefresh(dir, out, m string) string {
 	es, _ := filepath.Glob(filepath.Join(dir, "card[0-9]*-"+out, "edid"))
 	for _, e := range es {
@@ -628,13 +620,12 @@ func setMode(o, m string) {
 	fmt.Fprintf(os.Stderr, "vmchamp follow: %s %s\n", o, m)
 }
 
-// PlasmaWallpaper writes vmchamp's wallpaper as the Plasma wallpaper
-// package dir (the feature desktop-gpu's script, as root:
-// /usr/local/share/wallpapers/CachyOS-North). The look and feel of
-// CachyOS names CachyOS-North as the default wallpaper, and Plasma takes
-// the first of that name along XDG_DATA_DIRS (/usr/local/share before
-// /usr/share): so vmchamp's is the default, CachyOS's own files stay as
-// they are, and a wallpaper the user picks in Plasma wins.
+// PlasmaWallpaper writes vmchamp's wallpaper as the Plasma wallpaper package
+// dir (/usr/local/share/wallpapers/CachyOS-North). The look and feel of
+// CachyOS names CachyOS-North as the default wallpaper, and Plasma takes the
+// first of that name along XDG_DATA_DIRS: so vmchamp's is the default,
+// CachyOS's own files stay as they are, and a wallpaper the user picks in
+// Plasma wins.
 func PlasmaWallpaper(dir string) error {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(desktopWallpaper))
 	if err != nil {

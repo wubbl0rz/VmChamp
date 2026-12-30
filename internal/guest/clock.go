@@ -25,10 +25,10 @@ var (
 )
 
 // SetTime is `vmchamp internal guest settime <unix-nanos>`, run as root by
-// the bridge when the host may have slept or the machine stood still. A
-// clock off by more than ClockSlack is set to the host's plus this
-// process's startup (ssh and sudo are not counted, so a little behind).
-// out gets FormatSetTime's line for ParseSetTime on the host.
+// the bridge when the host may have slept or the machine stood still. A clock
+// off by more than ClockSlack is set to the host's plus this process's
+// startup (ssh and sudo are not counted, so a little behind). out gets
+// FormatSetTime's line.
 func SetTime(out io.Writer, hostNanos string) error {
 	n, err := strconv.ParseInt(hostNanos, 10, 64)
 	if err != nil || n <= 0 {

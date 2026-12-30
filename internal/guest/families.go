@@ -116,10 +116,7 @@ func PkgOfFamily(family string) string {
 }
 
 // ScriptEnv is what every script of the user's gets of the machine: a
-// feature's (as root, at a layer build) and both functions of the
-// custom setup: VMCHAMP_FAMILY (Families' names), VMCHAMP_PKG
-// (PkgOfFamily), VMCHAMP_KIND (vm or container), VMCHAMP_USER, ID and
-// VERSION_ID.
+// feature's and both functions of the custom setup.
 func ScriptEnv(family, kind, user, id, versionID string) []string {
 	return []string{
 		"VMCHAMP_FAMILY=" + family, "VMCHAMP_PKG=" + PkgOfFamily(family), "VMCHAMP_KIND=" + kind,

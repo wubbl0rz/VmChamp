@@ -13,17 +13,16 @@ import (
 )
 
 // Inoded is `vmchamp internal inoded`: it has the guest forget cached files
-// of the virtiofs shares in time. virtiofsd keeps a file open on the host
-// for each inode the guest has cached, up to Limit per share; past it every
+// of the virtiofs shares in time. virtiofsd keeps a file open on the host for
+// each inode the guest has cached, up to Limit per share; past it every
 // access to the share fails with ENFILE ("Too many open files in system").
 // The guest frees inodes only under memory pressure, so a walk over a big
 // tree (du, find) gets there with memory to spare.
 //
-// It counts the fuse inodes, of all shares together, and near the limit (see
-// first) drops the unused dentries and inodes (drop_caches 2). A fuse inode
-// goes with its last dentry, and its page cache with it: what the shares had
-// cached is read from the host again. Inodes in use (open files, working
-// directories, watches) stay.
+// It counts the fuse inodes, of all shares together, and near the limit
+// (first) drops the unused dentries and inodes (drop_caches 2). A fuse
+// inode's page cache goes with it: the files are read from the host again.
+// Inodes in use stay.
 type Inoded struct {
 	Limit uint64
 	// Rate is the most inodes a second a walk is taken to find: it says how
@@ -54,10 +53,10 @@ const (
 )
 
 // first is the count to drop at when few inodes are in use: three quarters of
-// the limit, as late as is safe, since a drop in a walk that would not have
-// reached the limit only costs time. What is left must hold what a walk at
-// Rate finds in half a second (a count that just missed it, MinWait, and as
-// long again for the drop); a low limit has no room for that: half of it.
+// the limit, as late as is safe, since a needless drop costs time. What is
+// left must hold what a walk at Rate finds in half a second (a count that
+// just missed it, MinWait, and as long again for the drop); a low limit has
+// no room for that: half of it.
 func (d Inoded) first() uint64 {
 	return d.Limit - min(max(d.Limit/4, d.Rate/2), d.Limit/2)
 }
@@ -113,10 +112,9 @@ func (d Inoded) round(at *uint64) (inodeRound, error) {
 	return r, nil
 }
 
-// Run runs rounds until ctx ends, logging the first drop and then, every
-// logEvery at most, how many there were. Where it cannot count (a kernel
-// without slabinfo) or 10 rounds in a row fail, it says so once and ends
-// without an error: a restart would not help.
+// Run runs rounds until ctx ends, logging the drops, every logEvery at most.
+// Where it cannot count (a kernel without slabinfo) or 10 rounds in a row
+// fail, it says so once and ends without an error: a restart would not help.
 func (d Inoded) Run(ctx context.Context, out io.Writer) {
 	const logEvery = time.Minute
 	if _, err := fuseInodes(); err != nil {

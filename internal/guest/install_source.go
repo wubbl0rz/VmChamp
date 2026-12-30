@@ -1,9 +1,8 @@
 package guest
 
 // A feature's sources: the first whose Probe finds the running release
-// (Docker's repository, say), else the distro's package. A feature keeps
-// the source it was installed from while its manifest is unchanged, so a
-// rerun probes nothing.
+// (Docker's repository, say), else the distro's package. A feature keeps the
+// source it was installed from while its manifest is unchanged.
 
 import (
 	"context"

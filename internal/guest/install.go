@@ -2,13 +2,8 @@ package guest
 
 // vmchamp internal guest install: installs features as root when vmchamp
 // builds a machine's feature layer, with the distro's own package manager.
-// Features only: plain packages are the package manager's business, this
-// is no second package manager.
-//
-// A feature is a TOML manifest (features/*.toml or the user's): packages
-// per distro, repositories with a pinned key, services, groups, an
-// optional script, picked by the precedence of Target.Keys. Install checks
-// before it changes anything, so a rerun with nothing missing is a no-op.
+// Features only: this is no second package manager. Install checks before it
+// changes anything, so a rerun with nothing missing is a no-op.
 
 import (
 	"bufio"
@@ -41,12 +36,12 @@ const EngineVersion = 3
 var featureFiles embed.FS
 
 // Feature is one installable feature, as features/<name>.toml has it.
-// Packages, NotHere, Repos, EnableRepos and Script are keyed by target,
-// the most specific first (Target.Keys): "<ID>-<VERSION_ID>"
-// (debian-13), "<ID>-<major>" (almalinux-9), "<ID>" (ubuntu), the
-// nearest relative of ID_LIKE (debian, rhel, arch), "default". An empty
-// list under a key means: nothing to install there (it still matches).
-// A package "@id" is a dnf group (development-tools).
+// Packages, NotHere, Repos, EnableRepos and Script are keyed by target, the
+// most specific first (Target.Keys): "<ID>-<VERSION_ID>" (debian-13),
+// "<ID>-<major>" (almalinux-9), "<ID>" (ubuntu), the nearest relative of
+// ID_LIKE (debian, rhel, arch), "default". An empty list under a key means:
+// nothing to install there (it still matches). A package "@id" is a dnf
+// group.
 type Feature struct {
 	Name     string              `json:"-" toml:"-"`
 	Summary  string              `json:"summary" toml:"summary"`
@@ -61,22 +56,19 @@ type Feature struct {
 	EnableRepos map[string][]string `json:"enableRepos,omitempty" toml:"enableRepos,omitempty"`
 	Services    []string            `json:"services,omitempty" toml:"services,omitempty"`
 	Groups      []string            `json:"groups,omitempty" toml:"groups,omitempty"`
-	// Script runs as root (sh -eu), after the packages, with
-	// VMCHAMP_FEATURE, VMCHAMP_USER, VMCHAMP_FAMILY, VMCHAMP_PKG,
-	// VMCHAMP_KIND, ID and VERSION_ID set (ScriptEnv), and HOME
-	// (and GNUPGHOME) a dir of its own removed after the run
-	// (privateHome): nothing goes under /home or /root. A key with
-	// packages and no script takes the script of a less specific key.
+	// Script runs as root (sh -eu), after the packages, with ScriptEnv and
+	// VMCHAMP_FEATURE set, and HOME a dir of its own removed after the run
+	// (privateHome): nothing goes under /home or /root. A key with packages
+	// and no script takes the script of a less specific key.
 	Script map[string]string `json:"script,omitempty" toml:"script,omitempty"`
 	// Hosts are what Script downloads from, for the network rules of
 	// network mode filtered (with the hosts of Repos).
 	Hosts []string `json:"hosts,omitempty" toml:"hosts,omitempty"`
 
-	// Sources are the ways to get the feature on a target, the
-	// preferred first (e.g. the vendor's repository, then the
-	// distro's own package): Resolve takes the first whose Probe
-	// finds it published for this release. At a key, Sources take the
-	// place of Packages, Repos and EnableRepos.
+	// Sources are the ways to get the feature on a target, the preferred
+	// first (e.g. the vendor's repository, then the distro's own package):
+	// Resolve takes the first whose Probe finds it published. At a key,
+	// Sources take the place of Packages, Repos and EnableRepos.
 	Sources map[string][]Source `json:"sources,omitempty" toml:"sources,omitempty"`
 
 	// Filter is what the feature brings to network mode filtered: its
@@ -97,13 +89,11 @@ type Feature struct {
 	raw  []byte // a user's feature's manifest, Canonical (Raw)
 }
 
-// Repo is a package repository with its signing key pinned by
-// fingerprint. apt: a deb822 source (/etc/apt/sources.list.d/
-// vmchamp-<name>.sources) with URL as URIs, Suites (default: the
-// release's codename) and Components, the key as Signed-By, for this
-// repository only. dnf: /etc/yum.repos.d/vmchamp-<name>.repo, URL as
-// baseurl ($releasever, $basearch as dnf has them), gpgcheck with the
-// key.
+// Repo is a package repository with its signing key pinned by fingerprint.
+// apt: a deb822 source with URL as URIs, Suites (default: the release's
+// codename) and Components, the key as Signed-By, for this repository only.
+// dnf: a .repo file, URL as baseurl ($releasever, $basearch as dnf has them),
+// gpgcheck with the key.
 type Repo struct {
 	Name        string `json:"name" toml:"name"`
 	URL         string `json:"url" toml:"url"`
@@ -119,11 +109,10 @@ type Source struct {
 	// Name says where it comes from, for --list and the record.
 	Name string `json:"name" toml:"name"`
 	// Probe is an https URL that is there (200) if this source has the
-	// running release, and not (404) if not: then the next source is
-	// taken. Any other answer is an error, not a reason to take
-	// another source. $codename, $version_id, $major (of VERSION_ID)
-	// and $arch (x86_64, aarch64) are the machine's. Only the last
-	// source may be without one.
+	// running release, and not (404) if not: then the next source is taken.
+	// Any other answer is an error. $codename, $version_id, $major (of
+	// VERSION_ID) and $arch (x86_64, aarch64) are the machine's. Only the
+	// last source may be without one.
 	Probe       string   `json:"probe,omitempty" toml:"probe,omitempty"`
 	Packages    []string `json:"packages" toml:"packages"`
 	Repos       []Repo   `json:"repos,omitempty" toml:"repos,omitempty"`
