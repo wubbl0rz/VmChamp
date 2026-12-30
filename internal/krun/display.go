@@ -15,8 +15,8 @@ import (
 
 // The display socket of a vm with a screen (Spec.Display): the helper serves
 // it, vmchamp-gpuview shows the screen and sends keys and the pointer back.
-// The protocol is in tools/gpuview/krun_display.h (the viewer is C); the
-// numbers below are its own, which a test checks.
+// The protocol is in tools/gpuview/krun_display.h (the viewer is C); a test
+// checks that the numbers below match it.
 
 // Message types (KD_*).
 const (
@@ -128,10 +128,10 @@ type Scanout struct {
 	Damage               Rect // changed since the last Take
 }
 
-// Screen is the gpu side (C, in vmchamp-krun): it collects what the guest
-// draws and takes input. Take returns every scanout's state and clears the
-// damage. Changed is readable whenever there is something to Take. Mem is a
-// new fd of scanout i's frame memory if its Gen is still gen.
+// Screen is the gpu side (C, in vmchamp-krun). Take returns every scanout's
+// state and clears the damage. Changed is readable whenever there is
+// something to Take. Mem is a new fd of scanout i's frame memory if its Gen
+// is still gen.
 type Screen interface {
 	Take() [MaxScanouts]Scanout
 	Mem(i int, gen uint64) (*os.File, error)

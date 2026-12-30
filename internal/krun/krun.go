@@ -1,8 +1,7 @@
 // Package krun is what vmchamp and vmchamp-krun say to each other.
-// vmchamp-krun (cmd/vmchamp-krun) runs one vm with libkrun on macOS, in a
-// process of its own: vmchamp has no cgo, and libkrun ends the process
-// with the vm. It reads a Spec on stdin and serves a control socket
-// (control.go). Both are built from the same source.
+// vmchamp-krun runs one vm with libkrun on macOS, in a process of its own:
+// vmchamp has no cgo, and libkrun ends the process with the vm. It reads a
+// Spec on stdin and serves a control socket (control.go).
 package krun
 
 import (
