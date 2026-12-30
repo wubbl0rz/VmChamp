@@ -32,6 +32,7 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
@@ -396,6 +397,7 @@ func viewerGrace(goos string) time.Duration {
 // failed before is an error with the end of logPath, which v writes to.
 func startViewer(v *exec.Cmd, logPath string, grace time.Duration) (done chan error, err error) {
 	name := filepath.Base(v.Path)
+	hostproc.InheritNothing()
 	if err := v.Start(); err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
@@ -463,6 +465,7 @@ func spawnDesktopView(name, conf, alias, hostSock, machineSock string, clipOff b
 	c := exec.Command(exe, "internal", "desktop-view", "--no-clipboard="+strconv.FormatBool(clipOff), "--title="+name, conf, alias, hostSock, machineSock)
 	c.Stdout, c.Stderr = w, log
 	c.SysProcAttr = detachedProc()
+	hostproc.InheritNothing()
 	err = c.Start()
 	w.Close()
 	if err != nil {

@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh/agent"
+
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 )
 
 // Upstream is vmchamp's ssh agent of one setup: OpenSSH's ssh-agent with
@@ -91,6 +93,7 @@ func (u Upstream) Start(ctx context.Context) error {
 	var out, errb bytes.Buffer
 	c := exec.CommandContext(ctx, sshAgentCmd, "-a", u.Sock(), "-P", "none")
 	c.Stdin, c.Stdout, c.Stderr = nil, &out, &errb
+	hostproc.InheritNothing()
 	if err := c.Run(); err != nil {
 		return fmt.Errorf("ssh-agent: %w: %s", err, bytes.TrimSpace(errb.Bytes()))
 	}

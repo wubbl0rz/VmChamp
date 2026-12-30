@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
-
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
@@ -712,6 +712,7 @@ func startNetdSock(ctx context.Context, run string, args []string, sock string, 
 	cmd.Stdout, cmd.Stderr = lf, lf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.ExtraFiles = files
+	hostproc.InheritNothing()
 	if err := cmd.Start(); err != nil {
 		return err
 	}

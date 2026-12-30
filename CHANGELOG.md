@@ -29,6 +29,8 @@ section after the version it tags).
 
 ### Fixed
 
+- A script that runs `vmchamp start` no longer hangs on a lock or a pipe that the
+  machine's helpers kept open until it stopped.
 - A walk over a big directory (`du`, `find`) in a vm no longer ends in "Too many
   open files in system" for the whole share; `vmchamp status` says it if it does.
 - Claude Code asked for a login although `vmchamp auth` had one: `auth add` and

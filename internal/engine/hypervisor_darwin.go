@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 	"github.com/wubbl0rz/VmChamp/internal/krun"
 	"github.com/wubbl0rz/VmChamp/internal/usb"
 	"github.com/wubbl0rz/VmChamp/internal/usbip"
@@ -112,6 +113,7 @@ func (k krunHV) start(ctx context.Context, s VMSpec) (int, error) {
 	cmd.Stdout, cmd.Stderr = errf, errf
 	cmd.ExtraFiles = locks // fd 3 on: held, never used
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	hostproc.InheritNothing()
 	if err := cmd.Start(); err != nil {
 		return 0, fmt.Errorf("%s: %w", krunBin, err)
 	}

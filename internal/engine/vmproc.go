@@ -506,6 +506,7 @@ func startVirtiofsd(ctx context.Context, dir string, sh VMShare, socket string) 
 	cmd := exec.Command(bin, virtiofsdArgs(sh, socket)...)
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	hostproc.InheritNothing()
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -577,6 +578,7 @@ func startVirtiofsdConfined(ctx context.Context, dir string, sh VMShare, socket,
 	cmd.Dir = "/"
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	hostproc.InheritNothing()
 	if err := cmd.Start(); err != nil {
 		return err
 	}

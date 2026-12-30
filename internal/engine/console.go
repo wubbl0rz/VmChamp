@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 )
 
 // A machine's serial console (VMSpec.ConsoleCap) goes to `vmchamp internal
@@ -48,6 +50,7 @@ func startConsoled(ctx context.Context, run, log string) error {
 	cmd := exec.Command(exe, "internal", "consoled", "--run", run, "--log", log)
 	cmd.Stdout, cmd.Stderr = ef, ef
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	hostproc.InheritNothing()
 	if err := cmd.Start(); err != nil {
 		return err
 	}
