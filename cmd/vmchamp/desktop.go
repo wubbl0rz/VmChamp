@@ -1,14 +1,12 @@
 package main
 
-// vmchamp start --desktop: the desktop of a machine with the feature
-// desktop (vmchamp-desktop in the machine, guest.Desktop) in a VNC
-// viewer on the host. Unix sockets end to end, no TCP port anywhere:
-// Xvnc on a 0600 socket in the machine, ssh -L from a 0600 socket of
-// the host's (in a 0700 dir), the viewer on that socket. The viewer
-// runs in a helper of its own (internal desktop-view, its own session),
-// so start can exec ssh: closing the window keeps the shell and the
-// other way round; the desktop keeps running in the machine until the
-// machine stops (or vmchamp-desktop stop).
+// vmchamp start --desktop: the desktop of a machine with the feature desktop
+// (guest.Desktop) in a VNC viewer on the host. Unix sockets end to end, no
+// TCP port anywhere: Xvnc on a 0600 socket in the machine, ssh -L from a 0600
+// socket of the host's (in a 0700 dir), the viewer on that socket. The viewer
+// runs in a helper of its own (internal desktop-view, its own session), so
+// start can exec ssh, and closing the window keeps the shell and the other
+// way round.
 
 import (
 	"bufio"
@@ -46,15 +44,12 @@ var startDesktop, startNoViewer bool
 // desktopFeature is the feature that gives a machine its desktop.
 const desktopFeature = engine.DesktopFeature
 
-// desktopViewerArgs are the viewer's arguments for the desktop at sock,
-// title the window's (the machine's name). Ours (own, vmchamp-gpuview
-// --vnc): the host's text goes in only on a paste key (Ctrl+V, Shift+
-// Insert) and what the machine copies sets the host's clipboard, never
-// its PRIMARY (what a middle click pastes); with clipboard=no (clipOff)
-// neither, as with vm machines and vmchamp-copy. A vncviewer: the same
-// for PRIMARY, with clipOff the machine does not set the host's
-// clipboard. No security type but None either way: a machine cannot make
-// the viewer ask the user for a password. macOS has no PRIMARY, and its
+// desktopViewerArgs are the viewer's arguments for the desktop at sock, title
+// the window's. The host's text goes in only on a paste key, and what the
+// machine copies sets the host's clipboard, never its PRIMARY (what a middle
+// click pastes); with clipboard=no (clipOff) neither. A vncviewer: the same
+// as far as it can. No security type but None either way: a machine cannot
+// make the viewer ask the user for a password. macOS has no PRIMARY, and its
 // vncviewer ends at once on an option it does not know.
 func desktopViewerArgs(own, clipOff bool, title, sock string) []string {
 	if own {
@@ -176,10 +171,10 @@ func machineSocket(out string) (string, error) {
 // the temp dir is long); tests change it.
 var desktopUserRunDir = engine.UserRunDir
 
-// desktopSocketDir is the host's dir for desktop forwards: vmchamp/desktop
-// in the runtime dir (XDG_RUNTIME_DIR, else desktopUserRunDir), else in the temp
-// dir by uid. Every dir from the base down is the user's, not a link, and
-// no one else may enter it: made 0700 if missing, refused if another's.
+// desktopSocketDir is the host's dir for desktop forwards: vmchamp/desktop in
+// the runtime dir, else in the temp dir by uid. Every dir from the base down
+// is the user's, not a link, and no one else may enter it: made 0700 if
+// missing, refused if another's.
 func desktopSocketDir() (string, error) {
 	var base string
 	var parts []string
@@ -322,10 +317,9 @@ func (f *desktopForward) stop() {
 	os.Remove(f.sock)
 }
 
-// openDesktop is start --desktop once the machine is ready: the desktop
-// in the machine, then the helper with the forward and the viewer (it
-// returns once the viewer runs), or with --no-viewer the forward, which
-// desktopHold then holds until Ctrl+C.
+// openDesktop is start --desktop once the machine is ready: the desktop in
+// the machine, then the helper with the forward and the viewer, or with
+// --no-viewer the forward, which desktopHold then holds until Ctrl+C.
 func openDesktop(ctx context.Context, conf string, p *project.Project) error {
 	alias := thisSetup().Alias(p.Name)
 	if sock := engine.DisplaySocket(p.VM()); sock != "" {
@@ -380,11 +374,10 @@ func (f *desktopForward) hold(ctx context.Context) error {
 	}
 }
 
-// viewerGrace is how long the viewer must run on goos to count as running:
-// on macOS a second, as for a vm machine's screen (desktopscreen.go): a
-// window needs the user's GUI session, which a start over ssh lacks, and
-// macOS has no DISPLAY to check first (hostHasDisplay). Elsewhere none:
-// the desktop opens at once, a later end is in the log.
+// viewerGrace is how long the viewer must run on goos to count as running: on
+// macOS a second: a window needs the user's GUI session, which a start over
+// ssh lacks, and macOS has no DISPLAY to check first (hostHasDisplay).
+// Elsewhere none: the desktop opens at once, a later end is in the log.
 func viewerGrace(goos string) time.Duration {
 	if goos == "darwin" {
 		return time.Second
@@ -494,9 +487,8 @@ func openDesktopLog(path string) (*os.File, error) {
 }
 
 // runDesktopView is internal desktop-view [--no-clipboard] [--title NAME]
-// CONF ALIAS HOSTSOCK MACHINESOCK: the forward and the viewer on its
-// socket, until the viewer ends; --no-clipboard: clipboard=no
-// (desktopViewerArgs); --title: the window's.
+// CONF ALIAS HOSTSOCK MACHINESOCK: the forward and the viewer on its socket,
+// until the viewer ends.
 func runDesktopView(ctx context.Context, args []string) error {
 	fl := newFlags("internal desktop-view")
 	noClip := fl.Bool("no-clipboard", false, "clipboard=no: no text between host and machine")
@@ -548,10 +540,10 @@ type unattendedDesktopOut struct {
 	Display string `json:"display"`          // the X display in the machine, for DISPLAY
 }
 
-// unattendedDesktop is unattended desktop [-m NAME|DIR] [--stop]: starts
-// the desktop in the running machine and holds a forward to it until
-// SIGTERM or SIGINT, printing one JSON line once it is up; --stop ends
-// the desktop. Never opens a viewer, never asks.
+// unattendedDesktop is unattended desktop [-m NAME|DIR] [--stop]: starts the
+// desktop in the running machine and holds a forward to it until SIGTERM or
+// SIGINT, printing one JSON line once it is up. Never opens a viewer, never
+// asks.
 func unattendedDesktop(ctx context.Context, args []string) error {
 	fl := newFlags("unattended desktop")
 	stop := fl.Bool("stop", false, "stop the machine desktop")

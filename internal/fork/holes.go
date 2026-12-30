@@ -13,8 +13,7 @@ const holeBlock = 64 << 10
 var zeroBlock [holeBlock]byte
 
 // copyHoles writes the next n bytes of r to the empty file f and leaves
-// blocks of zeros out: they read as zeros and take no room. So a disk image
-// in a home, mostly holes that the tar stream carries as zeros, does not
+// blocks of zeros out, so that a disk image in a home, mostly holes, does not
 // take its full size on the target. It returns the bytes f stands for.
 func copyHoles(f *os.File, r io.Reader, n int64) (int64, error) {
 	if n < holeBlock {

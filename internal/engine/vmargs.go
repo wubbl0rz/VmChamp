@@ -20,8 +20,8 @@ const (
 	qemuPidFile = "qemu.pid"
 	qmpSockFile = "qmp.sock"
 	qemuErrFile = "qemu.err"
-	// statsQMPFile is a second QMP socket, for the stats (vmGuestMem):
-	// QMP serves one client at a time, and the first is Stop's.
+	// statsQMPFile is a second QMP socket, for the stats (guestMem): QMP
+	// serves one client at a time, and the first is Stop's.
 	statsQMPFile = "qmp-stats.sock"
 	// usbQMPFile is a third, for the USB devices (VMSyncUSB), on a vm
 	// with VMSpec.USB only.
@@ -52,10 +52,9 @@ type VMSpec struct {
 	// Balloon: free page reporting returns freed guest pages to the host;
 	// deflate-on-oom lets the guest reclaim them before its OOM killer.
 	Balloon bool
-	// USB: an xHCI controller (qemu-xhci), for the host's USB devices
-	// the setting devices picks (VMSyncUSB plugs them in, live), and its
-	// QMP socket usbQMPFile. Only then: its emulation is surface a guest
-	// could poke at.
+	// USB: an xHCI controller for the host's USB devices the setting devices
+	// picks (VMSyncUSB plugs them in, live), and its QMP socket usbQMPFile.
+	// Only then: its emulation is surface a guest could poke at.
 	USB bool
 	// GPU: the setting gpu ("" none, GPUNative): gpuArgs and qemu
 	// confined to its own files (QemuConfine).
@@ -273,10 +272,10 @@ const (
 )
 
 // VirtiofsdConfine is the Landlock profile of a confined virtiofsd
-// (virtiofsd_sandbox=confine): files only in the shared dir (read only for a
-// read-only share) plus /proc/sys/fs/nr_open, no connect, no namespaces. The
-// dir is vmchamp's pinned fd, so Landlock's rule and the served dir are the
-// same. Without Landlock it refuses to run.
+// (virtiofsd_sandbox=confine): files only in the shared dir plus
+// /proc/sys/fs/nr_open, no connect, no namespaces. The dir is vmchamp's
+// pinned fd, so Landlock's rule and the served dir are the same. Without
+// Landlock it refuses to run.
 func VirtiofsdConfine(sh VMShare) ConfineProfile {
 	p := ConfineProfile{RO: []string{"/proc/sys/fs/nr_open"}, NoConnect: true, NeedLandlock: true}
 	dir := "/proc/self/fd/" + strconv.Itoa(confinedDirFd)

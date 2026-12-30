@@ -35,7 +35,7 @@ func TestArm64Emulated(t *testing.T) {
 		t.Fatalf("setup arch=arm64: %v\n%s", err, indent(out))
 	}
 	// A container cannot be arm64 here.
-	if out, err := m.run(t, cmdTimeout, "setup", "backend=container"); err == nil || !strings.Contains(out, "only with backend vm") {
+	if out, err := m.run(t, cmdTimeout, "setup", "backend=container"); err == nil || !hasTag(out, "error") || !hasWords(out, "vm") {
 		t.Errorf("backend=container with arch=arm64: %v\n%s", err, indent(out))
 	}
 	t0 := time.Now()

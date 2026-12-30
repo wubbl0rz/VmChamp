@@ -10,19 +10,17 @@ import (
 	"runtime"
 )
 
-// DirEnv names the variable that moves vmchamp's config, cache and data
-// dirs under one root, overriding the XDG variables; the runtime dir is
-// not moved. Children inherit it.
+// DirEnv names the variable that moves vmchamp's config, cache and data dirs
+// under one root, overriding the XDG variables; not the runtime dir.
 //
 // Only this file reads the XDG variables or Go's user dirs (dirs_test
-// checks): every path comes from ConfigDir, CacheDir or DataDir.
+// checks).
 const DirEnv = "VMCHAMP_DIR"
 
-// SetupHash names the setup with the config dir configDir for home: ""
-// for the default one (no config dir given, or ~/.config/vmchamp), else
-// 12 hex digits of the config dir's hash. Whatever one user's setups
-// share (~/.ssh/vmchamp, the runtime dir, a container engine) is kept
-// apart by it.
+// SetupHash names the setup with the config dir configDir for home: "" for
+// the default one, else 12 hex digits of the config dir's hash. It keeps
+// apart what one user's setups share: ~/.ssh/vmchamp, the runtime dir, a
+// container engine.
 func SetupHash(home, configDir string) string {
 	if configDir == "" || filepath.Clean(configDir) == filepath.Join(home, ".config", "vmchamp") {
 		return ""
@@ -106,12 +104,10 @@ func CacheHome(home string) string {
 	return filepath.Join(home, ".cache")
 }
 
-// CacheHash names the cache dir cacheDir for home: "" for the default one
-// (CacheHome(home)/vmchamp, by whatever path leads to it), else 12 hex
-// digits of its hash. What one user's cache dirs share (the runtime dir) and what
-// belongs to one cache dir (the builder vm: its disk and lock are in it)
-// is kept apart by it. The config dir is not in it: setups with their own
-// config and one cache share the builder.
+// CacheHash names the cache dir cacheDir for home: "" for the default one (by
+// whatever path leads to it), else 12 hex digits of its hash. It keeps apart
+// what belongs to one cache dir (the builder vm). The config dir is not in
+// it: setups with one cache share the builder.
 func CacheHash(home, cacheDir string) string {
 	dir := resolved(cacheDir)
 	if cacheDir == "" || home != "" && dir == resolved(filepath.Join(CacheHome(home), "vmchamp")) {

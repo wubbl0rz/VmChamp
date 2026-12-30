@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// sshAs runs ssh -F (m's entry) with args, as sshRoot and m.ssh do.
+// sshAs runs ssh -F (m's entry) with args, as m.ssh does.
 func sshAs(t testing.TB, m *machine, args ...string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), sshTimeout)

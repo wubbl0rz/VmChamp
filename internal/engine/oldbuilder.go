@@ -7,10 +7,8 @@ import (
 	"time"
 )
 
-// The builder vm of beta.2 and before: vmchamp-builder-vm, its images,
-// data disk and logs in <cache>/vm/builder. Nothing starts it any more:
-// self status lists it, self repair and self uninstall remove it. The
-// next vm build sets up the builder (QBuilderName) anew.
+// The builder vm of beta.2 and before, in <cache>/vm/builder. Nothing starts
+// it: self status lists it, self repair and self uninstall remove it.
 const oldQBuilderName = "vmchamp-builder-vm"
 
 // oldQBuilderPaths are its dir and runtime dir (neither made).

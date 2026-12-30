@@ -74,20 +74,19 @@ func gpuNodeWhy() (RenderNode, string) {
 	return RenderNode{}, "no AMD GPU (amdgpu), this host has " + strings.Join(seen, ", ")
 }
 
-// NoGPUReason says what this host lacks for gpu native (no render node,
-// no supported driver), or "": settings refuse the mode with it, as
-// backend vm without KVM (NoVMsReason). That the user may open the node
-// is start's check (CheckGPU): a group fixes it.
+// NoGPUReason says what this host lacks for gpu native (no render node, no
+// supported driver), or "": settings refuse the mode with it. That the user
+// may open the node is start's check (CheckGPU): a group fixes it.
 func NoGPUReason() string {
 	_, why := gpuNodeWhy()
 	return why
 }
 
 // CheckGPU tells whether this host can start a machine with gpu mode
-// (ParseGPU's value; "" none): an AMD render node the user may open.
-// warn is set when QEMU will run without Landlock's file limit: a kernel
-// without it, or one that has it but not among its active LSMs (Proxmox:
-// lsm= without landlock); seccomp and QEMU's own sandbox stay.
+// (ParseGPU's value; "" none): an AMD render node the user may open. warn is
+// set when QEMU will run without Landlock's file limit: a kernel without it,
+// or one that has it but not among its active LSMs (Proxmox); seccomp and
+// QEMU's own sandbox stay.
 func CheckGPU(mode string) (warn string, err error) {
 	if mode == "" {
 		return "", nil

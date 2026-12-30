@@ -1,15 +1,12 @@
 package egress
 
-// Groups: named sets of addresses, names or ports (group @x, its include
-// lines, then its exclude lines). They come from levels (GroupSource):
-// vmchamp's own (Shipped), the user's global groups file (ParseGroups)
-// and features; a rules file has none (ErrGroupInRules).
-// A name means the same everywhere: defined twice on the same side
-// (user's or vmchamp's) is an error; a user's group hides vmchamp's of
-// the same name (Hidden), so a vmchamp update shipping a new group never
-// breaks a user's rules. A broken group never opens anything: an allow
-// rule using it matches nothing, a deny rule matches whatever its
-// protocol and ports take.
+// Groups: named sets of addresses, names or ports. They come from levels
+// (GroupSource): vmchamp's own (Shipped), the user's global groups file and
+// features. A name means the same everywhere: defined twice on the same side
+// (user's or vmchamp's) is an error; a user's group hides vmchamp's of the
+// same name (Hidden), so a vmchamp update shipping a new group never breaks a
+// user's rules. A broken group never opens anything: an allow rule using it
+// matches nothing, a deny rule whatever its protocol and ports take.
 
 import (
 	"cmp"
@@ -119,12 +116,10 @@ func (h Hidden) String() string {
 		h.By.Name, originText(h.By.Origin, h.By.Line), whose(h.Group), h.Group.Name, theirs(h.Group))
 }
 
-// GroupSource is a level of groups: vmchamp's own (Shipped), the
-// user's global file, a feature's. Groups gives its groups and a
-// revision that changes whenever they do (File parses the rules again
-// then). err never opens anything: while a source failed, a rule with a
-// group no level defines is broken. File calls Groups at every
-// decision, so a source that reads a file must cache it.
+// GroupSource is a level of groups. Groups gives its groups and a revision
+// that changes whenever they do. err never opens anything: while a source
+// failed, a rule with a group no level defines is broken. File calls Groups
+// at every decision, so a source that reads a file must cache it.
 type GroupSource interface {
 	Groups() (groups []Group, rev uint64, err error)
 }
@@ -137,11 +132,9 @@ func (s staticSource) Groups() ([]Group, uint64, error) { return s, 0, nil }
 func StaticSource(gs ...Group) GroupSource { return staticSource(gs) }
 
 // claudeCodeHosts are what Claude Code requires in a machine
-// (code.claude.com/docs/en/network-config.md, "Network access
-// requirements"): the API, sign-in and token refresh, claude.ai's MCP
-// connectors, its downloads and updates. Not telemetry (Datadog), what
-// the host's browser loads, or optional extras (docs on claude.com,
-// plugins, Homebrew, Claude in Chrome).
+// (code.claude.com/docs/en/network-config.md, "Network access requirements").
+// Not telemetry (Datadog), what the host's browser loads, or optional extras
+// (plugins, Homebrew, Claude in Chrome).
 var claudeCodeHosts = []string{
 	"api.anthropic.com",
 	"claude.ai",
@@ -151,12 +144,11 @@ var claudeCodeHosts = []string{
 }
 
 // codexHosts are what OpenAI's Codex CLI needs (its source, openai/codex
-// 2026-12): sign-in, device auth and token refresh (auth.openai.com), the
-// model in ChatGPT-plan mode (chatgpt.com/backend-api/codex, also over a
-// WebSocket) and with an API key (api.openai.com), its installer's
-// downloads (releases.openai.com; its fallback is @github). Not its
-// telemetry (ab.chatgpt.com, Sentry); its analytics go to chatgpt.com
-// and only its own setting turns them off.
+// 2026-12): sign-in and token refresh (auth.openai.com), the model in
+// ChatGPT-plan mode (chatgpt.com) and with an API key (api.openai.com), its
+// installer's downloads (releases.openai.com; its fallback is @github). Not
+// its telemetry (ab.chatgpt.com, Sentry); its analytics go to chatgpt.com,
+// only its own setting turns them off.
 var codexHosts = []string{
 	"auth.openai.com",
 	"chatgpt.com",
@@ -165,23 +157,20 @@ var codexHosts = []string{
 }
 
 // codexRunHosts are what a machine needs to run Codex with a login that
-// vmchamp auth codex handed to it: the model in ChatGPT-plan mode
-// (chatgpt.com) and api.openai.com. Not auth.openai.com: such a machine
-// neither signs in nor refreshes (seen with Codex 0.174.0: requests
-// answered, rate limits read, auth.openai.com never tried), and without
-// it nothing in the machine reaches the endpoint that revokes a login.
+// vmchamp auth codex handed to it. Not auth.openai.com: such a machine
+// neither signs in nor refreshes (seen with Codex 0.174.0), and without it
+// nothing in the machine reaches the endpoint that revokes a login.
 var codexRunHosts = []string{
 	"chatgpt.com",
 	"api.openai.com",
 }
 
 // antigravityHosts are what Google's Antigravity CLI (agy) needs with a
-// Google account (antigravity.google/docs/enterprise, its issues
-// 2026-12): token refresh (oauth2.googleapis.com), sign-in and account
-// checks (cloudcode-pa), the model (daily-cloudcode-pa), its install
-// script (antigravity.google) and update manifests. Not its binaries:
-// they come from storage.googleapis.com, which serves anyone's buckets
-// (uploads too), so it is not in a shipped group. Not its telemetry
+// Google account (antigravity.google/docs/enterprise, its issues 2026-12):
+// token refresh (oauth2.googleapis.com), sign-in and account checks
+// (cloudcode-pa), the model (daily-cloudcode-pa), its install script and
+// update manifests. Not its binaries: they come from storage.googleapis.com,
+// which serves anyone's buckets (uploads too). Not its telemetry
 // (play.googleapis.com).
 var antigravityHosts = []string{
 	"oauth2.googleapis.com",
@@ -191,14 +180,13 @@ var antigravityHosts = []string{
 	"antigravity-cli-auto-updater-974169037036.us-central1.run.app",
 }
 
-// Registry groups: what a pull from a public container registry needs
-// (docker, podman, buildah, skopeo): its API and where it redirects the
-// blobs. Docker Hub: docs.docker.com/desktop/setup/allow-list;
-// index.docker.io is its old index name (docker login, search); not
-// login.docker.com (device-code login), the group is for pulls. ghcr.io
-// redirects to pkg-containers.githubusercontent.com (seen; GitHub
-// documents no list). quay.io redirects to its CDN
-// (access.redhat.com/articles/7084334).
+// Registry groups: what a pull from a public container registry needs: its
+// API and where it redirects the blobs. Docker Hub:
+// docs.docker.com/desktop/setup/allow-list; index.docker.io is its old index
+// name (docker login, search); not login.docker.com (device-code login), the
+// group is for pulls. ghcr.io redirects to
+// pkg-containers.githubusercontent.com (seen; GitHub documents no list),
+// quay.io to its CDN (access.redhat.com/articles/7084334).
 var (
 	dockerHubHosts = []string{"registry-1.docker.io", "auth.docker.io", "production.cloudfront.docker.com", "index.docker.io"}
 	ghcrHosts      = []string{"ghcr.io", "pkg-containers.githubusercontent.com"}
@@ -207,12 +195,11 @@ var (
 	mcrHosts       = []string{"mcr.microsoft.com", "*.data.mcr.microsoft.com"}
 )
 
-// Forge and package groups: what a client needs to fetch from the
-// forge or registry, as seen in a filtered machine (e2e TestGroupsLive
-// checks them). None includes another group: that goes into the note
-// ("also needs @github"). Not yet: storage.googleapis.com users (go
-// toolchains, flutter), ECR Public, Hugging Face, NuGet, conda,
-// per-tool installers (uv, poetry, bun, deno).
+// Forge and package groups: what a client needs to fetch, as seen in a
+// filtered machine (e2e TestGroupsLive checks them). None includes another
+// group: that goes into the note ("also needs @github"). Not yet:
+// storage.googleapis.com users (go toolchains, flutter), ECR Public, Hugging
+// Face, NuGet, conda, per-tool installers (uv, poetry, bun, deno).
 var (
 	// GitHub: the site and git over https (github.com), the API, archives
 	// (codeload), raw files, release downloads (release-assets; objects
@@ -291,10 +278,9 @@ var shippedGroups = []Group{
 	{Name: "@gradle", Kind: GroupName, Include: gradleHosts, Note: "Gradle: distributions for the wrapper (services, downloads.gradle.org), the plugin portal (plugins, plugins-artifacts.gradle.org); also needs @github (the wrapper's downloads come from GitHub releases) and @maven (dependencies)"},
 }
 
-// ShippedGroups are vmchamp's own groups: the fixed ones, one per
-// distro family of distros (its name without @: its package mirrors,
-// plan.Distro.RepoHostsFor, which the caller hands in), and @distro, a
-// copy of own's (none if own is not in distros).
+// ShippedGroups are vmchamp's own groups: the fixed ones, one per distro
+// family of distros (its package mirrors, handed in by the caller), and
+// @distro, a copy of own's (none if own is not in distros).
 func ShippedGroups(distros map[string][]string, own string) []Group {
 	gs := slices.Clone(shippedGroups)
 	for _, name := range slices.Sorted(maps.Keys(distros)) {

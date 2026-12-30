@@ -20,15 +20,12 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// A receive unpacks into temp dirs beside where the parts go (tempPrefix
-// names them) and lists each in its journal, a file in the journal dir
-// (project.ForkDir) that it holds locked while it runs, before it makes
-// the dir. A receive that ends removes its temp dirs and its journal,
-// one ended by SIGHUP, SIGTERM, SIGINT or SIGPIPE too (the source's ssh
-// went: Ctrl-C there; cleanOnSignal). One killed on the way (SIGKILL, power
-// cut) leaves both: the next receive (CleanStale) removes what an
-// unlocked journal lists, and vmchamp self status names it (Stale). No
-// resume: a fork that broke off starts anew.
+// A receive unpacks into temp dirs beside where the parts go and lists each,
+// before it makes it, in its journal: a file in project.ForkDir that it holds
+// locked while it runs. It removes both when it ends, also by a signal
+// (cleanOnSignal). One killed on the way leaves them: the next receive
+// removes what an unlocked journal lists (CleanStale), and vmchamp self
+// status names it (Stale). No resume: a fork that broke off starts anew.
 
 // tempPrefix starts the name of a receive's temp dir.
 const tempPrefix = ".vmchamp-fork-"
@@ -110,10 +107,9 @@ func (j *journal) closeLocked() {
 	j.f.Close()
 }
 
-// The signals that end a receive whose source went; tests replace how
-// they arrive and the exit. SIGPIPE: over ssh without a terminal no
-// SIGHUP comes, the receive's stdout just closes, and its next write
-// (the refusal) would end it before its cleanup.
+// The signals that end a receive whose source went; tests replace how they
+// arrive and the exit. SIGPIPE: over ssh without a terminal no SIGHUP comes,
+// the next write to the closed stdout would end it before its cleanup.
 var (
 	notifySignals = func(c chan<- os.Signal) {
 		signal.Notify(c, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT, syscall.SIGPIPE)

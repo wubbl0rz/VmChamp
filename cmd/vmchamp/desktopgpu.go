@@ -1,13 +1,10 @@
 package main
 
-// vmchamp start --desktop on a GPU machine (setting gpu): the machine's
-// own screen, a virtio-gpu with the host's GPU behind it, in vmchamp's
-// viewer (vmchamp-gpuview). No VNC and no ssh forward: QEMU's D-Bus
-// display hands the viewer the guest's frames as dmabufs over a socket
-// pair vmchamp gives both ends of (engine.GPUAttach); keyboard and mouse
-// go back the same way. Closing the window ends the viewer only; the
-// machine and its desktop keep running, and the next start --desktop
-// attaches again.
+// vmchamp start --desktop on a GPU machine (setting gpu): the machine's own
+// screen in vmchamp's viewer (vmchamp-gpuview). No VNC and no ssh forward:
+// QEMU's D-Bus display hands the viewer the guest's frames as dmabufs over a
+// socket pair vmchamp gives both ends of (engine.GPUAttach); keyboard and
+// mouse go back the same way. Closing the window ends the viewer only.
 
 import (
 	"bufio"
@@ -48,9 +45,9 @@ var gpuViewer = func() (string, error) {
 }
 
 // gpuViewerArgs are the viewer's arguments: the display socket's fd, the
-// window title (the machine's name) and paste, the command that puts its
-// stdin into the machine's clipboard (one --paste per word; none: the
-// viewer pastes nothing from the host).
+// window title and paste, the command that puts its stdin into the machine's
+// clipboard (one --paste per word; none: the viewer pastes nothing from the
+// host).
 func gpuViewerArgs(title string, paste, copy []string) []string {
 	args := []string{"--fd", strconv.Itoa(gpuViewerFd), "--title", title}
 	for _, a := range paste {
@@ -90,13 +87,10 @@ var (
 // gpu-copy ended (its parent changed); tests replace it.
 var gpuCopyParentGone = func(ppid int) bool { return os.Getppid() != ppid }
 
-// runGPUCopy is internal gpu-copy SETTINGS CONF ALIAS, which the GPU
-// viewer runs while it is open: vmchamp-plasma watch in the machine, each
-// copy there (UTF-8 text, at most guest.PlasmaPasteMax bytes) as a frame
-// on stdout, for the viewer, which sets the host's clipboard only while
-// its window has the focus. Nothing passes with clipboard=no (read again
-// for each copy). It asks again when the watch ends, and ends with the
-// viewer.
+// runGPUCopy is internal gpu-copy SETTINGS CONF ALIAS, which the GPU viewer
+// runs while it is open: vmchamp-plasma watch in the machine, each copy there
+// as a frame on stdout. Nothing passes with clipboard=no (read again for each
+// copy). It asks again when the watch ends, and ends with the viewer.
 func runGPUCopy(ctx context.Context, args []string) error {
 	fl := newFlags("internal gpu-copy")
 	parseFlags(fl, args)
@@ -153,9 +147,9 @@ func runGPUCopy(ctx context.Context, args []string) error {
 
 // gpuCopyRelay passes the machine's frames from r on to w: only text
 // vmchamp-copy would take (bridge.CheckText), nothing with clipboard=no
-// (settings at path); what it drops it says on log. got: a frame came.
-// An error only when w fails (the viewer is gone); the machine's side
-// ending or sending garbage ends it without one.
+// (settings at path). got: a frame came. An error only when w fails (the
+// viewer is gone); the machine's side ending or sending garbage ends it
+// without one.
 func gpuCopyRelay(r *bufio.Reader, w, log io.Writer, path string) (got bool, err error) {
 	for {
 		b, err := guest.ReadCopyFrame(r)
@@ -206,12 +200,10 @@ var (
 	gpuPasteStdin io.Reader = os.Stdin
 )
 
-// runGPUPaste is internal gpu-paste SETTINGS CONF ALIAS, which the GPU
-// viewer runs when the user pastes into its window (Ctrl+V, its own
-// keys, never in the background): stdin, UTF-8 text of at most
-// guest.PlasmaPasteMax bytes, into the machine's clipboard (Plasma's).
-// The settings are read again each time: clipboard=no set since the
-// viewer started refuses it.
+// runGPUPaste is internal gpu-paste SETTINGS CONF ALIAS, which the GPU viewer
+// runs when the user pastes into its window: stdin, UTF-8 text of at most
+// guest.PlasmaPasteMax bytes, into the machine's clipboard. The settings are
+// read again each time: clipboard=no set since the viewer started refuses it.
 func runGPUPaste(ctx context.Context, args []string) error {
 	fl := newFlags("internal gpu-paste")
 	parseFlags(fl, args)

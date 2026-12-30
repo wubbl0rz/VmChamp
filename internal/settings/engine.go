@@ -10,15 +10,13 @@ import (
 )
 
 // Setup's engine row: ←→ through Docker's and Podman's engines
-// (engine.EngineChoices); a kind with none that takes container machines
-// is grey, with why ("podman not installed") and what to do in the help
-// line, and is not saved. Picking another engine than the machine's makes
-// it anew there (setup asks after the form).
+// (engine.EngineChoices); a kind with none that takes container machines is
+// grey, with why, and is not saved. Picking another engine than the machine's
+// makes it anew there (setup asks after the form).
 
-// engineOption is an engine of h.Engines: one to save, or (Missing, not
-// recorded) a kind of engine that cannot be saved; down: the one s
-// records, which does not answer now or does not take machines (kept, as
-// it is the machine's; its kind's Missing says why).
+// engineOption is an engine of h.Engines: one to save, or (Missing) a kind of
+// engine that cannot be saved; down: the one s records, which does not answer
+// now or does not take machines (kept, as it is the machine's).
 type engineOption struct {
 	engine.Candidate
 	down bool

@@ -40,10 +40,9 @@ func limitedOutput(c *exec.Cmd, max int64) ([]byte, error) {
 	return b, rerr
 }
 
-// machineSubdirs lists the dirs in dir (absolute, ending in /) in the
-// running machine over its ssh entry (conf, alias): their names, hidden
-// ones too. Nothing when ssh fails or takes longer than
-// machineSubdirsTimeout. The listing runs in sh, whatever the user's shell.
+// machineSubdirs lists the dirs in dir (absolute, ending in /) in the running
+// machine over its ssh entry (conf, alias), hidden ones too. Nothing when ssh
+// fails or takes longer than machineSubdirsTimeout.
 var machineSubdirs = func(ctx context.Context, conf, alias, dir string) []string {
 	ssh, err := exec.LookPath("ssh")
 	if err != nil {

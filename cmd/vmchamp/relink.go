@@ -41,10 +41,9 @@ func relinkCmd(ctx context.Context, name string, yes bool) error {
 	return err
 }
 
-// relinkChoose returns the orphan cwd takes over: name, or one picked
-// from a list (nil, nil: none picked). It refuses a cwd that is already
-// a project, a name that is no orphan, and a missing name without a
-// terminal.
+// relinkChoose returns the orphan cwd takes over: name, or one picked from a
+// list (nil, nil: none picked). It refuses a cwd that is already a project, a
+// name that is no orphan, and a missing name without a terminal.
 func relinkChoose(out io.Writer, interactive bool, ask func(q string) (string, error), cwd, name string) (*project.Project, error) {
 	if here := project.At(cwd); hasSettings(here) {
 		here, _ = withSavedName(here)

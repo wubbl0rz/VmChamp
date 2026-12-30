@@ -1134,6 +1134,60 @@ func TestForwardCompletion(t *testing.T) {
 	}
 }
 
+// The completion misses no port while other sockets come and go: the lines
+// of /proc/net/tcp move then. (Read line by line it missed one in five.)
+func TestForwardCompletionBusy(t *testing.T) {
+	linuxTools(t)
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	dir := t.TempDir()
+	comp := filepath.Join(dir, "completion")
+	if err := os.WriteFile(comp, []byte(forwardCompletionText()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "vmchamp-forward"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			var ls []net.Listener
+			for range 10 {
+				if l, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
+					ls = append(ls, l)
+				}
+			}
+			time.Sleep(time.Millisecond)
+			for _, l := range ls {
+				l.Close()
+			}
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}()
+	defer func() { close(stop); <-stopped }()
+	for i := range 25 {
+		c := exec.Command("bash", "--norc", "--noprofile", "-c",
+			`. "$1" && COMP_LINE="vmchamp-forward " && COMP_POINT=${#COMP_LINE} && COMP_WORDBREAKS=: && _vmchamp_forward && printf '%s\n' "${COMPREPLY[@]}"`, "bash", comp)
+		c.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+		out, err := c.CombinedOutput()
+		if err != nil || !slices.Contains(strings.Fields(string(out)), port) {
+			t.Fatalf("try %d: %v, port %s is not in %q", i+1, err, port, out)
+		}
+	}
+}
+
 // vmchamp-forward forwards, lists, stops and reports host refusals.
 func TestForwardScript(t *testing.T) {
 	linuxTools(t)

@@ -9,12 +9,11 @@ import (
 )
 
 // PromptFile is vmchamp's default bash prompt: user@machine colored by the
-// network mode, read from InfoFile by bash itself at every prompt (no
-// program per prompt). No terminal title: that belongs to the terminal.
+// network mode, read from InfoFile by bash itself at every prompt (no program
+// per prompt). No terminal title: that belongs to the terminal.
 //
-// Theme order as in guest.Theme: InfoFile, VMCHAMP_THEME, ThemeFile, dark.
-// The terminal is never asked (OSC 11): typed keys could be lost and a late
-// answer would land in the shell.
+// Theme order as in guest.Theme. The terminal is never asked (OSC 11): typed
+// keys could be lost and a late answer would land in the shell.
 //
 // It replaces PS1 only while that is a distro default, via PROMPT_COMMAND
 // since ~/.bashrc sets its own after the system's; a user's PS1 stays.

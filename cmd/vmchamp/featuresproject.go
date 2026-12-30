@@ -86,8 +86,8 @@ func featuresChange(ctx context.Context, sub, machine string, names []string) er
 
 // changeFeatures adds names to s (add) or removes them, reporting on w; s is
 // nil without settings. An unknown name or a set that does not fit the
-// machine (settings.SaveMisfit) is an error; one already there, or not there
-// to remove, is only reported.
+// machine is an error; one already there, or not there to remove, is only
+// reported.
 func changeFeatures(w io.Writer, p *project.Project, s *settings.Settings, h settings.Host, cat map[string]*guest.Feature, add bool, names []string) (changed bool, err error) {
 	if s == nil {
 		return false, fmt.Errorf("%s has no settings yet: %s first", p.Name, ui.Cyan(setupCommand(p)))

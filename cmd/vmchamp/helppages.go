@@ -43,8 +43,7 @@ func subDescs(names []string, descs map[string]string) []string {
 
 // pages are the help pages, by the command's words. Style: an imperative
 // description of one or two short sentences, one-line lowercase options,
-// UPPERCASE placeholders, 1–3 examples; at most 20 lines of at most 80
-// columns (TestHelpPages).
+// UPPERCASE placeholders, 1–3 examples (TestHelpPages holds the size).
 var pages = map[string]page{
 	"filter": {
 		usage: []string{

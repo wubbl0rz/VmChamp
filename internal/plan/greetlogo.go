@@ -9,11 +9,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The greeting's logo of the day: by the login's date (the machine's local
-// time), the same on every machine that day. A weekday's logo, unless a
-// special day's or Advent's wins. The tables below are the one place of the
-// choice: greetLogoPick turns them into the login script's sh, greetLogo
-// is the same choice in Go (the tests hold the two together).
+// The greeting's logo of the day, by the machine's local date: a weekday's,
+// unless a special day's or Advent's wins. The tables below are the one place
+// of the choice: greetLogoPick turns them into the login script's sh,
+// greetLogo is the same choice in Go (the tests hold the two together).
 
 // greetLogos are the logos, 4 lines each (a gradient step per line, as
 // the cup), by name: the name is its files' in FastfetchDir.
@@ -75,10 +74,8 @@ func greetDotsFile(l []string, u int) string {
 	return greetLogoFile(l) + "$5" + pad + strings.Repeat("●", u) + "$6" + strings.Repeat("○", 7-u) + "\n"
 }
 
-// greetLogoPick is sh (POSIX) that sets v to the logo of the day and day
-// to the weekday (1 Monday … 7 Sunday): date's fields read into
-// __vmchamp_[uwmd] (weekday 1-7 and 0-6, month, day), then greetLogo's
-// choice.
+// greetLogoPick is sh (POSIX) that sets v to the logo of the day and day to
+// the weekday (1 Monday … 7 Sunday): greetLogo's choice from date's fields.
 func greetLogoPick(v, day string) string {
 	days := map[string][]string{}
 	for d, l := range greetDays {

@@ -568,12 +568,10 @@ func (m Model) dialog() string {
 	return ""
 }
 
-// frame is a box bw wide and bh high, borders included, titled title
-// (beside it tab, the name of the pane not shown, faint), around the
-// lines of list: focused in the mode's colour, else faint (drawn here:
-// lipgloss only colours a border). A list that scrolls has its
-// scrollbar on the right border: the border the track, the thumb a
-// heavy line.
+// frame is a box bw wide and bh high, borders included, titled title (beside
+// it tab, the name of the pane not shown), around the lines of list: focused
+// in the mode's colour, else faint (drawn here: lipgloss only colours a
+// border). A list that scrolls has its scrollbar on the right border.
 func (m Model) frame(title, tab string, focused bool, bw, bh int, list func(w, rows int) ([]string, scrolled)) string {
 	bs, ts := dim, dim
 	if focused {

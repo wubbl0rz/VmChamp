@@ -47,7 +47,7 @@ type cmdBackend struct {
 	disks map[string]engine.Disk
 }
 
-// fakeBackends swaps both backends for cmdBackends until the test ends.
+// fakeBackends swaps both backends for a cmdBackend until the test ends.
 // The vm fake's Kind is not KindVM: settings would refuse KindVM on a host
 // without QEMU.
 func fakeBackends(t *testing.T, sshPort int) (vm, ctr *cmdBackend) {

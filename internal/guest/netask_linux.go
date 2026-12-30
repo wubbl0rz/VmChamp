@@ -18,10 +18,10 @@ import (
 // netWait is how long askBridge waits for the host's answer.
 var netWait = 12 * time.Second
 
-// askBridge sends a net request to the host's bridge as vmchamp-open does:
-// a line into --serve's FIFO, the answer from a FIFO of its own. Without
-// a bridge it fails at once with ErrNoBridge. proto and target are a
-// test's; for an ask (bridge.NetAsk) the rule and the why.
+// askBridge sends a net request to the host's bridge as vmchamp-open does: a
+// line into --serve's FIFO, the answer from a FIFO of its own. ErrNoBridge at
+// once without a bridge. proto and target are a test's; for an ask
+// (bridge.NetAsk) the rule and the why.
 func askBridge(what, proto, target string) (string, error) {
 	dir, err := bridgeDir()
 	if err != nil {

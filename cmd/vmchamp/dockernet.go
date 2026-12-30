@@ -21,10 +21,10 @@ func netPoolFeatures(features []string) bool {
 	return slices.Contains(features, "docker") || slices.Contains(features, "podman")
 }
 
-// netPoolsTaken are the networks Docker's and Podman's in m must not
-// hide: lan (the host's) and m's own, as far as they are in guest.NetPools
-// (the part of each that is): the host decides, the machine learns
-// nothing of the host's other networks (LAN, VPN) from its argv.
+// netPoolsTaken are the networks Docker's and Podman's in m must not hide:
+// lan (the host's) and m's own, only the part of each in guest.NetPools: the
+// machine learns nothing of the host's other networks (LAN, VPN) from its
+// argv.
 func netPoolsTaken(m *engine.Machine, lan []netip.Prefix) []netip.Prefix {
 	all := slices.Clone(lan)
 	if m != nil && m.Net.Valid() {

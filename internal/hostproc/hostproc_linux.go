@@ -19,10 +19,10 @@ func UID(pid int) (int, bool) {
 	return int(st.Uid), true
 }
 
-// Cmdline is /proc/<pid>/cmdline once the process is past execve. Right
-// after cmd.Start the child may still show its parent's argv (PF_FORKNOEXEC
-// set) and then briefly none, so a live user process is waited for up to
-// CmdlineWait; a zombie or kernel thread never gets one.
+// Cmdline is /proc/<pid>/cmdline once the process is past execve. Right after
+// cmd.Start the child may still show its parent's argv (PF_FORKNOEXEC set)
+// and then briefly none, so a live user process is waited for up to
+// CmdlineWait.
 func Cmdline(pid int) ([]byte, error) {
 	proc := procDir(pid)
 	end := time.Now().Add(CmdlineWait)

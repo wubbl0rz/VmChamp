@@ -284,11 +284,13 @@ func (m *machine) waitEvent(t testing.TB, since time.Time, timeout time.Duration
 // guestInfo is vmchamp-info --json in the machine (guest.Info, the
 // fields the tests look at).
 type guestInfo struct {
-	Name    string `json:"name"`
-	Kind    string `json:"kind"`   // vm, container
-	Engine  string `json:"engine"` // a container's: docker, podman
-	Distro  string `json:"distro"`
-	Network struct {
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`   // vm, container
+	Engine     string `json:"engine"` // a container's: docker, podman
+	Distro     string `json:"distro"`
+	Custom     string `json:"custom"`      // the custom setup's file
+	CustomUser string `json:"custom_user"` // how its run_user went: done, failed
+	Network    struct {
 		Mode      string `json:"mode"`
 		Internet  bool   `json:"internet"`
 		LAN       bool   `json:"lan"`

@@ -69,13 +69,13 @@ func mountsStory(t *testing.T, b string, d *plan.Distro) {
 	wantRefused(t, "a file", out, err, "only directories", "mounts add ~/mt-"+m.name)
 	out, err = m.run(t, cmdTimeout, "mounts", "add", "--rw", hostRW)
 	wantRefused(t, "mounts add --rw without a terminal", out, err, "--yes")
-	if !hasWords(out, "the machine may change every file") {
+	if !hasTag(out, "warning") || !hasWords(out, "rw") {
 		t.Errorf("mounts add --rw: no warning\n%s", indent(out))
 	}
 	m.must(t, cmdTimeout, "mounts", "add", "--rw", "--yes", hostRW)
 	out, err = m.run(t, cmdTimeout, "mounts", "add", link)
 	wantRefused(t, "mounts add a link to ~/.ssh without a terminal", out, err, "--yes")
-	if !hasWords(out, "a symlink leads there", "ssh's keys") {
+	if !hasTag(out, "warning") || !hasWords(out, "~/.ssh") {
 		t.Errorf("mounts add a link to ~/.ssh: no warning\n%s", indent(out))
 	}
 	m.must(t, cmdTimeout, "mounts", "add", "--yes", link)
@@ -83,7 +83,7 @@ func mountsStory(t *testing.T, b string, d *plan.Distro) {
 	t0 := time.Now()
 	out = m.start(t, buildTimeout)
 	t.Logf("%s: started with mounts in %v", b, time.Since(t0).Round(100*time.Millisecond))
-	if !hasWords(out, "keys-"+m.name, "a symlink leads there") {
+	if !hasTag(out, "warning") || !hasWords(out, "keys-"+m.name, "~/.ssh") {
 		t.Errorf("start: no warning of the link to ~/.ssh\n%s", indent(out))
 	}
 

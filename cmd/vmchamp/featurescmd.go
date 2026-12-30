@@ -303,9 +303,9 @@ func editFeature(ctx context.Context, dir, name string, builtin map[string]*gues
 }
 
 // editFeatureFile opens path in $VISUAL/$EDITOR (else vi), then checks the
-// feature and its filter. Emptied, it is featureTemplate again, in the
-// editor again with resetLines on top (taken out after). On an error it offers the editor again when there
-// is a terminal; warnings and projects using changed groups are only shown.
+// feature and its filter. Emptied, it is featureTemplate again, in the editor
+// again with resetLines on top. On an error it offers the editor again when
+// there is a terminal; warnings are only shown.
 func editFeatureFile(ctx context.Context, w io.Writer, path, name string, builtin map[string]*guest.Feature) error {
 	old, _ := os.ReadFile(path)
 	groupsFile, err := project.GroupsFile()
@@ -413,9 +413,9 @@ func checkFeature(name string, b []byte, builtin map[string]*guest.Feature) (war
 
 // checkFeatureFilter checks name's groups and suggestions against every level
 // of groups (vmchamp's, global, every feature's, the projects' rules files).
-// A group name means the same everywhere: one the user defines twice is an
-// error, as is a suggestion that does not parse. Hiding one of vmchamp's
-// groups is allowed; hides lists those as warnings.
+// A group the user defines twice is an error, as is a suggestion that does
+// not parse. Hiding one of vmchamp's groups is allowed; hides lists those as
+// warnings.
 func checkFeatureFilter(name string, b []byte, builtin map[string]*guest.Feature, dir, groupsFile string) (hides []string, err error) {
 	f, err := guest.ParseFeature(name, b)
 	if err != nil {

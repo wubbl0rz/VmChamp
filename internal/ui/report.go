@@ -65,11 +65,10 @@ func Hint(w io.Writer, f string, a ...any) {
 	Problem(w, KindHint, fmt.Sprintf(f, a...), "")
 }
 
-// Error prints a fatal error, git-style: "error: err". A command that
-// ends the message after ": " or "; " (SplitFix) goes on the next line,
-// indented, as the fix.
-// An Untrusted error (or one wrapping it) never has a fix line: its
-// text holds a machine's or a project's words.
+// Error prints a fatal error, git-style: "error: err". A command that ends
+// the message (SplitFix) goes on the next line, as the fix. An Untrusted
+// error never has a fix line: its text holds a machine's or a project's
+// words.
 func Error(w io.Writer, err error) {
 	if IsUntrusted(err) {
 		Problem(w, KindError, err.Error(), "")
@@ -102,10 +101,9 @@ func IsUntrusted(err error) bool {
 	return errors.As(err, &u)
 }
 
-// SplitFix splits a one-line message "what: vmchamp cmd …" (or "what;
-// run vmchamp …", or any command IsCommand knows: "what: sudo …") into
-// what and the command that fixes it, a " · aside" after it; fix is ""
-// if the message does not end in one.
+// SplitFix splits a one-line message "what: vmchamp cmd …" (or "what; run
+// vmchamp …", or any command IsCommand knows) into what and the command that
+// fixes it; fix is "" if the message does not end in one.
 func SplitFix(msg string) (what, fix string) {
 	msg = escape.ReplaceAllString(msg, "") // a command in colour (ui.Cyan) all the same
 	msg = strings.Map(func(r rune) rune {  // C1 controls too (U+009B is a CSI)
@@ -327,11 +325,10 @@ func Section(w io.Writer, title string) {
 	fmt.Fprintf(w, "\n%s\n", Bold(title))
 }
 
-// Table prints rows in columns under head: the head dim (write it lower
-// case), every line indented 2, two spaces between columns, the columns
-// in right right-aligned (numbers), a line cut to the terminal's width on
-// a terminal. Cells may hold colours. On a terminal too narrow, a long
-// middle column is cut (…) first, so the last one keeps some room.
+// Table prints rows in columns under head, the columns in right right-aligned
+// (numbers), a line cut to the terminal's width on a terminal. Cells may hold
+// colours. A long middle column is cut (…) first, so the last one keeps some
+// room.
 func Table(w io.Writer, head []string, rows [][]string, right ...int) {
 	all := append([][]string{head}, rows...)
 	width := make([]int, len(head))
@@ -382,11 +379,9 @@ func Table(w io.Writer, head []string, rows [][]string, right ...int) {
 // it is that wide.
 const tableLast = 24
 
-// squeeze narrows width's middle columns (not the first, not right's,
-// not the last) for the line to fit tw with the last column at least
-// tableLast wide (or as wide as it is): the widest one first, none below
-// 8. A column cut once (the requires of a feature) left the last one
-// (its summary) nothing but "…".
+// squeeze narrows width's middle columns (not the first, not right's, not the
+// last) for the line to fit tw with the last column at least tableLast wide:
+// the widest one first, none below 8.
 func squeeze(width []int, right []int, tw int) {
 	n := len(width)
 	if n < 3 {

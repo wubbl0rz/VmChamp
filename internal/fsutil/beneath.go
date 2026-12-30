@@ -14,13 +14,11 @@ import (
 // the user, or is too big.
 var ErrNotPlainFile = errors.New("not a regular file of the user within the size")
 
-// ReadBeneath reads the file rel (relative, clean, no ..) below the
-// directory dir, which someone else may write (a machine's home): no part
-// of rel is followed if it is a symlink (ErrSymlinkOnPath), and the file
-// must be a regular one that the user owns, of at most max bytes
-// (ErrNotPlainFile), all told from the opened file, not from its name.
-// mod is when it was last written. fs.ErrNotExist when a part of rel, or
-// dir, is not there.
+// ReadBeneath reads the file rel (relative, clean, no ..) below the directory
+// dir, which someone else may write (a machine's home): no symlink in rel is
+// followed (ErrSymlinkOnPath), and the file must be a regular one that the
+// user owns, of at most max bytes (ErrNotPlainFile), told from the opened
+// file, not from its name. mod is when it was last written.
 func ReadBeneath(dir, rel string, max int64) (data []byte, mod time.Time, err error) {
 	if rel == "" || filepath.IsAbs(rel) || filepath.Clean(rel) != rel || rel == ".." || strings.HasPrefix(rel, "../") {
 		return nil, mod, fmt.Errorf("%s: want a clean path below %s", rel, dir)

@@ -1,10 +1,10 @@
-// Package check is vmchamp self status: what vmchamp needs on this host,
-// what it runs and what it takes up, with hints; ForProject is the part
-// vmchamp status shows for the project's machine.
+// Package check is vmchamp self status: what vmchamp needs on this host, what
+// it runs and what it takes up, with hints; ForProject is the part vmchamp
+// status shows for the project's machine.
 //
 // Every check is READ-ONLY: it never downloads, starts or creates anything
-// (builder VM, ssh key, directories) and never changes a file. It may be
-// slow-ish but never hangs: everything that talks to something has a timeout.
+// and never changes a file. It never hangs: everything that talks to
+// something has a timeout.
 package check
 
 import (

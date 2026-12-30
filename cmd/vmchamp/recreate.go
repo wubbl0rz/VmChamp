@@ -2,9 +2,8 @@ package main
 
 // start --recreate (and scratch --recreate) rebuilds this project's machine
 // on the newest base, with its features reinstalled in a fresh layer (fresh
-// packages even with unchanged manifests). Home, /work and settings stay;
-// the base and other projects are untouched. A running machine is refused,
-// so start never pulls it from under a user.
+// packages even with unchanged manifests). Home, /work and settings stay. A
+// running machine is refused.
 
 import (
 	"fmt"

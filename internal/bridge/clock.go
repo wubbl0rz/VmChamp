@@ -10,12 +10,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The machine's clock (Config.SetClock). A vm's kvm-clock stands still
-// while the vm is paused (QMP stop) and stays behind after, as nothing in
-// the guest puts it right (no NTP in any network mode or base). So Run
-// sets it from the host's, the guest's only time sync: once a session is
-// ready, when the host slept or its clock jumped (hostJumped), and every
-// ClockEvery (drift, or a clock set in the machine).
+// The machine's clock (Config.SetClock). A vm's kvm-clock stands still while
+// the vm is paused and stays behind after, and no base has NTP: Run sets it
+// from the host's, the guest's only time sync, once a session is ready, when
+// the host slept or its clock jumped (hostJumped), and every ClockEvery.
 
 // clockTick is how often Run looks whether the host slept or its clock
 // jumped, and tries again a SetClock that failed.
@@ -43,10 +41,9 @@ var slowSetClock = HostJump
 // machine's (hostJumped): less is noise.
 const HostJump = 2 * time.Second
 
-// hostClocks are the host's: how far CLOCK_BOOTTIME (with the time it
-// slept) is ahead of CLOCK_MONOTONIC (without), and CLOCK_REALTIME of
-// CLOCK_BOOTTIME (which a clock set or stepped by NTP moves). A var for
-// tests.
+// hostClocks: slept is how far CLOCK_BOOTTIME (with the time the host slept)
+// is ahead of CLOCK_MONOTONIC (without), real how far CLOCK_REALTIME is ahead
+// of CLOCK_BOOTTIME (a clock set or stepped moves it). A var for tests.
 var hostClocks = func() (slept, real time.Duration) {
 	var boot, mono, rt unix.Timespec
 	unix.ClockGettime(clockBoot, &boot)
@@ -84,12 +81,10 @@ func (s *server) kickClock() {
 	}
 }
 
-// clockWatch runs SetClock when a session got ready (kickClock) and,
-// while one serves, when the host slept or its clock jumped, the machine
-// resumed from a pause (Paused, seen at a clockTick), or ClockEvery passed
-// since the last check. A failure is retried each clockTick, clockTries
-// times in all. It logs a clock it set, and one found right after a host
-// jump. A slow check is repeated: the host's time it sent was that old.
+// clockWatch runs SetClock when a session got ready (kickClock) and, while
+// one serves, on what a clockTick finds: a host jump, a resume from a pause,
+// or ClockEvery passed. A failure is retried, clockTries times in all. A slow
+// check is repeated: the host's time it sent was that old.
 func (s *server) clockWatch(ctx context.Context) {
 	t := time.NewTicker(clockTick)
 	defer t.Stop()

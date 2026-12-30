@@ -1,9 +1,8 @@
 package main
 
-// vmchamp completion --install and --uninstall: a small loader per shell
-// runs "vmchamp completion <shell>" of the vmchamp in PATH, so upgrades
-// need no reinstall. Only files and blocks carrying compMarker are ours to
-// replace or remove.
+// vmchamp completion --install and --uninstall: a small loader per shell runs
+// "vmchamp completion <shell>" of the vmchamp in PATH, so upgrades need no
+// reinstall. Only what carries compMarker is ours to replace or remove.
 
 import (
 	"context"

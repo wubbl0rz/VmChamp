@@ -102,10 +102,8 @@ func NewClientAt(ctx context.Context, ep Endpoint) (*docker.Client, error) {
 
 // ErrDefaultEngineDown: an unconfigured default socket does not answer (e.g.
 // not in group docker), or on a Mac a named engine's socket is not there at
-// all (Docker Desktop or Colima quit: its context stays the current one).
-// Unlike a named engine that is there but fails, it may count as none, so
-// builds go to the builder VM (useBuilder). On Linux a named engine is the
-// user's to fix, gone or not.
+// all (Docker Desktop or Colima quit: its context stays the current one). It
+// may count as no engine, so builds go to the builder VM (useBuilder).
 var ErrDefaultEngineDown = errors.New("the host's default engine does not answer")
 
 // GroupHint is what to do about permission denied on the engine's socket.
@@ -188,15 +186,15 @@ func errTLSEngine(src string) error {
 	return fmt.Errorf("%s reaches its engine over TLS, so on another host: vmchamp uses Docker or rootless Podman on this host", src)
 }
 
-// ResolveEndpoint picks the engine, first match wins:
+// ResolveEndpoint picks the engine: the Docker CLI's order plus Podman's
+// sockets, first match wins:
 //
 //  1. $DOCKER_HOST
 //  2. the docker context ($DOCKER_CONTEXT, else currentContext in
 //     $DOCKER_CONFIG/config.json), unless it is "default"
 //  3. the first of defaultSockets that exists
 //
-// That is the Docker CLI's order plus Podman's sockets. A TLS engine is
-// refused: it is on another host.
+// A TLS engine is refused: it is on another host.
 func ResolveEndpoint(getenv func(string) string, exists func(string) bool) (Endpoint, error) {
 	if h := getenv("DOCKER_HOST"); h != "" {
 		if v := getenv("DOCKER_TLS_VERIFY"); v != "" && v != "0" {

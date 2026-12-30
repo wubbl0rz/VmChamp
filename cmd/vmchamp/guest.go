@@ -35,7 +35,7 @@ var guestCmds = map[string]struct {
 	// From the bridge over ssh (guestClock): settime <unix-nanos>.
 	"settime": {1, true, func(a []string) error { return guest.SetTime(os.Stdout, a[0]) }},
 	// From the bridge over ssh, as root (vm on a Mac): one USB device over
-	// vsock into vhci-hcd (engine.krunSyncUSB).
+	// vsock into vhci-hcd (engine.VMSyncUSB).
 	"usbip": {0, true, func([]string) error { return usbip.GuestAccept(os.Stdout, usbipGuestWait) }},
 	// vmchamp-info, as any user; outside a machine it says so itself.
 	"info": {-1, false, runGuestInfo},

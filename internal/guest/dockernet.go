@@ -17,12 +17,11 @@ import (
 	"strings"
 )
 
-// NetPools are the /16s the docker and podman features give their networks
-// in the machine (docker0, compose's, podman's), in the order NetPools
-// tries them: free of the host's networks, which the machine would else
-// reach in Docker or Podman, not on the host's network. Not Docker's
-// defaults (172.17-31, 192.168), nor netd's, Kubernetes', CGNAT's or the
-// clouds' usual ranges.
+// NetPools are the /16s the docker and podman features give their networks in
+// the machine, in the order ChoosePool tries them: free of the host's
+// networks, which the machine would else reach in Docker or Podman, not on
+// the host's network. Not Docker's defaults (172.17-31, 192.168), nor netd's,
+// Kubernetes', CGNAT's or the clouds' usual ranges.
 var NetPools = []netip.Prefix{
 	netip.MustParsePrefix("10.123.0.0/16"),
 	netip.MustParsePrefix("10.124.0.0/16"),
@@ -38,8 +37,8 @@ const DockerNet = "10.123.0.0/16"
 
 // ChoosePool is prev (a pool so far) if it is one of NetPools and overlaps
 // none of taken, so that it stays across starts, else the first of NetPools
-// that overlaps none of taken and is not in avoid; ok false if all do
-// (prev then, or NetPools[0] without one).
+// that does and is not in avoid; ok false if all do (prev then, or
+// NetPools[0]).
 func ChoosePool(prev netip.Prefix, taken []netip.Prefix, avoid ...netip.Prefix) (_ netip.Prefix, ok bool) {
 	free := func(p netip.Prefix) bool {
 		return !slices.Contains(avoid, p) && len(overlaps(p, taken)) == 0
@@ -102,14 +101,12 @@ var restartDocker = func() error {
 	return nil
 }
 
-// NetPoolsApply is `vmchamp internal guest netpools [--boot] NET...`,
-// run as root by vmchamp start after Setup, with the networks the machine
-// must not hide (the host's, the machine's own): it gives Docker's and
-// Podman's networks in the machine (features docker and podman, as
-// installed) a free pool of NetPools (ChoosePool), the one they have if it
-// is free. Docker's moves only with boot (the machine booted at this
-// start): dockerd restarts for it. It prints NetPoolsWarn and NetPoolsNote
-// lines.
+// NetPoolsApply is `vmchamp internal guest netpools [--boot] NET...`, run as
+// root by vmchamp start after Setup, with the networks the machine must not
+// hide (the host's, the machine's own): it gives Docker's and Podman's
+// networks in the machine a free pool of NetPools, the one they have if it is
+// free. Docker's moves only with boot (the machine booted at this start):
+// dockerd restarts for it.
 func NetPoolsApply(out io.Writer, args []string) error {
 	boot := false
 	var taken []netip.Prefix
@@ -281,10 +278,9 @@ func podmanTakesPools() bool {
 	return err != nil || n >= 4
 }
 
-// podmanPool writes PodmanNetFile with a free pool, not docker's (if
-// valid), unless a config of the user's sets Podman's networks. Podman
-// reads it at its next command; networks made before keep their
-// addresses.
+// podmanPool writes PodmanNetFile with a free pool, not docker's, unless a
+// config of the user's sets Podman's networks. Podman reads it at its next
+// command; networks made before keep their addresses.
 func podmanPool(out io.Writer, taken []netip.Prefix, docker netip.Prefix) error {
 	own := path(PodmanNetFile)
 	confs, _ := filepath.Glob(path("/etc/containers/containers.conf.d/*.conf"))

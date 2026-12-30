@@ -11,22 +11,20 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 )
 
-// checkVolumes guards nested volumes ("host:guest[:ro]", e.g. a clone's
-// /work inside its home): the machine can write a symlink into the outer
-// one on the inner one's path, and the engine or virtiofsd would follow it
-// and share any host dir (~/.ssh). So every part of the inner path below
-// the outer one must be a real directory. Run before each start, while the
-// machine is stopped and cannot change the dirs.
+// checkVolumes guards nested volumes ("host:guest[:ro]", e.g. a clone's /work
+// inside its home): the machine can write a symlink into the outer one on the
+// inner one's path, and the engine or virtiofsd would follow it and share any
+// host dir (~/.ssh). So every part of the inner path below the outer one must
+// be a real directory. Run before each start, while the machine is stopped
+// and cannot change the dirs.
 //
-// The same holds in the machine: a volume whose guest dir lies in
-// another one's (a rw mount of the setting in a read-only one; any
-// volume in a machine's home) is mounted where the outer one's dir on
-// the host leads; had the machine made a part of that way a symlink
-// (~/ai -> /etc), the engine, or the guest's mount, would follow it and
-// put the volume over a dir of the machine's own system (a rw one over
-// /etc/sudoers.d). So each part of that way, on the host, must be a
-// real directory; a part not there is made (by vmchamp, not by the
-// engine as root).
+// The same holds in the machine: a volume whose guest dir lies in another
+// one's is mounted where the outer one's dir on the host leads; had the
+// machine made a part of that way a symlink (~/ai -> /etc), the mount would
+// follow it and put the volume over a dir of the machine's own system (a rw
+// one over /etc/sudoers.d). So each part of that way, on the host, must be a
+// real directory; a part not there is made (by vmchamp, not by the engine as
+// root).
 func checkVolumes(vols []string) error {
 	var hosts []string
 	type vol struct{ host, guest string }

@@ -12,22 +12,20 @@ import (
 )
 
 // A machine's ssh forward comes as a TCP socket its starter bound to
-// 127.0.0.1 (BindLoopback) and handed down (an inherited fd), not as a
-// port number: between a port's choice and netd's bind another local
-// user could take it and get the user's ssh (audit VM-F3). The socket
-// is bound but not listening, so no connection reaches it before netd
-// claimed its port (Ports) and listens.
+// 127.0.0.1 (BindLoopback) and handed down, not as a port number: between a
+// port's choice and netd's bind another local user could take it and get the
+// user's ssh (audit VM-F3). It is not listening yet, so no connection reaches
+// it before netd claimed its port (Ports).
 
-// BindLoopback is a TCP socket bound to 127.0.0.1 on a port of the
-// kernel's choice, not listening, close-on-exec, and its port. Once
-// bound, no other socket can take the port.
+// BindLoopback is a TCP socket bound to 127.0.0.1 on a port of the kernel's
+// choice, not listening, close-on-exec, and its port.
 //
-// SO_REUSEADDR is never set: Linux marks a port's bind bucket at its
-// first bind as shared (fastreuse) if that socket had it, and then lets
-// any later SO_REUSEADDR socket bind the port too, even after it was
-// turned off again. So no port is ever bound again: a netd started anew
-// gets a new one (ssh reads it at each connect), never its old one,
-// which its dead predecessor's connections may still hold (TIME_WAIT).
+// SO_REUSEADDR is never set: Linux marks a port's bind bucket at its first
+// bind as shared (fastreuse) if that socket had it, and then lets any later
+// SO_REUSEADDR socket bind the port too, even after it was turned off again.
+// So no port is ever bound again: a netd started anew gets a new one (ssh
+// reads it at each connect), never its old one, which its dead predecessor's
+// connections may still hold (TIME_WAIT).
 func BindLoopback() (*os.File, int, error) {
 	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, 0)
 	if err != nil {
@@ -47,10 +45,10 @@ func BindLoopback() (*os.File, int, error) {
 	return os.NewFile(uintptr(fd), "ssh-forward"), in.Port, nil
 }
 
-// ParseForwardFD parses FD@LOCAL=GUEST, as in 3@127.0.0.1:40022=22:
-// the forward of the inherited socket FD, which must be bound to LOCAL
-// (a loopback ip:port; GUEST as in ParseForward). LOCAL is there so that
-// a look at netd's command line tells its port (engine's netdForwards).
+// ParseForwardFD parses FD@LOCAL=GUEST, as in 3@127.0.0.1:40022=22: the
+// forward of the inherited socket FD, which must be bound to LOCAL (a
+// loopback ip:port). LOCAL is there so that netd's command line tells its
+// port (engine's netdForwards).
 func ParseForwardFD(s string, w Network) (fd int, f Forward, err error) {
 	n, rest, ok := strings.Cut(s, "@")
 	if fd, err = strconv.Atoi(n); !ok || err != nil || fd < 3 {
@@ -74,10 +72,9 @@ func (n *Net) AddForwardFD(fd int, fw Forward) error {
 	return n.AddForwardListener(fw, ln, release)
 }
 
-// ListenForwardFD listens on the inherited socket fd (BindLoopback's, bound,
-// maybe listening already) for fw: it must be a TCP socket bound to
-// fw.Local; its port is claimed in p (nil: none) before it listens, until
-// release (nil: no claim). fd is taken over (closed).
+// ListenForwardFD listens on the inherited socket fd (BindLoopback's) for fw:
+// it must be a TCP socket bound to fw.Local; its port is claimed in p (nil:
+// none) before it listens, until release. fd is taken over (closed).
 func ListenForwardFD(fd int, fw Forward, p *Ports) (ln net.Listener, release func(), err error) {
 	f := os.NewFile(uintptr(fd), "forward-fd-"+strconv.Itoa(fd))
 	if f == nil {

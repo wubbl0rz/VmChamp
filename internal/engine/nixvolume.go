@@ -20,10 +20,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The Nix store of a container machine on a Mac (nixdisk.go): a named
-// volume of its engine. Which one is noted beside the home, so it follows
-// the home whatever the project or its machine is called: kept for a new
-// machine, moved and removed with the home.
+// The Nix store of a container machine on a Mac (nixdisk.go): a named volume
+// of its engine, noted beside the home, so it follows the home whatever the
+// project or its machine is called.
 
 // NixVolumeLabel is on the volume ("true") and on the container that has it
 // (the volume's name). A container with the feature nix and without it was

@@ -1,9 +1,9 @@
 package plan
 
-// Features (setting features=) are installed by the guest binary into a
-// layer cached per base and feature set: an image on the base (LayerRepo)
-// for containers, a qcow2 overlay on the base disk for vms. LayerScript
-// builds it as root, on network internet, never the project's network mode.
+// Features (setting features=) are installed by the guest binary into a layer
+// cached per base and feature set: an image on the base for containers, a
+// qcow2 overlay on the base disk for vms. LayerScript builds it on network
+// internet, never the project's network mode.
 
 import (
 	"encoding/base64"
@@ -109,10 +109,10 @@ const layerMark = "::vmchamp::layer "
 // LayerHomeWrite starts LayerScript's error when features wrote under /home or /root.
 const LayerHomeWrite = "vmchamp: the features wrote into /home or /root"
 
-// LayerScript makes a layer of fs, run as root on the base, for a machine
-// of kind (InfoKindVM, InfoKindContainer). It fails if the install wrote
-// under /home or /root (by ctime, which unpacking cannot set back): a
-// machine's home is the host's, mounted over it, so that would be hidden.
+// LayerScript makes a layer of fs, run as root on the base, for a machine of
+// kind. It fails if the install wrote under /home or /root (by ctime, which
+// unpacking cannot set back): a machine's home is the host's, mounted over
+// it.
 func LayerScript(user, kind string, fs FeatureSet) string {
 	lines := []string{
 		"set -e",

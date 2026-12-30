@@ -1,15 +1,14 @@
 package main
 
 // vmchamp mounts open/close: a dir of the machine on the host, with the
-// host's sshfs over vmchamp's own ssh entry (its pinned host key, its
-// key, never the ssh agent). The machine serves the files, so it is
-// untrusted: sshfsArgv's options keep its symlinks from naming host
-// files (where the host's sshfs can) and its setuid bits and device
-// files without effect.
+// host's sshfs over vmchamp's own ssh entry. The machine serves the files, so
+// it is untrusted: sshfsArgv's options keep its symlinks from naming host
+// files (where the host's sshfs can) and its setuid bits and device files
+// without effect.
 //
 // Each open mount is recorded per machine in vmchamp's cache
-// (Project.SSHFSFile), so mounts, status, stop and rm see it; a record
-// whose dir is no longer an sshfs mount is dropped on read.
+// (Project.SSHFSFile); a record whose dir is no longer an sshfs mount is
+// dropped on read.
 
 import (
 	"encoding/json"
@@ -73,27 +72,23 @@ type sshfsRecord struct {
 	Mounts []sshfsOpen `json:"mounts"`
 }
 
-// sshfsArgv is the sshfs command line that mounts the machine's dir
-// remote (machinePath's, absolute) at dir, over the ssh entry conf's
-// alias.
+// sshfsArgv is the sshfs command line that mounts the machine's dir remote
+// (absolute) at dir, over the ssh entry conf's alias.
 //
-//   - -F conf: only vmchamp's entry: its pinned host key and its key;
-//     alias is the one that never forwards the ssh agent (OpenAlias).
-//   - transform_symlinks: an absolute link to a place in the mount is
-//     made relative; one to anywhere else still names the host's file,
-//     and so does a relative one with ".." out of the mount. So also
-//     contain_symlinks (contain: the host's sshfs has it): a symlink
-//     whose target is absolute or has a ".." reads as an error, so none
-//     names a host file (/home/you/.bashrc); without it open warns.
-//     follow_symlinks stays off (the default): the host sees links as
-//     links.
+//   - -F conf: only vmchamp's entry: its pinned host key and its key; alias
+//     is the one that never forwards the ssh agent (OpenAlias).
+//   - transform_symlinks: an absolute link to a place in the mount is made
+//     relative; one to anywhere else still names the host's file, and so does
+//     a relative one with ".." out of the mount. So also contain_symlinks
+//     (contain: the host's sshfs has it): a symlink whose target is absolute
+//     or has a ".." reads as an error; without it open warns. follow_symlinks
+//     stays off (the default).
 //   - idmap=user: the machine user's files show as the host user's.
-//   - nosuid,nodev: a setuid file or a device node in the machine has no
-//     effect on the host. FUSE mounts by a user get both by default
-//     (fusermount adds them); they are passed so that holds anyway.
-//   - noexec: nothing in the mount runs on the host directly (a script
-//     with sh script.sh still does: the machine's files stay untrusted).
-//   - reconnect, ServerAliveInterval/CountMax: a mount that lost its
+//   - nosuid,nodev: FUSE mounts by a user get both by default (fusermount
+//     adds them); they are passed so that holds anyway.
+//   - noexec: nothing in the mount runs on the host directly (a script with
+//     sh script.sh still does).
+//   - reconnect, ServerAliveInterval and its count: a mount that lost its
 //     connection says so within a minute and comes back when it can.
 //   - BatchMode: ssh never asks (a password, a new host key).
 func sshfsArgv(bin, conf, alias, remote, dir string, contain bool) []string {
@@ -116,10 +111,10 @@ func sshfsArgv(bin, conf, alias, remote, dir string, contain bool) []string {
 	)
 }
 
-// machinePath checks a MACHINE_PATH: absolute, or relative to the
-// machine user's home (~, ~/x or x), which is home. It returns the form
-// shown and recorded (/abs, ~ or ~/x) and the absolute path sshfs gets
-// (sshfs transforms links only against an absolute one).
+// machinePath checks a MACHINE_PATH: absolute, or relative to the machine
+// user's home (~, ~/x or x), which is home. It returns the form shown and
+// recorded and the absolute path sshfs gets (sshfs transforms links only
+// against an absolute one).
 func machinePath(a, home string) (shown, remote string, err error) {
 	if a == "" || strings.IndexFunc(a, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
 		return "", "", fmt.Errorf("machine path %q: a path, absolute or in the machine user's home", a)
@@ -342,10 +337,9 @@ type sshfsOpenReq struct {
 }
 
 // openSSHFS mounts r.machine of r.p's machine at r.host and records it.
-// Refused: a HOST_DIR that is a mount point already, not empty, not a
-// dir, in the project dir (the machine's /work: a loop), or whose parent
-// is missing; a machine that does not run. A missing HOST_DIR is made
-// (and removed again by close).
+// Refused: a HOST_DIR that is a mount point already, not empty, not a dir, in
+// the project dir (the machine's /work: a loop), or whose parent is missing.
+// A missing HOST_DIR is made (and removed again by close).
 func openSSHFS(w io.Writer, r sshfsOpenReq) error {
 	if err := sshfsSupported(); err != nil {
 		return err

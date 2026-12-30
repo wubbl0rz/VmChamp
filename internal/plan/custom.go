@@ -1,11 +1,10 @@
 package plan
 
-// A project's custom setup (package custom): run_layer into a layer of
-// the project's own, on the features' layer (or the base), built as a
-// feature layer is (a VM of its own or a build container, network
-// internet, as root); run_user as the user in the machine at a start,
-// once per version of it. The host's file goes into every machine at
-// every start as CustomFile (Setup), for the user to read.
+// A project's custom setup (package custom): run_layer into a layer of the
+// project's own, built as a feature layer is (network internet, as root);
+// run_user as the user in the machine at a start, once per version of it. The
+// host's file goes into every machine at every start as CustomFile, for the
+// user to read.
 
 import (
 	"encoding/base64"
@@ -39,9 +38,8 @@ const CustomOwnerLabel = "vmchamp.layer-custom"
 const CustomLayerRev = 1
 
 // CustomLayerPrekey identifies a project's custom layer: on below (the
-// features' layer key, or the base image's ID without features), of
-// run_layer's hash, for the project key, its user and its sudo. A
-// project's own: two projects never share one.
+// features' layer key, or the base image's ID), of run_layer's hash, for the
+// project key, its user and its sudo. Two projects never share one.
 func CustomLayerPrekey(below, layerHash, projectKey, user string, noSudo bool) string {
 	return Hash("custom layer rev " + strconv.Itoa(CustomLayerRev) + " " + strconv.Itoa(LayerRev) +
 		"\nbelow " + below + "\nrun_layer " + layerHash + "\nproject " + projectKey +
@@ -64,12 +62,11 @@ func HomeWriteError(out string) (string, bool) {
 	return "", false
 }
 
-// customRun is the script part that runs fn, the custom setup's
-// function named name (its text as the file has it), from file
-// (written first) with sh -e, in dir, in a clean environment: env
-// (KEY=VALUE), ID and VERSION_ID of os-release, HOME home (shell
-// words), PATH the system's. user: as $u, with USER, LOGNAME and
-// XDG_RUNTIME_DIR ($x, if set); else as root. The run is the last line.
+// customRun is the script part that runs fn, the custom setup's function
+// named name, from file (written first) with sh -e, in dir, in a clean
+// environment: env (KEY=VALUE), ID and VERSION_ID of os-release, HOME home
+// (shell words), PATH the system's. user: as $u, else as root. The run is the
+// last line.
 func customRun(name, fn, file, home, dir string, user bool, env []string) []string {
 	run := "env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=" + home
 	if user {
@@ -86,12 +83,10 @@ func customRun(name, fn, file, home, dir string, user bool, env []string) []stri
 	}
 }
 
-// CustomLayerScript is what makes a custom layer, run as root (sh -c)
-// on the layer below: run_layer (fn, its function as the file has it)
-// with env (CustomEnv's for stage layer), HOME a dir of its own, in /;
-// it fails if run_layer wrote under /home or /root, as LayerScript
-// does, and last prints what the layer is (ParseLayerInfo; no
-// features' sources).
+// CustomLayerScript is what makes a custom layer, run as root (sh -c) on the
+// layer below: run_layer (fn) with env, HOME a dir of its own, in /. It fails
+// if run_layer wrote under /home or /root, as LayerScript does, and last
+// prints what the layer is (ParseLayerInfo).
 func CustomLayerScript(fn string, env []string) string {
 	const file = "/var/tmp/vmchamp-custom-layer.sh"
 	lines := []string{
@@ -118,12 +113,10 @@ func CustomLayerScript(fn string, env []string) string {
 // already in this version (nothing done).
 const CustomUserMark = "::vmchamp::custom "
 
-// CustomUserScript is what start runs as root (sh -c) in a machine of
-// user: run_user (fn, its function as the file has it) as user, in
-// user's home, with env (CustomEnv's for stage user), unless its last
-// run there was of hash and passed (CustomStateFile; then it only
-// prints CustomUserMark+"done"). The run's end goes to
-// CustomStateFile; its exit status is the script's.
+// CustomUserScript is what start runs as root (sh -c) in a machine of user:
+// run_user (fn) as user, in user's home, with env, unless its last run there
+// was of hash and passed (CustomStateFile; then it only prints
+// CustomUserMark+"done"). Its exit status is the script's.
 func CustomUserScript(user, fn, hash string, env []string) string {
 	const file = "/var/lib/vmchamp/custom-user.sh"
 	lines := []string{

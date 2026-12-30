@@ -34,12 +34,10 @@ func (e *SumError) Error() string {
 	return "the download does not match the signed checksum: nothing changed, try again"
 }
 
-// Install replaces the file path by what open gives, whose sha256 must
-// be sum (name: what it is, for errors): written to a new file beside
-// it first (in the same directory, so that the rename is atomic), with
-// path's mode, synced, then renamed over path. On any error path stays
-// as it was and the new file is gone. The new file is made before open
-// is called: a directory it cannot write to fails before a download.
+// Install replaces the file path by what open gives, whose sha256 must be sum
+// (name: what it is, for errors). On any error path stays as it was. The new
+// file is made beside path before open is called, so that a directory it
+// cannot write to fails before a download.
 func Install(path, name string, sum [32]byte, open func() (io.ReadCloser, error)) (err error) {
 	st, err := os.Stat(path)
 	if err != nil {

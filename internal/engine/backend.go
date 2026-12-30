@@ -114,13 +114,10 @@ type Sizes struct {
 }
 
 // Resizable tells whether a stopped machine takes a new value of setting key
-// without being recreated: its Caps.Sizes and the network mode (applied at
-// every boot). A disk only grows; a running machine switches network via
-// SwitchNetwork.
-//
-// A vm takes other mounts (the setting) at its next boot too: its
-// virtiofs shares are made at each. A container's binds are fixed when
-// it is made.
+// without being recreated: its Caps.Sizes and the network mode. A disk only
+// grows; a running machine switches network via SwitchNetwork. A vm takes
+// other mounts too, as its virtiofs shares are made at each boot; a
+// container's binds are fixed when it is made.
 func Resizable(backend, key string) bool {
 	switch key {
 	case "mounts", "gpu", "gpu_memory":

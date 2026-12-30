@@ -53,6 +53,7 @@ section after the version it tags).
 - `vmchamp auth` no longer fails when no container engine runs.
 - `vmchamp rm --leftovers` said `no leftovers` in a directory whose old log
   `vmchamp self status` had just called one.
+- Tab after `vmchamp-forward` sometimes left out a port that something listens on.
 - `vmchamp fork` wrote the empty parts of sparse files (disk images in a home)
   out in full, so the copy could take far more room than the original.
 - macOS: the feature `nix` works. In a vm its setup failed without a word; in
@@ -65,6 +66,10 @@ section after the version it tags).
   folder whether a file exists on the Mac: shares follow no links any more
   (the files themselves were closed to it). Restart the machine to apply.
 - macOS: `ln` of a symlink in `/work` links the symlink, as on Linux.
+
+### Internal
+
+- Shorter comments; flaky tests TestClipServe, TestStatusFast and TestNoTun fixed.
 
 ## v0.1.0-beta.5 — 2026-12-27
 

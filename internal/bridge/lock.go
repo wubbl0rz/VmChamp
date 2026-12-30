@@ -16,10 +16,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 )
 
-// The lock file of a bridge says who holds it, as Lock and SetReady write
-// it: its first line the PID, followed by readyMark while it is ready, its
-// second sinceKey and when the bridge took the lock (RFC 3339), then a
-// line forwardKey "<hostport> <port>" for each forward (SetForwards).
+// The lock file of a bridge: its first line the PID, followed by readyMark
+// while it is ready, its second sinceKey and when the bridge took the lock
+// (RFC 3339), then a line forwardKey "<hostport> <port>" for each forward.
 // Read by ReadHolder.
 
 // readyMark follows the PID in the lock file while the bridge is ready.
@@ -108,11 +107,11 @@ func ReadHolder(path string) (Holder, error) {
 	return parseHolder(string(b))
 }
 
-// Holding is the bridge that holds the lock at path, for a look that
-// must leave it be (vmchamp status): what the file says, if that process
-// has the file open (hasOpen). It takes no flock, which a bridge taking
-// the lock at that moment would meet as held. ok is false if none holds
-// it, or one just starting wrote no PID yet; no file is none.
+// Holding is the bridge that holds the lock at path, for a look that must
+// leave it be (vmchamp status): it takes no flock, which a bridge taking the
+// lock at that moment would meet as held, but asks whether the process in the
+// file has it open. ok is false if none holds it, or one just starting wrote
+// no PID yet.
 func Holding(path string) (h Holder, ok bool, err error) {
 	h, err = ReadHolder(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -126,12 +125,10 @@ func Holding(path string) (h Holder, ok bool, err error) {
 	return h, true, nil
 }
 
-// Lock takes the bridge lock at path (an flock, non-blocking) and writes
-// the PID and the time into the file. ok is false if another bridge holds
-// it.
-//
-// The flock goes with the process, so a dead bridge never holds it; the
-// file is close-on-exec, so an editor the bridge starts does not either.
+// Lock takes the bridge lock at path (an flock, non-blocking) and writes the
+// PID and the time into the file. ok is false if another bridge holds it. The
+// flock goes with the process; the file is close-on-exec, so that an editor
+// the bridge starts does not hold it on.
 func Lock(path string) (release func(), ok bool, err error) {
 	noop := func() {}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -216,12 +213,11 @@ func Running(path string) bool {
 // (stopWait), and then after SIGKILL (killWait).
 var stopWait, killWait = 3 * time.Second, 2 * time.Second
 
-// Stop ends the bridge holding the lock at path and waits for it to let
-// go: SIGTERM (and SIGCONT, for one that was stopped) to the PID in the
-// file, only while the lock is held and only if that process has the
-// lock file open (it is the bridge, not a PID used anew); then, if it
-// still holds it after stopWait (hung), SIGKILL to it and its ssh (its
-// process group, if it leads one). No bridge is no error.
+// Stop ends the bridge holding the lock at path and waits for it to let go:
+// SIGTERM (and SIGCONT, for one that was stopped), after stopWait SIGKILL to
+// it and its ssh (its process group, if it leads one). Only if the PID in the
+// file has the lock file open: else it is a PID used anew. No bridge is no
+// error.
 func Stop(path string) error {
 	deadline := time.Now().Add(stopWait)
 	signaled, killed := false, false
@@ -335,11 +331,9 @@ func procStopped(pid int) bool { return hostproc.Stopped(pid) }
 // before it was ready.
 var ErrGone = errors.New("the bridge ended before it was ready")
 
-// WaitReady waits up to timeout for the bridge at path to be Ready.
-// exited, closed once the bridge process the caller started is gone,
-// ends it early unless another bridge holds the lock; nil: none started,
-// it waits for the one holding the lock, and ends early once none does.
-// Either early end is ErrGone.
+// WaitReady waits up to timeout for the bridge at path to be Ready. exited,
+// closed once the bridge process the caller started is gone (nil: none
+// started), ends it early with ErrGone unless another bridge holds the lock.
 func WaitReady(path string, timeout time.Duration, exited <-chan struct{}) error {
 	deadline := time.Now().Add(timeout)
 	started := exited != nil

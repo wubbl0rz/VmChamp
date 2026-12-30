@@ -4,9 +4,12 @@ package e2e
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -17,6 +20,10 @@ import (
 
 // statusBound is a generous bound on status with a running machine (~0.3s typical).
 const statusBound = 3 * time.Second
+
+// calmWait is how long TestStatusFast waits for a host with a free CPU: on a
+// busy one status took 4 to 8 s for the load alone.
+const calmWait = 10 * time.Minute
 
 // TestStatusFast: status with a running machine (vm closed, container
 // filtered) is fast and shows only the project; self status has the
@@ -44,22 +51,28 @@ func TestStatusFast(t *testing.T) {
 			if !st.step("start", func(t *testing.T) { m.start(t, buildTimeout) }) {
 				return
 			}
-			st.check("status", func(t *testing.T) {
+			st.check("time", func(t *testing.T) {
+				if load := waitCalm(calmWait); load != "" {
+					t.Skipf("no free CPU for %v (load %s, %d CPUs): a time says nothing", calmWait, load, runtime.NumCPU())
+				}
 				var times []time.Duration
-				var out string
 				for range 3 {
 					t0 := time.Now()
-					o, err := m.run(t, cmdTimeout, "status")
-					times = append(times, time.Since(t0))
-					if err != nil {
+					if o, err := m.run(t, cmdTimeout, "status"); err != nil {
 						t.Errorf("status: %v\n%s", err, indent(o))
 					}
-					out = o
+					times = append(times, time.Since(t0))
 				}
 				slices.Sort(times)
 				t.Logf("%s status: %v (median of %v)", b, times[1].Round(time.Millisecond), times)
 				if times[1] > statusBound {
 					t.Errorf("status took %v (median), want under %v", times[1], statusBound)
+				}
+			})
+			st.check("status", func(t *testing.T) {
+				out, err := m.run(t, cmdTimeout, "status")
+				if err != nil {
+					t.Errorf("status: %v\n%s", err, indent(out))
 				}
 				// Keywords only (wording: cmd/vmchamp's tests). In closed a
 				// leak would make the isolation line an error.
@@ -105,6 +118,24 @@ func TestStatusFast(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// waitCalm waits until the host's load is below its number of CPUs, at most
+// max: "" then, else the last load.
+func waitCalm(max time.Duration) string {
+	for end := time.Now().Add(max); ; time.Sleep(5 * time.Second) {
+		b, err := os.ReadFile("/proc/loadavg")
+		if err != nil {
+			return "" // not known: measure
+		}
+		one, _, _ := strings.Cut(string(b), " ")
+		if l, err := strconv.ParseFloat(one, 64); err != nil || l < float64(runtime.NumCPU()) {
+			return ""
+		}
+		if time.Now().After(end) {
+			return one
+		}
 	}
 }
 

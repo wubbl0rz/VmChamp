@@ -7,23 +7,22 @@ import (
 	"slices"
 )
 
-// Network is the guest network of one machine: an IPv4 /24 whose .1 is
-// netd (gateway, DNS, DHCP), .15 the guest, .254 the host's 127.0.0.1
-// (with Config.HostAlias). Each netd has its own: nothing of it is on
-// the host, so machines may share one.
+// Network is the guest network of one machine: an IPv4 /24 whose .1 is netd
+// (gateway, DNS, DHCP), .15 the guest, .254 the host's 127.0.0.1 (with
+// Config.HostAlias). Nothing of it is on the host, so machines may share one.
 type Network struct{ Subnet netip.Prefix }
 
 // Default is QEMU's user network, the network unless it clashes with the
 // host's (Choose).
 var Default = Network{Subnet: netip.MustParsePrefix("10.0.2.0/24")}
 
-// Candidates are the networks Choose tries, in order: Default, the /24s
-// after it (a host in a vmchamp machine or behind VirtualBox's NAT is on
-// 10.0.2.0/24, VirtualBox's further adapters on 10.0.3, 10.0.4), then two
-// of 172.16.0.0/16 for a host routing all of 10/8 (a VPN). Left out on
-// purpose, since a network made on the host later is not seen: Docker's
-// and Podman's default pools, 192.168.x LANs and host-only nets,
-// Kubernetes' usual ranges, CGNAT/Tailscale (100.64.0.0/10).
+// Candidates are the networks Choose tries, in order: Default, the /24s after
+// it (a host in a vmchamp machine or behind VirtualBox's NAT is on
+// 10.0.2.0/24, VirtualBox's further adapters on 10.0.3, 10.0.4), then two of
+// 172.16.0.0/16 for a host routing all of 10/8 (a VPN). Left out on purpose,
+// since a network made on the host later is not seen: Docker's and Podman's
+// default pools, 192.168.x LANs and host-only nets, Kubernetes' usual ranges,
+// CGNAT/Tailscale (100.64.0.0/10).
 var Candidates = []Network{
 	Default,
 	{netip.MustParsePrefix("10.0.3.0/24")},
@@ -76,10 +75,10 @@ func (w Network) Broadcast() netip.Addr { return w.host(255) }
 // Contains tells whether a is in w.
 func (w Network) Contains(a netip.Addr) bool { return w.Or().Subnet.Contains(a) }
 
-// Choose is the network for a machine on a host with the networks
-// taken (HostNetworks): prev (its network so far) if that is valid and
-// overlaps none of them, so that it stays across starts, else the first
-// of Candidates that overlaps none; ok false if all do (Default then).
+// Choose is the network for a machine on a host with the networks taken: prev
+// if that is valid and overlaps none of them, so that it stays across starts,
+// else the first of Candidates that overlaps none; ok false if all do
+// (Default then).
 func Choose(prev Network, taken []netip.Prefix) (_ Network, ok bool) {
 	free := func(w Network) bool {
 		return !slices.ContainsFunc(taken, func(p netip.Prefix) bool { return p.Overlaps(w.Subnet) })

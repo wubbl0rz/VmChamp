@@ -11,10 +11,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The setting arch: the machine's architecture, a GOARCH of plan.Arches.
-// The host's is the default and is saved as none (""); another is
-// emulated (engine.Emulated), experimental: an arm64 vm on an amd64 Linux
-// host, by QEMU's TCG, for testing arm64 builds.
+// The setting arch: the machine's architecture, a GOARCH of plan.Arches. The
+// host's is the default, saved as none (""); another is emulated
+// (engine.Emulated), experimental, for testing arm64 builds.
 
 // emulatedVM is engine.EmulatedVMReason; a var for tests.
 var emulatedVM = engine.EmulatedVMReason

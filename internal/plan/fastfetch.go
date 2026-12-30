@@ -10,13 +10,11 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The login greeting: fastfetch in vmchamp's colors with the logo of the
-// day (greetLogo), the same on every distro; a user's own fastfetch config
-// wins. Setup writes the logos and their configs into FastfetchDir at every
-// start, as the title underline is a gradient as long as user@host
-// (fastfetch's own separator cannot color each character): LOGO.txt, and
-// LOGO.jsonc and LOGO-light.jsonc for a dark and a light terminal. The
-// login picks one by its date.
+// The login greeting: fastfetch in vmchamp's colors with the logo of the day,
+// on every distro; a user's own fastfetch config wins. Setup writes the logos
+// and their configs into FastfetchDir at every start, as the title underline
+// is a gradient as long as user@host (fastfetch's own separator cannot color
+// each character).
 const FastfetchDir = "/etc/vmchamp/fastfetch"
 
 // fastfetchUserConfigs are where fastfetch looks for configs not vmchamp's;
@@ -156,12 +154,10 @@ func fastfetchSetup(m Machine) []string {
 	return append(lines, `chmod 644 `+FastfetchDir+`/*`)
 }
 
-// fastfetchScript (POSIX sh, for any login shell) greets once per ssh
-// session with a terminal, not in tmux. Only interactive shells count:
-// RHEL's /etc/bashrc sources profile.d into /dev/null for the bash -c start
-// runs before the login shell, which would otherwise eat the greeting.
-// The config is the logo of the day's (greetLogoPick) in dir, its logo
-// the one with the week's dots (greetDotsFile) when that file is there.
+// fastfetchScript (POSIX sh, for any login shell) greets once per ssh session
+// with a terminal, not in tmux. Only interactive shells count: RHEL's
+// /etc/bashrc sources profile.d into /dev/null for the bash -c start runs
+// before the login shell, which would otherwise eat the greeting.
 func fastfetchScript(infoFile, themeFile, dir string, userConfigs []string) string {
 	q := make([]string, len(userConfigs))
 	for i, c := range userConfigs {

@@ -1,10 +1,10 @@
 package settings
 
-// Setup templates: settings of a project and its network rules under a
-// name, to start another project from (vmchamp setup --from NAME). A file
-// per template, the user's in project.TemplatesDir, vmchamp's embedded,
-// both read by ParseTemplate. Applying one is setup KEY=VALUE with the
-// template's keys (Pairs): no link stays but the name in the settings.
+// Setup templates: settings of a project and its network rules under a name,
+// to start another project from (vmchamp setup --from NAME): the user's in
+// project.TemplatesDir, vmchamp's embedded. Applying one is setup KEY=VALUE
+// with the template's keys (Pairs): no link stays but the name in the
+// settings.
 
 import (
 	"cmp"
@@ -202,10 +202,9 @@ func (t *Template) parseKey(k string, val any) error {
 	return nil
 }
 
-// Pairs are the KEY=VALUE for setup of the template with those of over
-// (the user's) in place of its own. A key of the template that only goes
-// with what over changed is left out: a vm's with another backend, the GPU
-// memory with gpu=off.
+// Pairs are the KEY=VALUE for setup of the template with those of over (the
+// user's) in place of its own. A key of the template that does not go with
+// over is left out: a vm's with another backend, the GPU memory with gpu=off.
 func (t *Template) Pairs(over []string) []string {
 	given := map[string]string{}
 	for _, a := range over {

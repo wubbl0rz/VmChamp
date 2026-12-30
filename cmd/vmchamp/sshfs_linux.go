@@ -48,10 +48,10 @@ func readMountInfo() (string, error) {
 	return string(b), err
 }
 
-// runSSHFS runs sshfs (argv) until the mount is there; sshfs then goes
-// on in the background. Its output goes to a file, not a pipe: the ssh
-// it starts keeps the stream open as long as the mount lives, so a pipe
-// would never end. What it said is the error's text (sshfsSaid).
+// runSSHFS runs sshfs (argv) until the mount is there; sshfs then goes on in
+// the background. Its output goes to a file, not a pipe: the ssh it starts
+// keeps the stream open as long as the mount lives, so a pipe would never
+// end.
 func runSSHFS(argv []string) error {
 	log, err := os.CreateTemp("", "vmchamp-sshfs-*.log")
 	if err != nil {

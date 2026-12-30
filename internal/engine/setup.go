@@ -2,13 +2,10 @@ package engine
 
 import "github.com/wubbl0rz/VmChamp/internal/plan"
 
-// SetupLabel names the setup (project.SetupID) a machine belongs to, as
-// its ssh entries' subdir and AuthDir do: setup-<12 hex digits>. The
-// default setup's machines have none. One engine and one user's runtime
-// dir hold the machines of every setup of that user (VMCHAMP_DIR, a
-// test's): each lists, starts, stops and removes only its own (OwnSetup),
-// and their names differ too (project.Project.VM), so each can have a
-// machine of the same name, such as the login machine auth. Base images
+// SetupLabel names the setup (project.SetupID) a machine belongs to:
+// setup-<12 hex digits>; the default setup's machines have none. One engine
+// and one user's runtime dir hold the machines of every setup of that user:
+// each lists, starts, stops and removes only its own (OwnSetup). Base images
 // carry it too (plan.BaseDockerfile), and the layers on them by FROM.
 const SetupLabel = plan.SetupLabel
 

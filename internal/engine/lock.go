@@ -22,17 +22,17 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// Engine names an engine lock: runs on the same engine take turns, in
-// the order they came (LockFile); runs on different engines do not wait.
+// Engine names an engine lock: runs on the same engine take turns, in the
+// order they came (LockFile); runs on different engines do not wait.
 //
 //   - HostEngine: one per host daemon (EngineID), since a build moves and
 //     removes base image tags there.
-//   - EngineQBuilder: builds hold it shared (lockShared); starting,
-//     stopping and removing the builder take it exclusive.
+//   - EngineQBuilder: builds hold it shared (lockShared); starting, stopping
+//     and removing the builder take it exclusive.
 //
 // Lock order is always base (LockBase), then host engine, then
-// EngineQBuilder (as LockAll does), so two runs never deadlock. The vm
-// backend releases HostEngine before taking EngineQBuilder (MakeVMBase).
+// EngineQBuilder, so two runs never deadlock. The vm backend releases
+// HostEngine before taking EngineQBuilder (MakeVMBase).
 type Engine string
 
 const (
@@ -87,10 +87,9 @@ func Lock(ctx context.Context, log io.Writer, e Engine) (unlock func(), err erro
 	})
 }
 
-// LockBase takes the lock of owner's bases (user, distro, kind, variant:
-// what a new base replaces), before any engine lock. Held while looking
-// for, building and recording the base, so two runs never build the same
-// base or remove each other's tags; other bases build in parallel.
+// LockBase takes the lock of owner's bases (user, distro, kind, variant),
+// before any engine lock. Held while looking for, building and recording the
+// base, so two runs never build the same base or remove each other's tags.
 func LockBase(ctx context.Context, log io.Writer, owner, distro string) (unlock func(), err error) {
 	dir, err := lockDir()
 	if err != nil {
@@ -223,12 +222,11 @@ var lockSeq atomic.Int64
 
 // LockFile takes an exclusive flock on path (created if needed), waiting
 // until ctx ends, and returns the unlock. The file is close-on-exec so
-// children do not keep the lock; while held it names the holder
-// (HolderText).
+// children do not keep the lock; while held it names the holder (HolderText).
 //
-// Waiters go in arrival order via a ticket queue (takeTicket): without
-// it, whoever polls first wins and a run could starve. waiting (may be
-// nil) is called when waiting starts and when the holder changes.
+// Waiters go in arrival order via a ticket queue (takeTicket): without it a
+// run could starve. waiting (may be nil) is called when waiting starts and
+// when the holder changes.
 func LockFile(ctx context.Context, path string, waiting func(ahead int)) (unlock func(), err error) {
 	f, _, err := lockFileHow(ctx, path, syscall.LOCK_EX, nil, waiting)
 	if err != nil {
@@ -242,10 +240,9 @@ func LockFile(ctx context.Context, path string, waiting func(ahead int)) (unlock
 	}, nil
 }
 
-// lockFileHow waits in the queue for flock how (LOCK_EX or LOCK_SH) on
-// path and returns the locked file; closing it unlocks. When its turn
-// comes but how is not available, alt(f) may take another flock instead
-// (byAlt is then true).
+// lockFileHow waits in the queue for flock how (LOCK_EX or LOCK_SH) on path
+// and returns the locked file; closing it unlocks. When its turn comes but
+// how is not available, alt(f) may take another flock instead (byAlt).
 func lockFileHow(ctx context.Context, path string, how int, alt func(f *os.File) bool, waiting func(ahead int)) (_ *os.File, byAlt bool, _ error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, false, err
@@ -328,10 +325,9 @@ func isAt(f *os.File, path string) bool {
 	return err == nil && os.SameFile(fi, at)
 }
 
-// RemoveLock removes the lock file at path unless it is held (held is
-// true then: removing it would let a second run lock a new file). It
-// removes while flocked, and lockers recheck with isAt, so no one ends up
-// holding the removed file.
+// RemoveLock removes the lock file at path unless it is held (held): a second
+// run would lock a new file. It removes while flocked, and lockers recheck
+// with isAt, so no one ends up holding the removed file.
 func RemoveLock(path string) (held bool, err error) {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {

@@ -11,17 +11,14 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/popup"
 )
 
-// popupShowWait is how long an osascript dialog may fail before Popup
-// takes it as shown: osascript says nothing while the dialog is up, and
-// one that cannot show (no GUI session: "No user interaction allowed")
-// fails at once. popupTimeout is how long the dialog waits for the user.
+// popupShowWait is how long an osascript dialog may fail before Popup takes
+// it as shown: osascript says nothing while the dialog is up, and one that
+// cannot show (no GUI session) fails at once.
 var popupShowWait, popupTimeout = 1500 * time.Millisecond, 5 * time.Minute
 
-// popupScript is the dialog of a popup: display dialog of Standard
-// Additions, which osascript shows itself (no System Events, no
-// Automation prompt), brought to the front, with one button, OK, as the
-// Linux window has. Title, text and timeout come as argv, never inside
-// the script. It prints "gave up" or "button:LABEL".
+// popupScript is the dialog of a popup: Standard Additions' display dialog
+// (no System Events, no Automation prompt). Title, text and timeout come as
+// argv, never inside the script. It prints "gave up" or "button:LABEL".
 var popupScript = []string{
 	"on run argv",
 	"activate",
@@ -31,12 +28,10 @@ var popupScript = []string{
 	"end run",
 }
 
-// Popup shows body (NoticeText's) from machine, label (NoticeLabel's)
-// in the title, as a dialog of osascript with one button, OK. It is
-// NoticePopup once osascript runs popupShowWait without failing (or
-// ended with an answer before), else NoticeNone and why; done gets what
-// the user did once the dialog is gone (or after popupTimeout). One
-// dialog per machine at a time: while one is open another is a
+// Popup shows body (NoticeText's) from machine, label in the title, as a
+// dialog of osascript with one button, OK. It is NoticePopup once osascript
+// runs popupShowWait without failing, else NoticeNone and why; done gets what
+// the user did. One dialog per machine at a time: another meanwhile is a
 // NoticeNone.
 func (d *Desktop) Popup(machine, label, body string, done func(result string)) (way, why string) {
 	d.popMu.Lock()

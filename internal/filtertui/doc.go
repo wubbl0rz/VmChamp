@@ -1,8 +1,7 @@
-// Package filtertui is vmchamp filter's full-screen view (Bubble Tea):
-// a project's rules on one side, what its network refused (live) on the
-// other. Changes are staged and written only on Ctrl+S, keeping every
-// other line of the file. Model needs no terminal; cmd/vmchamp hands it
-// an Env for the files and the blocks.
+// Package filtertui is vmchamp filter's full-screen view (Bubble Tea): a
+// project's rules on one side, what its network refused (live) on the other.
+// Changes are staged and written only on Ctrl+S. Model needs no terminal;
+// cmd/vmchamp hands it an Env for the files and the blocks.
 package filtertui
 
 import (
@@ -54,10 +53,10 @@ func ruleWord(s string) bool {
 	return strings.HasPrefix(l, "allow ") || strings.HasPrefix(l, "deny ")
 }
 
-// load reads the items of a rules file b (srcs: the groups its rules
-// may use). A line "# allow …" whose rule reads is an
-// off rule (as the suggestions of a new file are written); a line
-// starting with allow or deny that does not read stays, with its error.
+// load reads the items of a rules file b (srcs: the groups its rules may
+// use). A line "# allow …" whose rule reads is an off rule (as the
+// suggestions of a new file are written); one starting with allow or deny
+// that does not read stays, with its error.
 func load(b []byte, srcs []egress.GroupSource) []Item {
 	rs, errs := egress.Parse(b, srcs)
 	byLine := map[int]egress.Rule{}
@@ -114,13 +113,11 @@ func splitLines(b []byte) []string {
 	return strings.Split(s, "\n")
 }
 
-// build is the rules file b (as read) with the rows items instead of the
-// rows it had: a row that stays keeps its line (written anew only if it
-// changed), rows that went lose theirs, rows moved fill the lines of the
-// rows kept in their new order, a new row goes right after the row above
-// it (before the first if it is on top; at the end of the file if there
-// is none). Every other line stays as it is. read are the rows as read
-// from b.
+// build is the rules file b with the rows items instead of the rows read from
+// it: a row that stays keeps its line (written anew only if it changed), rows
+// moved fill the lines of the rows kept in their new order, a new row goes
+// right after the row above it (at the end of the file if there is none).
+// Every other line stays.
 func build(b []byte, read, items []Item) []byte {
 	lines := splitLines(b)
 	var slots []int

@@ -22,8 +22,7 @@ import (
 )
 
 // A container machine is a container of the host's engine (Docker, or Podman
-// via its Docker API) made from the base image, booting systemd like a VM.
-// VM-only things (own disk size, nested virtualization) are not offered. It
+// via its Docker API) made from the base image, booting systemd like a VM. It
 // never has an engine network (NetworkMode none); in internet, all and
 // filtered it is on netd's network like a vm (containernet.go).
 
@@ -37,12 +36,11 @@ const dockerStopTimeout = 30
 // gets (sudo inherits it all): with it, root could mount its own /proc and
 // write host sysctls (kernel.core_pattern), or a cgroup v1 hierarchy with a
 // release_agent. But Docker mounts the private cgroup tree read-only unless
-// privileged (only Podman mounts it writable for an init), and systemd needs
-// it writable. So containerInit waits until startContainer has run bootMounts
-// via `docker exec --privileged`: one short-lived process with the capability
-// that remounts the tree and exits before systemd starts. It is vmchamp's
-// static binary from a read-only volume, not the machine's (containerboot.go).
-// A container started otherwise (docker start) gives up after a minute.
+// privileged, and systemd needs it writable. So containerInit waits until
+// startContainer has run bootMounts via `docker exec --privileged`: one
+// short-lived process that remounts the tree and exits before systemd starts
+// (containerboot.go). A container started otherwise (docker start) gives up
+// after a minute.
 
 // bootReady is written by bootMounts; /run is a fresh tmpfs at every start.
 const bootReady = "/run/vmchamp-booted"
@@ -52,7 +50,8 @@ const bootReady = "/run/vmchamp-booted"
 // skipped, but older systemd (Alma 8's 239) fails PrivateNetwork= units
 // instead, hence the drop-in. The base has an empty machine ID, so each
 // container writes its own into its layer: without one systemd mounts a
-// transient one and dbus-broker fails. Podman's systemd mode handles that itself.
+// transient one and dbus-broker fails. Podman's systemd mode handles that
+// itself.
 var containerInit = []string{"sh", "-c", "i=0; while [ ! -e " + bootReady + " ]; do " +
 	"i=$((i+1)); if [ $i -gt 600 ]; then echo 'vmchamp: not started by vmchamp start, giving up' >&2; exit 1; fi; sleep 0.1; done; " +
 	"grep -qx '[0-9a-f]\\{32\\}' /etc/machine-id 2>/dev/null || systemd-machine-id-setup >/dev/null 2>&1; " +
@@ -131,10 +130,9 @@ func dockerClient(ctx context.Context) (*docker.Client, error) {
 	return cli, nil
 }
 
-// DockerMachines returns vmchamp's containers on every known engine
-// (KnownEndpoints), each with its Engine set; the error is the run's engine's
-// only (none without an engine). Engines are asked in parallel, so one that
-// hangs costs at most otherEngineTimeout.
+// DockerMachines returns vmchamp's containers on every known engine, each
+// with its Engine set; the error is the run's engine's only. Engines are
+// asked in parallel, so one that hangs costs at most otherEngineTimeout.
 func DockerMachines(ctx context.Context) ([]Machine, error) {
 	if _, ok := ctx.Value(endpointKey{}).(Endpoint); ok {
 		ms, err := dockerMachinesOn(ctx) // only the engine asked for
@@ -320,10 +318,10 @@ func securityKind(opts []string) (rootless, selinux, apparmor bool) {
 	return rootless, selinux, apparmor
 }
 
-// selinuxOpt: container_t would deny rootless Podman's /dev/net/tun
-// (tun_tap_device_t), the /work and home binds (user_home_t, user_tmp_t;
-// relabeling with :z would change the user's host files) and Docker's remount
-// of /sys/fs/cgroup (cgroup_t). Seccomp, no CAP_SYS_ADMIN and the namespaces still apply.
+// selinuxOpt: container_t would deny rootless Podman's /dev/net/tun, the
+// /work and home binds (relabeling with :z would change the user's host
+// files) and Docker's remount of /sys/fs/cgroup. Seccomp, no CAP_SYS_ADMIN
+// and the namespaces still apply.
 const selinuxOpt = "label=disable"
 
 // EngineNotes are status's notes on the engine's host: the tun device
@@ -376,9 +374,9 @@ func selinuxNote(k engineKind) string {
 
 // apparmorNote: Docker machines run unconfined on AppArmor hosts, as
 // docker-default denies mount even to bootMounts' privileged exec (an exec
-// always gets the container's profile) and loading our own profile needs host
-// root. Its other denials (/proc/sys, /sys writes, cross-profile ptrace) are
-// mostly covered by Docker's masked/read-only paths and no CAP_SYS_ADMIN.
+// always gets the container's profile) and loading our own needs host root.
+// Its other denials are mostly covered by Docker's masked/read-only paths and
+// no CAP_SYS_ADMIN.
 func apparmorNote(k engineKind) string {
 	if !k.apparmor || k.podman {
 		return ""
@@ -388,8 +386,7 @@ func apparmorNote(k engineKind) string {
 
 // rootfulNote: on a rootful engine root in a machine is root on the host's
 // /work and home files (setuid files included), and an escape lands as host
-// root. A machine without sudo has no root. Not where root is no host
-// root (rootIsHostRoot: macOS).
+// root. Not without sudo, nor where root is no host root (rootIsHostRoot).
 func rootfulNote(k engineKind) string {
 	if k.rootless || !rootIsHostRoot(hostOS) {
 		return ""
@@ -419,10 +416,10 @@ func kindOf(cli *docker.Client) (engineKind, error) {
 	return k, nil
 }
 
-// podmanStorageMount is an anonymous volume (removed with the machine) for the
-// podman feature's rootless storage: Podman's overlay driver cannot stack on
-// the engine's overlayfs root, and there is no /dev/fuse for fuse-overlayfs.
-// It starts with the image's content there.
+// podmanStorageMount is an anonymous volume (removed with the machine) for
+// the podman feature's rootless storage: Podman's overlay driver cannot stack
+// on the engine's overlayfs root, and there is no /dev/fuse for
+// fuse-overlayfs.
 var podmanStorageMount = docker.HostMount{Type: "volume", Target: plan.PodmanStorageDir}
 
 // dockerConfig is the container of machine o on an engine of kind k: systemd
@@ -524,9 +521,9 @@ func dockerConfig(o UpOptions, k engineKind) (docker.CreateContainerOptions, err
 	} else {
 		// No CAP_SYS_ADMIN: bootMounts mounts what systemd needs.
 		conf.Entrypoint = containerInit
-		// Docker's AppArmor profile denies mount even to bootMounts' privileged exec
-		// (it gets the container's profile), and Docker's default seccomp allows mount
-		// only with the capability. Our profile (machineSeccomp) allows mount and
+		// Docker's AppArmor profile denies mount even to bootMounts'
+		// privileged exec, and Docker's default seccomp allows it only with
+		// the capability. Our profile (machineSeccomp) allows mount and
 		// denies vsock; without the capability mount fails anyway.
 		if k.seccomp == "" {
 			return docker.CreateContainerOptions{}, errors.New("no seccomp profile for Docker")
@@ -647,10 +644,10 @@ func containerMemMiB(total int64) int {
 // followHost can change both (raising memory above memory+swap is refused).
 func memSwapOf(mem int64) int64 { return 2 * mem }
 
-// limitsUpdate is the engine update (Memory, MemorySwap, PidsLimit) that makes
-// a container's limits follow the host now, nil if none. Memory is left alone
-// without a memory controller or known host memory. Podman's /tmp size is
-// fixed at create; on Docker container-boot sizes it at each start.
+// limitsUpdate is the engine update that makes a container's limits follow
+// the host now, nil if none. Memory is left alone without a memory controller
+// or known host memory. Podman's /tmp size is fixed at create; on Docker
+// container-boot sizes it at each start.
 func limitsUpdate(hc *docker.HostConfig, k engineKind) map[string]int64 {
 	var have docker.HostConfig
 	if hc != nil {
@@ -912,11 +909,10 @@ func bootExec(ctx context.Context, cli *docker.Client, name string, cmd []string
 	return nil
 }
 
-// cgroupTakeover gives the machine's cgroup root to root. Rootless Podman with
-// keep-id gives it to the host user, who is the machine user: without sudo it
-// could move root's processes (sshd, logind, the tap client) into its own
-// cgroup and freeze or kill them, or kill the machine (cgroup.kill). The
-// cgroups below are systemd's. A no-op on Docker and rootful Podman.
+// cgroupTakeover gives the machine's cgroup root to root. Rootless Podman
+// with keep-id gives it to the machine user: without sudo it could move
+// root's processes (sshd, logind, the tap client) into its own cgroup and
+// freeze or kill them. A no-op on Docker and rootful Podman.
 var cgroupTakeover = []string{"sh", "-c", "chown 0:0 /sys/fs/cgroup /sys/fs/cgroup/*"}
 
 // takeCgroup runs before netd and any login, so no user process exists yet.
@@ -1172,9 +1168,9 @@ func NetworkMode(ctx context.Context, name string) (string, error) {
 }
 
 // Stats asks the engine in parallel what the running containers use, with CPU
-// relative to the machine's CPUs. Podman reports the container's first
-// process's cgroup, which systemd leaves as init.scope, so on Podman the
-// machine's cgroup tree is read instead (cgroupSample).
+// relative to the machine's CPUs. Podman reports the cgroup of the
+// container's first process, which systemd leaves as init.scope, so on Podman
+// the machine's cgroup tree is read instead.
 func (b DockerBackend) Stats(ctx context.Context, names []string) map[string]Usage {
 	ctx = b.bind(ctx)
 	out := map[string]Usage{}
