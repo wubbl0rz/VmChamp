@@ -11,7 +11,8 @@ import (
 
 // Each setup's Include line goes on top of ~/.ssh/config, whatever the
 // order (the aliases differ, so none needs to come first), and comes out
-// alone again; the user's lines stay.
+// alone again, the others' and the user's lines staying; no line counts as
+// another setup's.
 func TestIncludeSetups(t *testing.T) {
 	home := t.TempDir()
 	a, b := SetupOf(home, "/var/tmp/a/config"), SetupOf(home, "/var/tmp/b/config")
@@ -20,9 +21,13 @@ func TestIncludeSetups(t *testing.T) {
 	mine := "# my hosts\nHost x\n  User y\n"
 	os.MkdirAll(filepath.Dir(cfg), 0o700)
 	os.WriteFile(cfg, []byte(mine), 0o600)
-	for _, w := range []string{a.Include, IncludeLine, b.Include} {
-		if _, err := EnsureInclude(home, w); err != nil {
-			t.Fatal(err)
+	all := []string{a.Include, IncludeLine, b.Include}
+	for _, w := range all {
+		if IncludeOf("", read(), w) != IncludeMissing {
+			t.Errorf("%s seen in:\n%s", w, read())
+		}
+		if added, err := EnsureInclude(home, w); err != nil || !added {
+			t.Fatalf("add %s: %v %v", w, added, err)
 		}
 	}
 	for _, w := range []string{IncludeLine, a.Include, b.Include} {
@@ -33,9 +38,14 @@ func TestIncludeSetups(t *testing.T) {
 	if !strings.HasSuffix(read(), mine) {
 		t.Errorf("the user's lines changed:\n%s", read())
 	}
-	for _, w := range []string{a.Include, IncludeLine, b.Include} {
+	for i, w := range all {
 		if ok, err := RemoveInclude(home, w); err != nil || !ok {
 			t.Fatalf("remove %s: %v %v", w, ok, err)
+		}
+		for j, o := range all {
+			if HasInclude("", read(), o) != (j > i) {
+				t.Errorf("after removing %s: %s there is %v:\n%s", w, o, j <= i, read())
+			}
 		}
 	}
 	if read() != mine {
