@@ -24,6 +24,7 @@ func TestKernelLine(t *testing.T) {
 	}{
 		{waits, true, false, "6.1 · 6.2 after stop and start"},
 		{waits, false, false, "6.1 · 6.2 at the next start"},
+		{engine.KernelInfo{Now: "6.1", Next: "6.2", Late: true}, true, false, "6.1 · 6.2 after stop and start, once more"},
 		{engine.KernelInfo{Now: "6.1"}, true, false, ""},
 		{engine.KernelInfo{Now: "6.1"}, true, true, "6.1"},
 		{engine.KernelInfo{}, true, true, ""},

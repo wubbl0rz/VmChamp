@@ -239,7 +239,7 @@ func TestBootFallsBack(t *testing.T) {
 	dir := kernelDir(t)
 	got := kernelBoots(t, dir, func(r string) error {
 		if r == "2.0" {
-			return kernelFailure{errors.New("no login in 2m0s")}
+			return kernelFailure{errors.New("exited while it booted")}
 		}
 		return nil
 	})
@@ -266,6 +266,39 @@ func TestBootFallsBack(t *testing.T) {
 	g.Made = 2
 	if take, _ := k.wants(dir, "amd64", g); !take {
 		t.Error("made anew, it is not taken")
+	}
+}
+
+// Out of time alone may be a busy host: one more start, then it is given up.
+func TestBootLate(t *testing.T) {
+	for _, second := range []error{nil, kernelFailure{lateLogin{errors.New("no login in 2m0s")}}} {
+		dir := kernelDir(t)
+		n := 0
+		got := kernelBoots(t, dir, func(r string) error {
+			if r != "2.0" {
+				return nil
+			}
+			if n++; n == 1 {
+				return kernelFailure{lateLogin{errors.New("no login in 2m0s")}}
+			}
+			return second
+		})
+		for i := range 3 {
+			if err := vmBootKernel(t.Context(), io.Discard, dir, &vmState{}); err != nil {
+				t.Fatal(err)
+			}
+			if k := loadVMKernels(dir); i == 0 && (k.Next == nil || !k.Next.Late || k.Failed != nil || kernelDirs(dir) != 1) {
+				t.Errorf("after the first: %+v", k)
+			}
+		}
+		k := loadVMKernels(dir)
+		want := "2.0 1.0 2.0 2.0"
+		if second != nil {
+			want = "2.0 1.0 2.0 1.0 1.0"
+		}
+		if s := strings.Join(*got, " "); s != want || k.Next != nil || (k.Failed != nil) != (second != nil) || (k.Now != nil && k.Now.Late) {
+			t.Errorf("booted %s, want %s: %+v", s, want, k)
+		}
 	}
 }
 

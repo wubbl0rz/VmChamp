@@ -757,8 +757,13 @@ func waitLogin(ctx context.Context, name string, pid int, t *SSHTarget, timeout 
 	case bootCtx.Err() != nil:
 		return fmt.Errorf("%s: %s exited while it booted%s%s", name, hyper.name(), logTail(filepath.Join(run, hyper.errFile())), logTail(console))
 	}
-	return fmt.Errorf("%s: %w%s", name, err, logTail(console))
+	return lateLogin{fmt.Errorf("%s: %w%s", name, err, logTail(console))}
 }
+
+// lateLogin: the vm runs, but no login came in time.
+type lateLogin struct{ error }
+
+func (e lateLogin) Unwrap() error { return e.error }
 
 // vmTarget is s's sshd as root with RootKey, via netd's forward or vsock:
 // vmchamp never relies on the user's sudo, which a machine may lack.

@@ -121,6 +121,10 @@ func vmDistro(t *testing.T, d *plan.Distro, base *string) {
 				t.Parallel()
 				cloneStory(t, "vm", d, deadline)
 			})
+			t.Run("kernel", func(t *testing.T) {
+				t.Parallel()
+				kernelStory(t, d, deadline, host)
+			})
 		}
 	})
 }

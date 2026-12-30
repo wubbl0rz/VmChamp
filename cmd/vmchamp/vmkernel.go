@@ -84,6 +84,8 @@ func kernelStarted(t *ui.Task, p *project.Project, m *engine.Machine, before eng
 	now := engine.KernelOf(m)
 	switch {
 	case before.Next == "":
+	case now.Next == before.Next && now.Late:
+		t.Warn("%s", "the kernel "+now.Next+" did not get to a login in 2 minutes, started with "+now.Now+" · the next start tries it once more")
 	case now.Next == "" && now.Failed == before.Next && now.Now == before.Now:
 		t.Warn("%s", kernelFailedText(now)+ui.Aside(now.Console))
 	case now.Next == "" && now.Now != before.Now:
@@ -116,6 +118,9 @@ func kernelLine(i engine.KernelInfo, running, verbose bool) string {
 		when := " at the next start"
 		if running {
 			when = " after stop and start"
+		}
+		if i.Late {
+			when += ", once more"
 		}
 		return i.Now + ui.Aside(i.Next+when)
 	}

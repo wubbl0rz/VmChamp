@@ -124,6 +124,9 @@ type vmKernel struct {
 	// Tries counts boots of a Next that were cut off (Ctrl+C, a host that
 	// went down): their end is not known.
 	Tries int `json:"tries,omitempty"`
+	// Late: a boot of this Next ran out of time, which a busy host does to a
+	// good kernel too. It gets one more start.
+	Late bool `json:"late,omitempty"`
 }
 
 // is tells whether k is the kernel g, made at the same time.
@@ -194,6 +197,7 @@ func (k vmKernels) now(dir string) (kernel, initrd string) {
 type KernelInfo struct {
 	Now     string // the release it runs, or ran last
 	Next    string // the one of its next start
+	Late    bool   // Next ran out of time once
 	Failed  string // one that got to no login or was refused
 	Refused string // why, if refused
 	Console string // else that boot's console
@@ -220,7 +224,7 @@ func KernelOf(m *Machine) KernelInfo {
 		i.Now = kernelRelease(filepath.Join(dir, vmKernelFile), MachineArch(s.Arch))
 	}
 	if _, _, ok := k.Next.files(dir); ok {
-		i.Next = k.Next.Release
+		i.Next, i.Late = k.Next.Release, k.Next.Late
 	}
 	if k.Failed != nil {
 		i.Failed, i.Refused = k.Failed.Release, k.Failed.Refused
@@ -245,8 +249,9 @@ var bootVM = vmBoot
 
 // vmBootKernel boots s with the kernel that waits for this start, if there is
 // one, else with the one that worked. A waiting kernel that gets to a login
-// becomes the one that worked. One that does not is given up for good, and
-// the same call boots the one that worked; if that one fails as well, the
+// becomes the one that worked. With one that does not, the same call boots
+// the one that worked, and it is given up for good: at once if the vm ended
+// (a panic), the second time if it only ran out of time (Late); if that one fails as well, the
 // kernel is not to blame and goes on waiting. One whose boots were cut off
 // maxKernelTries times is given up too: it may be the reason.
 func vmBootKernel(ctx context.Context, log io.Writer, dir string, s *vmState) error {
@@ -273,6 +278,7 @@ func vmBootKernel(ctx context.Context, log io.Writer, dir string, s *vmState) er
 	s.kernel, s.initrd = kernel, initrd
 	err := bootVM(ctx, dir, s)
 	if err == nil {
+		next.Late = false
 		k.Now, k.Next, k.Failed = &next, nil, nil
 		if err := k.save(dir); err != nil {
 			// It runs; the next start takes it for new once more.
@@ -298,11 +304,15 @@ func vmBootKernel(ctx context.Context, log io.Writer, dir string, s *vmState) er
 	if err := bootVM(ctx, dir, s); err != nil {
 		return err
 	}
-	failed := next
-	failed.Dir = ""
-	k.Next, k.Failed = nil, &failed
+	if _, late := errors.AsType[lateLogin](err); late && !next.Late {
+		next.Late = true // k.Next is &next
+	} else {
+		failed := next
+		failed.Dir, failed.Late = "", false
+		k.Next, k.Failed = nil, &failed
+	}
 	if err := k.save(dir); err != nil {
-		ui.Sub(log, "recording the kernel %s as failed: %v", next.Release, err)
+		ui.Sub(log, "recording how the kernel %s did: %v", next.Release, err)
 	}
 	return nil
 }

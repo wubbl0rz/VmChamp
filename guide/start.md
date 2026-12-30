@@ -283,10 +283,11 @@ A newer kernel comes with the machine's own updates (`apt upgrade`,
 - vmchamp takes the newest installed kernel within two minutes of the
   update, or at `vmchamp stop`. A `poweroff` inside right after it is too
   early: that kernel waits one start longer.
-- A kernel that gets to no login within 2 minutes is given up: the same start
-  boots the last one that worked and says so, as `vmchamp status` does from
-  then on. The next kernel update is tried again, and the same one after
-  `sudo /opt/vmchamp/vm-kernel --again` in the machine.
+- With a kernel that crashes or gets to no login within 2 minutes, the same
+  start boots the last one that worked and says so. One that only took too long
+  (a busy host?) gets one more try at the next start; then it is given up, and
+  `vmchamp status` says it. The next kernel update is tried again, and the
+  same one after `sudo /opt/vmchamp/vm-kernel --again` in the machine.
 - `vmchamp start --recreate` and any other new machine begin with the kernel
   of their base.
 - To stay on a kernel, tell the package manager: `apt-mark hold`,
