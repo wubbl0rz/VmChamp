@@ -123,6 +123,12 @@ func dracut(hold bool, extra ...string) func(string) string {
 
 var dracutKernel = vmKernelTool{
 	images: "/usr/lib/modules/*/vmlinuz", version: moduleVersion,
+	ready: []string{
+		"# rpm records a package once its files are there: a start may come in the",
+		"# middle of an update. (EL8 has no kernel-modules-core.)",
+		`rpm -qf "$src" >/dev/null 2>&1 || exit 0`,
+		`if rpm -q kernel-modules-core >/dev/null 2>&1 && ! rpm -q --whatprovides "kernel-modules-core-uname-r = $v" >/dev/null 2>&1; then exit 0; fi`,
+	},
 	initrd: []string{
 		`depmod -a "$v"`,
 		"# dracut silently drops all add_drivers after a missing one (EL9 has no",

@@ -26,7 +26,7 @@ type vmKernelTool struct {
 	// initrd are commands (set -e) that make the initramfs of $v at $out.
 	initrd []string
 	// keepModules: the package manager deletes the running kernel's modules
-	// on an upgrade (pacman; apt and dnf keep the running kernel).
+	// on an upgrade (pacman, whose lock file the script knows; apt and dnf keep the running kernel).
 	keepModules bool
 }
 
@@ -62,12 +62,14 @@ func vmKernelScript(t vmKernelTool) string {
 			"# the new kernel. Such a dir has no vmlinuz: it is no installed kernel.",
 			`k=$mods/.vmchamp-keep`,
 			`if [ "${1-}" = --pre ]; then`,
-			`	rm -rf "$k"`,
 			`	if [ -e "$mods/$r/vmlinuz" ]; then`,
+			`		rm -rf "$k"`,
 			`		{ mkdir "$k" && cp -al "$mods/$r" "$k/$r" && rm -f "$k/$r/vmlinuz" "$k/$r/pkgbase" && : > "$k/$r/.vmchamp-kept"; } || say "cannot keep the modules of the running kernel $r"`,
 			`	fi`,
 			`	exit 0`,
 			`fi`,
+			"# A start in the middle of a transaction, whose own hook comes later.",
+			`if [ "${1-}" = --start ] && [ -e /var/lib/pacman/db.lck ]; then exit 0; fi`,
 			`for f in "$k"/*/.vmchamp-kept; do`,
 			`	[ -e "$f" ] || continue`,
 			`	o=${f%/.vmchamp-kept}; o=${o##*/}`,

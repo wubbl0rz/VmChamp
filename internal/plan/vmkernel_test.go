@@ -33,7 +33,7 @@ func newKernelBox(t *testing.T, tool vmKernelTool) *kernelBox {
 		os.MkdirAll(filepath.Join(dir, d), 0o755)
 	}
 	s := vmKernelScript(tool)
-	for _, p := range []string{"/boot/", "/usr/lib/modules", "/run/", "/var/log/", "/etc/dracut"} {
+	for _, p := range []string{"/boot/", "/usr/lib/modules", "/run/", "/var/log/", "/var/lib/pacman", "/etc/dracut"} {
 		s = strings.ReplaceAll(s, p, dir+p)
 	}
 	s = strings.Replace(s, "export PATH=", "export PATH="+dir+"/bin:", 1)
@@ -46,6 +46,7 @@ func newKernelBox(t *testing.T, tool vmKernelTool) *kernelBox {
 	b.bin("depmod", "#!/bin/sh\n")
 	b.bin("sync", "#!/bin/sh\n")
 	b.bin("modinfo", "#!/bin/sh\n[ \"$3\" != virtio_mmio ]\n")
+	b.bin("rpm", "#!/bin/sh\n[ ! -e "+dir+"/rpmbusy ] || case $* in *uname-r*) exit 1 ;; esac\n")
 	b.bin("dpkg-query", "#!/bin/sh\ncase $1 in -S) echo \"linux-image: $2\" ;; *) cat "+dir+"/dpkg ;; esac\n")
 	os.WriteFile(filepath.Join(dir, "dpkg"), []byte("installed"), 0o644)
 	return b
@@ -147,6 +148,20 @@ func TestVMKernelScript(t *testing.T) {
 				}
 				b.write("dpkg", "installed")
 			}
+			if c.name == "dracut" {
+				b.write("rpmbusy", "")
+				if b.exec("--start"); b.release() != "1.0" {
+					t.Error("took a kernel whose modules rpm is not done with")
+				}
+				os.Remove(filepath.Join(b.dir, "rpmbusy"))
+			}
+			if c.name == "mkinitcpio" {
+				b.write("var/lib/pacman/db.lck", "")
+				if b.exec("--start"); b.release() != "1.0" {
+					t.Error("took a kernel in the middle of a transaction")
+				}
+				os.Remove(filepath.Join(b.dir, "var/lib/pacman/db.lck"))
+			}
 			// An initramfs that fails changes nothing.
 			b.write("broken", "")
 			if _, e := b.exec(); !strings.Contains(e, "no initramfs for the kernel 1.10") || b.release() != "1.0" {
@@ -191,6 +206,12 @@ func TestVMKernelKeepsModules(t *testing.T) {
 		b.write(mods+to+"/kernel/nft.ko", "nft "+to)
 		b.exec()
 	}
+	b.exec("--pre")
+	b.write("var/lib/pacman/db.lck", "")
+	if b.exec("--start"); !b.has(mods + ".vmchamp-keep/1.0/kernel/nft.ko") {
+		t.Error("a start in the middle of an upgrade threw the kept modules away")
+	}
+	os.Remove(filepath.Join(b.dir, "var/lib/pacman/db.lck"))
 	upgrade("1.0", "2.0")
 	if !b.has(mods+"1.0/kernel/nft.ko") || b.has(mods+"1.0/vmlinuz") || b.has(mods+".vmchamp-keep") || b.release() != "2.0" {
 		t.Fatalf("after the first upgrade: %s", b.release())
