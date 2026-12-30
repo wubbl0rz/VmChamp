@@ -11,9 +11,8 @@ import (
 )
 
 // OpenDirNoFollow opens the directory path (absolute, clean), refusing a
-// symlink in any of its parts (ErrSymlinkOnPath): O_NOFOLLOW_ANY (macOS
-// 11+), so there is no window between a look and the open. What it opens
-// is what the path named at that moment, held. macOS's own links in /
+// symlink in any of its parts (ErrSymlinkOnPath): O_NOFOLLOW_ANY (macOS 11+),
+// so there is no window between a look and the open. macOS's own links in /
 // (systemLinks) are no one's to change and are followed.
 func OpenDirNoFollow(path string) (*os.File, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
