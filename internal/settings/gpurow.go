@@ -21,10 +21,9 @@ func (s *Settings) gpuWhy(h Host) string {
 	return ""
 }
 
-// gpuRow is the form's gpu row (advanced): off or native, as arch hidden
-// on a container unless set before; locked off with the reason where
-// native cannot be, unusable when it was set there. Off takes out the
-// features that need it (desktop-gpu) and the GPU memory budget.
+// gpuRow is the form's gpu row (advanced): off or native; locked off with the
+// reason where native cannot be, unusable when it was set there. Off takes
+// out the features that need it (desktop-gpu) and the GPU memory budget.
 func gpuRow(s *Settings, h Host) ui.Row {
 	modes := engine.GPUModes
 	idx := func() int {
@@ -65,10 +64,9 @@ func gpuRow(s *Settings, h Host) ui.Row {
 	}
 }
 
-// gpuMemRow is the form's gpu memory row, below gpu while it is native:
-// the most GPU memory the machine may take, in GiB steps (512 MiB below
-// 2 GiB) up to the host's memory, from the default (a quarter of the
-// host's), which is saved as none and shown as default.
+// gpuMemRow is the form's gpu memory row, below gpu while it is native: the
+// most GPU memory the machine may take, in GiB steps (512 MiB below 2 GiB) up
+// to the host's memory. The default is saved as none.
 func gpuMemRow(s *Settings, h Host) ui.Row {
 	def := engine.GPUMemDefaultMiB(h.MemMiB)
 	most := cmp.Or(MemCap(h), 1024*1024)

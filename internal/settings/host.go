@@ -60,10 +60,9 @@ type Host struct {
 	// user may open, by port.
 	USB       []usb.Device
 	USBUsable map[string]bool
-	// LoginWarns are the tools of AuthTools without a login on the host,
-	// each with its warning: "claude: no login yet: vmchamp auth
-	// claude login", "ssh: no ssh agent on the host (SSH_AUTH_SOCK)". Set
-	// by the caller, not DetectHost.
+	// LoginWarns are the tools of AuthTools without a login on the host, each
+	// with its warning: "claude: no login yet: vmchamp auth claude login".
+	// Set by the caller, not DetectHost.
 	LoginWarns map[string]string
 }
 
@@ -225,12 +224,10 @@ func MemCap(h Host) int {
 // sparse file, and free space comes and goes.
 const MaxDiskGiB = 2048
 
-// Fit brings what of s is out of range on h within it: cpus to h's CPUs,
-// memory to minMemMiB through MemCap, the disk to minDiskGiB through
-// MaxDiskGiB; a limit h does not know (0) stays out. It says each change,
-// e.g. "cpus 64 → 16 (the host has 16)". For settings from a bigger host or
-// edited by hand; the file stays as it is until setup saves it. Only the
-// sizes s's backend takes.
+// Fit brings what of s is out of range on h within it (cpus, memory, disk; a
+// limit h does not know, 0, stays out) and says each change, e.g. "cpus 64 →
+// 16 (the host has 16)". For settings from a bigger host or edited by hand;
+// the file stays as it is until setup saves it.
 func (s *Settings) Fit(h Host) []string {
 	sz := s.Sizes()
 	var notes []string
@@ -264,10 +261,9 @@ func (s *Settings) Fit(h Host) []string {
 // (NoMachines).
 func DefaultBackend(h Host) string { return h.Backends()[0] }
 
-// Defaults are the settings setup proposes the first time: the backend
-// DefaultBackend, the size defaultPreset, or the largest preset when it
-// does not fit, the backend's default network, the host's git identity,
-// timezone and locale, and nothing else.
+// Defaults are the settings setup proposes the first time: DefaultBackend,
+// the size defaultPreset or the largest that fits, the backend's default
+// network, the host's git identity, timezone and locale.
 func Defaults(h Host) Settings {
 	ps := Presets(h)
 	size := ps[len(ps)-1]
