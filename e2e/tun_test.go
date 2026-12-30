@@ -50,7 +50,7 @@ func TestNoTun(t *testing.T) {
 			if st := m.statusJSON(t); st.State != "none" {
 				t.Errorf("start without a tun device went on: the machine is %q", st.State)
 			}
-			out, _ = runNoTun(t, m, fake, "status")
+			out = statusNoTun(t, m, fake)
 			if !hasTag(out, "error") || !hasWords(out, "/dev/net/tun", "modprobe tun") {
 				t.Errorf("status without a tun device:\n%s", indent(out))
 			}
@@ -65,19 +65,34 @@ func TestNoTun(t *testing.T) {
 				if st := m.statusJSON(t); st.State != "none" {
 					t.Errorf("start on rootless Podman with a tun device not writable went on: the machine is %q", st.State)
 				}
-				out, _ = runNoTun(t, m, notRW, "status")
+				out = statusNoTun(t, m, notRW)
 				if !hasTag(out, "error") || !hasWords(out, "/dev/net/tun", "chmod 0666 /dev/net/tun") {
 					t.Errorf("status on rootless Podman with a tun device not writable:\n%s", indent(out))
 				}
 				return
 			}
 			// Rootful: only status (start would build).
-			out, _ = runNoTun(t, m, notRW, "status")
+			out = statusNoTun(t, m, notRW)
 			if strings.Contains(out, "/dev/net/tun") {
 				t.Errorf("status on a rootful engine with a tun device not writable for the user:\n%s", indent(out))
 			}
 		})
 	}
+}
+
+// statusNoTun is status by runNoTun, asked again while it says that the
+// engine did not answer in time (its line "engine checks"): on a busy host it
+// then knows nothing of the tun device.
+func statusNoTun(t *testing.T, m *machine, src string) string {
+	t.Helper()
+	var out string
+	for range 5 {
+		if out, _ = runNoTun(t, m, src, "status"); !strings.Contains(out, "engine checks") {
+			break
+		}
+		time.Sleep(10 * time.Second)
+	}
+	return out
 }
 
 // runNoTun runs vmchamp args with src mounted over /dev/net/tun, as the user
