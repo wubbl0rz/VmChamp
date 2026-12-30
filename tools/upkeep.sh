@@ -25,7 +25,7 @@ set -uo pipefail
 usage() {
 	cat <<'EOF'
 usage: tools/upkeep.sh [-q] [--only CHECK[,CHECK...]] [--live]
-       tools/upkeep.sh --reviewed shared|groups|claude-code|advisories
+       tools/upkeep.sh --reviewed shared|groups|claude-code|advisories|upstream
 
 checks: bundle viewer advisories patches distros urls groups claude-code go
 release nix shared (and live, only with --live)
@@ -38,7 +38,9 @@ release nix shared (and live, only with --live)
                   groups (the shipped name groups), claude-code (stores
                   the hash of the Claude Code network table as reviewed),
                   advisories (accepts the RustSec findings of now: not
-                  reaching vmchamp, or no fix yet)
+                  reaching vmchamp, or no fix yet), upstream (the commits
+                  of virglrenderer's and libvncclient's code that
+                  vmchamp ships are read up to the newest)
 EOF
 }
 
@@ -559,6 +561,7 @@ check_bundle() {
 	else
 		report FAIL bundle "virglrenderer: git ls-remote of gitlab.freedesktop.org/virgl/virglrenderer failed" "git ls-remote --tags https://gitlab.freedesktop.org/virgl/virglrenderer.git"
 	fi
+	check_upstream virglrenderer bundle tools/qemu-static/patches/virglrenderer-upstream-fixes.patch
 	local lv
 	lv=$(pin LIBDRM_VERSION)
 	if list=$(get https://dri.freedesktop.org/libdrm/ | grep -oE 'libdrm-[0-9]+\.[0-9]+\.[0-9]+\.tar\.xz' | sort -u) && [ -n "$list" ]; then
@@ -680,7 +683,46 @@ check_viewer() {
 		report FAIL viewer "libvncserver $lv's archive: GitHub answers ${P_CODE:-nothing} ${P_ERR}" "$u"
 	fi
 
+	check_upstream libvncclient viewer tools/viewer-static/patches/libvncclient-upstream-fixes.patch
 	check_pinned_image ubuntu "$(pin UBUNTU)" viewer
+}
+
+# upstream_commits NAME: "SHA DATE TITLE" of the newest commits to the code
+# of NAME that vmchamp ships, newest first. Both projects fix memory
+# errors on their main branch long before a release (virglrenderer 1.3.0
+# and LibVNCServer 0.9.15 missed theirs for months).
+upstream_commits() {
+	local url path d=$W/git/$1.git
+	case $1 in
+	virglrenderer) url=https://gitlab.freedesktop.org/virgl/virglrenderer.git path=src/drm ;;
+	libvncclient) url=https://github.com/LibVNC/libvncserver.git path=src/libvncclient ;;
+	esac
+	if [ -d "$d" ]; then
+		git -C "$d" fetch -q --filter=blob:none origin '+HEAD:refs/heads/upstream'
+	else
+		git init -q --bare "$d" && git -C "$d" remote add origin "$url" &&
+			git -C "$d" fetch -q --filter=blob:none origin '+HEAD:refs/heads/upstream'
+	fi || return 1
+	git -C "$d" log -n 100 --format='%H %cs %s' upstream -- "$path"
+}
+
+# check_upstream NAME CHECK PATCH: the commits after the last review
+# (tools/upkeep.state, NAME_commit).
+check_upstream() {
+	local name=$1 ck=$2 patch=$3 last list new n
+	last=$(state_get "${name}_commit")
+	if ! list=$(upstream_commits "$name") || [ -z "$list" ]; then
+		report FAIL "$ck" "$name: no list of upstream's commits"
+		return
+	fi
+	new=$(awk -v l="$last" '$1 == l { exit } { print }' <<<"$list")
+	if [ -z "$new" ]; then
+		report OK "$ck" "$name: upstream's commits read up to ${last:0:8}"
+		return
+	fi
+	n=$(grep -c . <<<"$new")
+	report CHECK "$ck" "$name: $n upstream commit(s) to the code we ship after ${last:-nothing read yet}: a security fix goes into $patch" "then: tools/upkeep.sh --reviewed upstream"
+	while read -r l; do detail "${l:0:8} ${l:41}"; done <<<"$new"
 }
 
 # check_pinned_image NAME IMAGE@DIGEST [CHECK]: the tag still names the
@@ -1780,13 +1822,20 @@ if [ -n "$reviewed" ]; then
 	shared) state_set shared_reviewed "$today" ;;
 	groups) state_set groups_reviewed "$today" ;;
 	advisories) review_advisories ;;
+	upstream)
+		for c in virglrenderer libvncclient; do
+			h=$(upstream_commits "$c" | awk 'NR == 1 { print $1 }')
+			[ -n "$h" ] || { echo "upkeep: no list of $c's commits" >&2; exit 1; }
+			state_set "${c}_commit" "$h"
+		done
+		;;
 	claude-code)
 		h=$(claude_table) || { echo "upkeep: cannot read the table of $CLAUDE_NET_URL" >&2; exit 1; }
 		state_set claude_code_table_sha256 "$h"
 		state_set claude_code_hosts "$(claude_hosts)"
 		state_set claude_code_reviewed "$today"
 		;;
-	*) echo "upkeep: --reviewed shared, groups, claude-code or advisories" >&2; exit 2 ;;
+	*) echo "upkeep: --reviewed shared, groups, claude-code, advisories or upstream" >&2; exit 2 ;;
 	esac
 	echo "upkeep: recorded the review of $reviewed ($today) in tools/upkeep.state"
 	exit 0

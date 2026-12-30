@@ -346,6 +346,24 @@ func TestReleaseNoDarwinBundle(t *testing.T) {
 	s.untouched(t)
 }
 
+// A patch no recorded bundle has (a security fix, say) stops the preflight:
+// libvncclient's stops both bundles that link it.
+func TestReleasePatchesStale(t *testing.T) {
+	s := newSandbox(t)
+	write(t, filepath.Join(s.repo, "tools/qemu-static/patches/virglrenderer-x.patch"), "x\n", 0o644)
+	write(t, filepath.Join(s.repo, "tools/viewer-static/patches/libvncclient-x.patch"), "x\n", 0o644)
+	s.git(t, "add", "-A")
+	s.git(t, "commit", "-q", "-m", "patches")
+	out, err := s.run(t, nil, "--yes", "--no-repo", "v9.9.9")
+	mustFail(t, out, err,
+		"error: tools/qemu-static/patches differs from what tools/qemu-static/vmassets-amd64.versions records: the bundle is stale",
+		"error: tools/viewer-static/patches differs from what tools/viewer-static/viewer-amd64.versions records: the bundle is stale",
+		"the macOS bundle is stale")
+	if tags := s.git(t, "tag", "-l"); tags != "" {
+		t.Errorf("tagged: %s", tags)
+	}
+}
+
 // A tools/gpuview other than the one the viewer and macOS bundles record
 // stops the preflight, naming the rebuild of each, before any tag.
 func TestReleaseGpuviewStale(t *testing.T) {

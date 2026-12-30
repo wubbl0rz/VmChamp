@@ -1,0 +1,366 @@
+virglrenderer: upstream's security fixes for the DRM native contexts
+since 1.3.0 (2026-02-10; no release has them yet).
+
+Why: the guest writes the command stream and the shared memory. Without
+these a GPU machine's guest writes out of bounds in QEMU (upstream: "a
+very powerful nonlinear out-of-bounds write primitive").
+
+Backported from https://gitlab.freedesktop.org/virgl/virglrenderer main:
+- d4ffc44e resource_map_fixed: check for NULL before the dereference
+- 8cb58e47 validate blob_size against the shmem struct's size
+- 9368c896 the guest does not choose how much is unmapped
+- 1b4259cc free the response buffer when a command ends (the write above)
+- f849f8e1 bounds check right before the copy to shared memory
+- 3a57c89b amdgpu QUERY_INFO: at most 1 MiB
+- 375e6cb9 amdgpu: the ring index against the rings there are
+- 41dbae68 a failed blob import closes its fd once
+Changed for 1.3.0 with our two patches before it: the context of
+3a57c89b and 375e6cb9, and 41dbae68 without the Android branch. Not
+taken: 2a173eef and 93ae4ef5, virglrenderer-amdgpu-null-object.patch has
+the same checks. src/drm/drm_context_test.c is ours; vmchamp's build
+runs it (no GPU needed). Drop this patch with the next release.
+
+diff --git a/src/drm/amdgpu/amdgpu_renderer.c b/src/drm/amdgpu/amdgpu_renderer.c
+index 9795a45..57266d1 100644
+--- a/src/drm/amdgpu/amdgpu_renderer.c
++++ b/src/drm/amdgpu/amdgpu_renderer.c
+@@ -473,6 +473,8 @@ amdgpu_renderer_get_blob(struct virgl_context *vctx, uint32_t res_id, uint64_t b
+    return 0;
+ }
+ 
++#define MAX_SIZE (1U << 20)
++
+ static int
+ amdgpu_ccmd_query_info(struct drm_context *dctx, struct vdrm_ccmd_req *hdr)
+ {
+@@ -480,9 +482,10 @@ amdgpu_ccmd_query_info(struct drm_context *dctx, struct vdrm_ccmd_req *hdr)
+    struct amdgpu_context *ctx = to_amdgpu_context(dctx);
+    struct amdgpu_ccmd_query_info_rsp *rsp;
+    unsigned rsp_len;
+-   if (__builtin_add_overflow(sizeof(*rsp), req->info.return_size, &rsp_len)) {
+-      print(1, "%s: Request size overflow: %zu + %" PRIu32 " > %u",
+-            __FUNCTION__, sizeof(*rsp), req->info.return_size, UINT_MAX);
++   if (__builtin_add_overflow(sizeof(*rsp), req->info.return_size, &rsp_len) ||
++       rsp_len > MAX_SIZE || req->info.return_size > MAX_SIZE) {
++      print(1, "%s: Request or response size too large: %zu + %" PRIu32 " > %u",
++            __FUNCTION__, sizeof(*rsp), req->info.return_size, MAX_SIZE);
+       return -EINVAL;
+    }
+ 
+@@ -1203,8 +1206,10 @@ amdgpu_renderer_submit_fence(struct virgl_context *vctx, uint32_t flags,
+    struct amdgpu_context *ctx = to_amdgpu_context(dctx);
+ 
+    /* timeline is ring_idx-1 (because ring_idx 0 is host CPU timeline) */
+-   if (ring_idx > AMDGPU_HW_IP_NUM) {
+-      print(0, "invalid ring_idx: %" PRIu32, ring_idx);
++   if (ring_idx > ctx->timeline_count) {
++      print(0, "Invalid ring_idx value: %" PRIu32
++            " (must be in [0, %" PRIu32 "] range)",
++            ring_idx, ctx->timeline_count);
+       return -EINVAL;
+    }
+    /* ring_idx zero is used for the guest to synchronize with host CPU,
+diff --git a/src/drm/drm_context.c b/src/drm/drm_context.c
+index d76fec7..570deea 100644
+--- a/src/drm/drm_context.c
++++ b/src/drm/drm_context.c
+@@ -52,13 +52,28 @@ drm_context_unmap_shmem_blob(struct drm_context *dctx)
+    if (!dctx->shmem)
+       return;
+ 
+-   uint32_t blob_size = dctx->rsp_mem_sz + dctx->shmem->rsp_mem_offset;
+-
+-   munmap(dctx->shmem, blob_size);
++   munmap(dctx->shmem, dctx->blob_size);
+ 
+    dctx->shmem = NULL;
+    dctx->rsp_mem = NULL;
+    dctx->rsp_mem_sz = 0;
++   dctx->blob_size = 0;
++}
++
++static bool
++drm_check_shm_bounds(struct drm_context *dctx, const struct vdrm_ccmd_req *hdr,
++                     size_t len)
++{
++   size_t rsp_mem_sz = dctx->rsp_mem_sz;
++   size_t off = hdr->rsp_off;
++
++   if ((off > rsp_mem_sz) || (len > rsp_mem_sz - off)) {
++      drm_err("invalid shm offset: off=%zu, len=%zu (shmem_size=%zu)",
++              off, len, rsp_mem_sz);
++      return false;
++   }
++
++   return true;
+ }
+ 
+ static int
+@@ -108,24 +123,36 @@ drm_context_submit_cmd_dispatch(struct drm_context *dctx, const struct vdrm_ccmd
+ 
+    if (ret) {
+       drm_err("%s: dispatch failed: %d (%s)", ccmd->name, ret, strerror(errno));
+-      return ret;
++      goto free_response_buffer;
+    }
+ 
+    /* Commands with no response, like SET_DEBUGINFO, could be sent before
+     * the shmem buffer is allocated.
+     */
+    if (!dctx->shmem)
+-      return 0;
++      goto free_response_buffer;
+ 
+-   /* If the response length from the guest is smaller than the
+-    * expected size, ie. newer host and older guest, then a shadow
+-    * copy is used, and we need to copy back to the actual rsp
+-    * buffer.
+-    */
+-   struct vdrm_ccmd_rsp *rsp = (struct vdrm_ccmd_rsp *)&dctx->rsp_mem[hdr->rsp_off];
+    if (dctx->current_rsp) {
+-      uint32_t len = *(volatile uint32_t *)&rsp->len;
+-      len = MIN2(len, dctx->current_rsp->len);
++      uint32_t len = dctx->current_rsp->len;
++
++     /* To prevent TOCTOU attacks, a shadow buffer is always used.
++      * We need to copy back to the actual rsp buffer. Add a bounds
++      * check for defense in depth.
++      */
++      if (!drm_check_shm_bounds(dctx, hdr, len)) {
++         assert(!"Failed bounds check when copying to response buffer");
++         ret = -EFAULT;
++         goto free_response_buffer;
++      }
++
++      struct vdrm_ccmd_rsp *rsp = (struct vdrm_ccmd_rsp *)&dctx->rsp_mem[hdr->rsp_off];
++      uint32_t untrusted_len = *(volatile uint32_t *)&rsp->len;
++
++      /* WARNING: MIN2() evaluates its arguments more than once!
++       * DO NOT inline the above volatile load into it! That would
++       * introduce a double fetch vulnerability.
++       */
++      len = MIN2(len, untrusted_len);
+       memcpy(rsp, dctx->current_rsp, len);
+       rsp->len = len;
+       free(dctx->current_rsp);
+@@ -135,6 +162,16 @@ drm_context_submit_cmd_dispatch(struct drm_context *dctx, const struct vdrm_ccmd
+    p_atomic_xchg(&dctx->shmem->seqno, hdr->seqno);
+ 
+    return 0;
++
++free_response_buffer:
++   /* Free the response buffer. This both prevents leaks
++    * and (more importantly) ensures that if a response
++    * is about to be copied to shared memory, its offset
++    * was validated by the *current* command's handler.
++    */
++   free(dctx->current_rsp);
++   dctx->current_rsp = NULL;
++   return ret;
+ }
+ 
+ static int
+@@ -314,14 +351,8 @@ void *
+ drm_context_rsp(struct drm_context *dctx, const struct vdrm_ccmd_req *hdr,
+                 size_t len)
+ {
+-   size_t rsp_mem_sz = dctx->rsp_mem_sz;
+-   size_t off = hdr->rsp_off;
+-
+-   if ((off > rsp_mem_sz) || (len > rsp_mem_sz - off)) {
+-      drm_err("invalid shm offset: off=%zu, len=%zu (shmem_size=%zu)",
+-              off, len, rsp_mem_sz);
++   if (!drm_check_shm_bounds(dctx, hdr, len))
+       return NULL;
+-   }
+ 
+    /* The shared buffer might be writable by the guest.  To avoid TOCTOU,
+     * data races, and other security problems, always allocate a shadow buffer.
+@@ -357,12 +388,12 @@ drm_context_get_shmem_blob(struct drm_context *dctx,
+       return -EINVAL;
+    }
+ 
+-   if (dctx->shmem) {
++   if (dctx->shmem || dctx->blob_size) {
+       drm_err("there can be only one!");
+       return -EINVAL;
+    }
+ 
+-   if ((blob_size < sizeof(*dctx->shmem)) || (blob_size > UINT32_MAX)) {
++   if ((blob_size < shmem_size) || (blob_size > UINT32_MAX)) {
+       drm_err("invalid blob size 0x%" PRIx64, blob_size);
+       return -EINVAL;
+    }
+@@ -393,8 +424,9 @@ drm_context_get_shmem_blob(struct drm_context *dctx,
+    dctx->shmem->rsp_mem_offset = shmem_size;
+ 
+    uint8_t *ptr = (uint8_t *)dctx->shmem;
+-   dctx->rsp_mem = &ptr[dctx->shmem->rsp_mem_offset];
+-   dctx->rsp_mem_sz = blob_size - dctx->shmem->rsp_mem_offset;
++   dctx->rsp_mem = ptr + shmem_size;
++   dctx->rsp_mem_sz = blob_size - shmem_size;
++   dctx->blob_size = blob_size;
+ 
+    blob->u.fd = fd;
+    blob->type = VIRGL_RESOURCE_FD_SHM;
+diff --git a/src/drm/drm_context.h b/src/drm/drm_context.h
+index 3c04b76..5c75553 100644
+--- a/src/drm/drm_context.h
++++ b/src/drm/drm_context.h
+@@ -43,6 +43,7 @@ struct drm_context {
+    struct vdrm_shmem *shmem;
+    uint8_t *rsp_mem;
+    uint32_t rsp_mem_sz;
++   uint32_t blob_size;
+ 
+    struct vdrm_ccmd_rsp *current_rsp;
+ 
+diff --git a/src/drm/drm_context_test.c b/src/drm/drm_context_test.c
+new file mode 100644
+index 0000000..e8b09f1
+--- /dev/null
++++ b/src/drm/drm_context_test.c
+@@ -0,0 +1,93 @@
++/*
++ * SPDX-License-Identifier: MIT
++ *
++ * Tests drm_context.c against a hostile guest; needs no GPU. vmchamp's
++ * build runs it, linked with the static virglrenderer.
++ */
++
++#undef NDEBUG
++#include "drm_context.c"
++
++#include <stdio.h>
++
++static int failed;
++
++#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #c); failed = 1; } } while (0)
++
++#define RSP_LEN 64
++
++/* leaves a response and fails, as amdgpu's handlers can */
++static int
++fail_with_rsp(struct drm_context *dctx, struct vdrm_ccmd_req *hdr)
++{
++   void *rsp = drm_context_rsp(dctx, hdr, RSP_LEN);
++   CHECK(rsp != NULL);
++   if (rsp)
++      memset((uint8_t *)rsp + sizeof(struct vdrm_ccmd_rsp), 0x41, RSP_LEN - sizeof(struct vdrm_ccmd_rsp));
++   return -EINVAL;
++}
++
++static int
++ok_without_rsp(UNUSED struct drm_context *dctx, UNUSED struct vdrm_ccmd_req *hdr)
++{
++   return 0;
++}
++
++static const struct drm_ccmd table[] = {
++   { "NOP", NULL, 0 },
++   { "FAIL", fail_with_rsp, sizeof(struct vdrm_ccmd_req) },
++   { "OK", ok_without_rsp, sizeof(struct vdrm_ccmd_req) },
++};
++
++static int
++submit(struct drm_context *dctx, uint32_t cmd, uint32_t rsp_off)
++{
++   struct vdrm_ccmd_req req = { .cmd = cmd, .len = sizeof(req), .seqno = 1, .rsp_off = rsp_off };
++   return dctx->base.submit_cmd(&dctx->base, &req, sizeof(req));
++}
++
++int
++main(void)
++{
++   struct drm_context dctx = { 0 };
++   struct virgl_context_blob blob = { 0 };
++   const size_t page = sysconf(_SC_PAGESIZE);
++
++   CHECK(drm_context_init(&dctx, -1, table, ARRAY_SIZE(table)));
++
++   CHECK(drm_context_get_shmem_blob(&dctx, "t", page, 2 * page,
++                                    VIRGL_RENDERER_BLOB_FLAG_USE_MAPPABLE, &blob) == 0);
++
++   /* a failed command's response must not go to the next one's offset */
++   uint8_t *real = dctx.rsp_mem;
++   uint32_t mem[1024];
++   memset(mem, 0xff, sizeof(mem));
++   dctx.rsp_mem = (uint8_t *)mem;
++   dctx.rsp_mem_sz = sizeof(mem) / 2;
++   CHECK(submit(&dctx, 1, 0) != 0);
++   CHECK(submit(&dctx, 2, sizeof(mem) / 2 + 256) == 0);
++   for (unsigned i = 0; i < ARRAY_SIZE(mem); i++)
++      if (mem[i] != 0xffffffff) {
++         fprintf(stderr, "response written out of bounds at %zu\n", i * sizeof(mem[0]));
++         failed = 1;
++         break;
++      }
++   dctx.rsp_mem = real;
++   dctx.rsp_mem_sz = page;
++
++   /* the guest writes the header: it must not choose what is unmapped */
++   uint8_t *next = (uint8_t *)dctx.shmem + 2 * page;
++   mmap(next, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
++   CHECK(msync(next, page, MS_ASYNC) == 0);
++   *(volatile uint32_t *)&dctx.shmem->rsp_mem_offset = 2 * page;
++   drm_context_unmap_shmem_blob(&dctx);
++   CHECK(msync(next, page, MS_ASYNC) == 0);
++
++   /* a blob smaller than its header would make rsp_mem_sz wrap */
++   CHECK(drm_context_get_shmem_blob(&dctx, "t", page, sizeof(struct vdrm_shmem),
++                                    VIRGL_RENDERER_BLOB_FLAG_USE_MAPPABLE, &blob) == -EINVAL);
++
++   if (!failed)
++      printf("drm_context_test: ok\n");
++   return failed;
++}
+diff --git a/src/virgl_resource.c b/src/virgl_resource.c
+index 0ee5468..8ee64fc 100644
+--- a/src/virgl_resource.c
++++ b/src/virgl_resource.c
+@@ -143,10 +143,8 @@ virgl_resource_create_from_fd(uint32_t res_id,
+    assert(fd_type != VIRGL_RESOURCE_FD_INVALID  && fd >= 0);
+ 
+    res = virgl_resource_create(res_id);
+-   if (!res) {
+-      close(fd);
++   if (!res)
+       return NULL;
+-   }
+ 
+    res->fd_type = fd_type;
+    /* take ownership */
+diff --git a/src/virglrenderer.c b/src/virglrenderer.c
+index 1e42c10..5738241 100644
+--- a/src/virglrenderer.c
++++ b/src/virglrenderer.c
+@@ -1210,8 +1210,10 @@ int virgl_renderer_resource_create_blob(const struct virgl_renderer_resource_cre
+                                           args->iovecs,
+                                           args->num_iovs,
+                                           &blob.vulkan_info);
+-      if (!res)
++      if (!res) {
++         close(blob.u.fd);
+          return -ENOMEM;
++      }
+    } else {
+       res = virgl_resource_create_from_pipe(args->res_handle,
+                                             blob.u.pipe_resource,
+@@ -1298,13 +1300,14 @@ int virgl_renderer_resource_map_fixed(uint32_t res_handle, void *addr)
+    void *map = NULL;
+    struct virgl_context *ctx = NULL;
+    struct virgl_resource *res = virgl_resource_lookup(res_handle);
+-   enum virgl_resource_fd_type fd_type = res->fd_type;
+-   enum virgl_resource_fd_type export_fd_type = res->fd_type;
+-   int fd = res->fd;
+ 
+    if (!res)
+       return -EINVAL;
+ 
++   enum virgl_resource_fd_type fd_type = res->fd_type;
++   enum virgl_resource_fd_type export_fd_type = res->fd_type;
++   int fd = res->fd;
++
+    if (fd_type == VIRGL_RESOURCE_OPAQUE_HANDLE) {
+       ctx = virgl_context_lookup(res->opaque_handle_context_id);
+       if (!ctx)

@@ -6,4 +6,6 @@ claude_code_hosts=api.anthropic.com,api.github.com,bridge.claudeusercontent.com,
 claude_code_reviewed=2026-12-18
 claude_code_table_sha256=b3b94dd12fa5eec73c3023946dbe5926ccab7e259e09c63becab010bb9b61d58
 groups_reviewed=2026-12-04
+libvncclient_commit=583c971d54a1a5381d0f74ecc57ba9c913d63d74
 shared_reviewed=2026-12-04
+virglrenderer_commit=ea6a8fde8144ce442b33087219d45c7e0f2199e4

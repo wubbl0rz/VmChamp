@@ -450,6 +450,22 @@ if [ "$(tools/vmassets-darwin/source-sum.sh gpuview)" != "$(sed -n 's/^vmchamp-g
 	err "tools/gpuview differs from what $dw_rec records: the macOS bundle is stale" \
 		"VMASSETS_UPDATE=1 tools/vmassets-darwin/build.sh on the Mac, then commit $dw_rec and its .sha256"
 fi
+# The same for the patches: a VERSIONS has a "patch NAME sha256:SUM" line
+# per file (the macOS sum above covers libvncclient's).
+patch_lines() { # DIR
+	for f in "$1"/*.patch; do
+		[ ! -f "$f" ] || echo "patch $(basename "$f") sha256:$(sha256sum "$f" | cut -d' ' -f1)"
+	done | LC_ALL=C sort
+}
+for x in "tools/qemu-static vmassets-$arch VMASSETS_UPDATE" "tools/viewer-static viewer-$arch VIEWER_UPDATE"; do
+	read -r pdir pname pvar <<-EOF
+		$x
+	EOF
+	if [ "$(patch_lines "$pdir/patches")" != "$(grep -E '^patch [^ ]+ sha256:' "$pdir/$pname.versions" 2>/dev/null | LC_ALL=C sort)" ]; then
+		err "$pdir/patches differs from what $pdir/$pname.versions records: the bundle is stale" \
+			"$pvar=1 $pdir/build.sh $arch, then commit $pdir/$pname.versions and its .sha256"
+	fi
+done
 gvline="tools/gpuview as the viewer and macOS bundles record"
 [ -z "$stale" ] || gvline="tools/gpuview changed: $stale stale"
 

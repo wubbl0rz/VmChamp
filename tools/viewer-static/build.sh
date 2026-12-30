@@ -31,8 +31,10 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/viewer-static.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 # The context: the Dockerfile (the tarballs are downloaded and checked
-# in it), its third-party.sh (THIRD-PARTY.txt) and the GPU viewer's source.
-(cd ../.. && tar -cf - tools/release/Dockerfile tools/release/third-party.sh tools/gpuview) |
+# in it), its third-party.sh (THIRD-PARTY.txt), the GPU viewer's source,
+# libvncclient's patches and their test.
+(cd ../.. && tar -cf - tools/release/Dockerfile tools/release/third-party.sh tools/gpuview \
+	tools/viewer-static/patches tools/viewer-static/bounds_test.c) |
 	docker buildx build ${VIEWER_BUILD_FLAGS:-} --platform "linux/$goarch" \
 		-f tools/release/Dockerfile --target viewer-static \
 		--build-arg GOARCH=$goarch --output "type=local,dest=$tmp" -

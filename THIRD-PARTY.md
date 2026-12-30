@@ -101,7 +101,8 @@ Our patches (`tools/qemu-static/patches/`) are under the license of the
 files they change, not vmchamp's GPLv3: the QEMU patches under
 GPL-2.0-or-later (the parts in `ui/dbus*.c` under those files' MIT
 license), the virglrenderer patches under MIT, the vhost-device-vsock
-patches under Apache-2.0 OR BSD-3-Clause.
+patches under Apache-2.0 OR BSD-3-Clause. libvncclient's
+(`tools/viewer-static/patches/`) is upstream's own, GPL-2.0-or-later.
 
 ## Libraries linked statically into QEMU, virtiofsd and vhost-device-vsock
 
@@ -155,7 +156,7 @@ EGL/GL libraries at run time (none of them is shipped):
 |---|---|---|
 | SDL3 (video and events only) | SDL 3.4.22 | Zlib |
 | GLib (GLib, GObject, GIO) | GLib 2.90.3 | LGPL-2.1-or-later |
-| libvncclient (VNC; only zlib: no TLS, JPEG, LZO or SASL) | LibVNCServer 0.9.15 | GPL-2.0-or-later |
+| libvncclient (VNC; only zlib: no TLS, JPEG, LZO or SASL), patched | LibVNCServer 0.9.15 | GPL-2.0-or-later |
 | libffi, PCRE2, zlib (GLib's, Ubuntu 22.04 packages) | see VERSIONS | MIT, BSD-3-Clause, Zlib |
 
 On Wayland it draws through the host's `libwayland-client`, the one SDL3
