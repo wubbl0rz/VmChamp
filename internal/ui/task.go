@@ -8,10 +8,9 @@ import (
 	"time"
 )
 
-// Task is the one line a longer command such as start shows while it works.
-// On a terminal it is a Spinner with one clock from the start of the
-// command, what it does now as the title. Elsewhere it is a line per
-// phase, "name: phase". Warnings go above it and stay.
+// Task is the one line a longer command such as start shows while it works:
+// on a terminal a Spinner with one clock from the start of the command,
+// elsewhere a line per phase, "name: phase". Warnings go above it and stay.
 type Task struct {
 	name  string
 	sp    *Spinner
@@ -29,10 +28,9 @@ func NewLineTask(name string, start time.Time, out, log io.Writer) *Task {
 	return &Task{name: name, start: start, out: out, log: log}
 }
 
-// NewQuietTask is a Task that shows nothing of its own, for a command
-// run under another view (the filter view's m): no spinner, no phases,
-// what the steps report along the way (Log) nowhere; only what stays
-// (Print, Warn, Hint) goes to w.
+// NewQuietTask is a Task that shows nothing of its own, for a command run
+// under another view (the filter view's m): only what stays (Print, Warn,
+// Hint) goes to w.
 func NewQuietTask(name string, start time.Time, w io.Writer) *Task {
 	return &Task{name: name, start: start, out: io.Discard, log: w, quiet: true}
 }
