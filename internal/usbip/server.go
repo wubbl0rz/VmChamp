@@ -351,11 +351,10 @@ func isoReply(seq uint32, n int) []byte {
 }
 
 // unlink takes back a URB in flight: it ends with RET_UNLINK instead of
-// RET_SUBMIT. One that is done already gets a RET_UNLINK with status 0.
-// One that waits behind others on its endpoint is answered at once: the
-// guest's kernel takes back URBs one by one and waits for each
-// (usb_kill_urb), so one that waited for the URB before it, which the
-// kernel takes back next, would never be answered.
+// RET_SUBMIT. One that waits behind others on its endpoint is answered at
+// once: the guest's kernel takes back URBs one by one and waits for each
+// (usb_kill_urb), so one that waited for the URB before it, which the kernel
+// takes back next, would never be answered.
 func (s *session) unlink(h header) {
 	s.mu.Lock()
 	u, ok := s.pending[h.UnlinkSeq]

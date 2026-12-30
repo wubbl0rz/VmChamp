@@ -1,14 +1,12 @@
-// Package usbip is the USB/IP protocol as vmchamp speaks it: a USB device
-// of the host in a vm machine on a Mac. The host's end serves one device on
-// one connection (Serve); the guest's end imports it into the kernel's
-// vhci-hcd (Attach, Linux only). Each connection carries exactly one device,
-// so the import request's bus id means nothing here: the server answers with
-// its device whatever it asks for.
+// Package usbip is the USB/IP protocol as vmchamp speaks it: a USB device of
+// the host in a vm machine on a Mac. The host's end serves one device on one
+// connection (Serve); the guest's end imports it into the kernel's vhci-hcd
+// (Attach, Linux only). So the import request's bus id means nothing here.
 //
-// The wire format is the Linux kernel's (Documentation/usb/usbip_protocol.rst):
-// big-endian, a 48-byte header per command. Everything from the other end is
-// checked before use: the guest is not trusted (its root sends what it likes),
-// and the host's end may run as root.
+// The wire format is the Linux kernel's
+// (Documentation/usb/usbip_protocol.rst): big-endian, a 48-byte header per
+// command. Everything from the other end is checked before use: the guest is
+// not trusted, and the host's end may run as root.
 package usbip
 
 import (
