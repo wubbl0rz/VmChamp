@@ -17,7 +17,7 @@ import (
 // systemd: cgroup tree writable except the limits, binds nosuid,nodev, a
 // tmpfs on /tmp where the distro has tmp.mount (systemd cannot without
 // CAP_SYS_ADMIN), then bootReady. Only syscalls: it runs nothing of the
-// machine's and avoids following symlinks.
+// machine's.
 func ContainerBoot(binds []string) error {
 	return containerBoot("/", binds)
 }
@@ -84,10 +84,9 @@ func mountFlags(st *unix.Statfs_t) uintptr {
 }
 
 // openCgroup locks the limits while the tree is still read-only, then makes
-// it writable. The other order would leave the limits writable meanwhile,
-// while PID 1 (the image's sh, replaceable by root inside) already runs. A
-// bind mount needs no write access, and the later remount does not touch
-// the locked files' mounts. If locking fails the tree stays read-only.
+// it writable: PID 1 (the image's sh, replaceable by root inside) already
+// runs, and must not find the limits writable meanwhile. If locking fails the
+// tree stays read-only.
 func openCgroup(lock, writable func() error) error {
 	if err := lock(); err != nil {
 		return err
@@ -96,11 +95,10 @@ func openCgroup(lock, writable func() error) error {
 }
 
 // ContainerHandOver (`vmchamp internal container-boot --cgroup`) is
-// cgroupHandOver where the engine starts systemd itself (Podman): the
-// first process start runs in the machine, before the tap client and any
-// login. systemd may be anywhere in its start: moved into init.scope
-// before it looks, it takes the parent as its root; after, the scope is
-// its own.
+// cgroupHandOver where the engine starts systemd itself (Podman): the first
+// process start runs in the machine. systemd may be anywhere in its start:
+// moved into init.scope before it looks, it takes the parent as its root;
+// after, the scope is its own.
 func ContainerHandOver() error {
 	cgroupHandOver("/sys/fs/cgroup")
 	return nil
@@ -115,18 +113,16 @@ var cgroupWrite = func(path, s string) error {
 	return os.WriteFile(path, []byte(s), 0)
 }
 
-// cgroupHandOver moves every process of the machine's root cgroup (PID 1,
-// this one) into init.scope and turns pids and memory on for the cgroups
-// below, before systemd runs. An engine's exec joins the root cgroup as
-// long as no controller is on there, and systemd moves the root's
-// processes out only once, at its start: a process that arrives after
-// that sits in the root, and the kernel then refuses systemd every
-// controller (EBUSY, no processes in a cgroup that hands controllers
-// down) for as long as it lives; the tap client lives as long as the
-// machine. No unit has a limit then, and rootless Podman runs nothing
-// ("crun: controller pids is not available"). With a controller on, the
-// engine cannot put a process into the root and takes PID 1's cgroup.
-// Best effort: left undone, the machine boots as before.
+// cgroupHandOver moves every process of the machine's root cgroup into
+// init.scope and turns pids and memory on for the cgroups below, before
+// systemd runs. An engine's exec joins the root cgroup as long as no
+// controller is on there, and systemd moves the root's processes out only
+// once, at its start: one that arrives later (the tap client) sits in the
+// root, and the kernel then refuses systemd every controller (EBUSY) for as
+// long as it lives. No unit has a limit then, and rootless Podman runs
+// nothing ("crun: controller pids is not available"). With a controller on,
+// the engine takes PID 1's cgroup instead. Best effort: left undone, the
+// machine boots all the same.
 func cgroupHandOver(dir string) {
 	scope := filepath.Join(dir, cgroupInitScope)
 	if err := os.Mkdir(scope, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
@@ -188,7 +184,7 @@ func cgroupLocked(name string, mode os.FileMode) bool {
 // lockCgroupLimits bind-mounts each cgroupLocked file in dir read-only onto
 // itself. Without nsdelegate on the host's cgroup2, root inside could
 // otherwise raise the engine's CPU/memory limits; without CAP_SYS_ADMIN it
-// cannot unmount the binds. Child cgroups are untouched.
+// cannot unmount the binds.
 func lockCgroupLimits(dir string) error {
 	es, err := os.ReadDir(dir)
 	if err != nil {

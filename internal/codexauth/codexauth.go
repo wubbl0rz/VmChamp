@@ -81,10 +81,9 @@ type Tokens struct {
 	AccountID   string `json:"account_id"`
 }
 
-// Token is what a machine gets: the access token (a JWT that says when it
-// expires), the id token and the account id (without them Codex refuses
-// the file) and when Codex last refreshed (as it wrote it). Never the
-// refresh token.
+// Token is what a machine gets: the access token, the id token and the
+// account id (without them Codex refuses the file) and when Codex last
+// refreshed. Never the refresh token.
 type Token struct {
 	Tokens      Tokens `json:"tokens"`
 	LastRefresh string `json:"last_refresh"`
@@ -222,16 +221,12 @@ type Login struct {
 	Written time.Time
 }
 
-// HostLogin reads the login of the login machine from its home on the
-// host (home: the machine's home is a dir there), where Codex keeps it.
-// Only the Token leaves this function: the refresh token is never decoded
-// into a value that leaves it, never returned, never in an error, and what
-// was read is wiped. Nothing is written. The machine writes that home, so
-// the file is read as hostile (fsutil.ReadBeneath): no symlink below the
-// home is followed, and only a regular file of the user within MaxFile is
-// read. ErrNoLogin when there is no file or no login in it, ErrNotChatGPT
-// (an ErrNoLogin) for a login that is not a ChatGPT one with a refresh
-// token.
+// HostLogin reads the login of the login machine from its home on the host.
+// Only the Token leaves this function: the refresh token is never returned,
+// never in an error, and what was read is wiped. The machine writes that
+// home, so the file is read as hostile (fsutil.ReadBeneath). ErrNoLogin when
+// there is no login, ErrNotChatGPT (an ErrNoLogin) for one that is not a
+// ChatGPT login with a refresh token.
 func HostLogin(home string) (Login, error) {
 	data, written, err := fsutil.ReadBeneath(home, AuthFile, MaxFile)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -486,10 +481,10 @@ func Install(path string, t Token) (changed bool, err error) {
 	return true, fsutil.WriteFile(path, data, 0o600)
 }
 
-// Remove deletes the login file at path when it is the one Install put
-// there. (Between the look and the change, here and in Install, a codex
-// login that ends in just those milliseconds would lose its file.) A login of its own stays (ErrOwnLogin). removed is false when
-// there was none.
+// Remove deletes the login file at path when it is the one Install put there;
+// a login of the machine's own stays (ErrOwnLogin). Between the look and the
+// change, here and in Install, a codex login that ends in just those
+// milliseconds would lose its file.
 func Remove(path string) (removed bool, err error) {
 	h, err := look(path)
 	switch {

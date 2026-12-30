@@ -219,16 +219,6 @@ func netdPid(m *machine) int {
 	return pid
 }
 
-// kvLine is the first line of status s whose key is key, "" if none.
-func kvLine(s, key string) string {
-	for l := range strings.SplitSeq(s, "\n") {
-		if f := strings.Fields(l); len(f) > 0 && f[0] == key {
-			return strings.TrimSpace(l)
-		}
-	}
-	return ""
-}
-
 // firstLineWith is the first line of s starting with prefix, "" if none.
 func firstLineWith(s, prefix string) string {
 	for l := range strings.SplitSeq(s, "\n") {

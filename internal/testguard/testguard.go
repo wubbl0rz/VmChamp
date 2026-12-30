@@ -1,17 +1,13 @@
 // Package testguard keeps tests out of the vmchamp dirs a test run was
-// started with (the user's own unless the run has a VMCHAMP_DIR): a test
-// that needs a config, data or cache dir takes one of its own. Run notes
-// every file there before the tests and fails the run when one is new or
-// changed after them (size or modification time: a file written again
-// with the same content counts too). Only for tests: no vmchamp code
-// imports it.
+// started with (the user's own, or VMCHAMP_DIR's): Run fails the run when a
+// file there is new or changed after the tests. Only for tests: no vmchamp
+// code imports it.
 //
-// Not looked at, since a running machine or bridge of the user writes
-// them meanwhile: locks, logs, sockets, .blocked files, the homes kept
-// on the host (any dir "home" in the data dir) and the machines' disks
-// (vm/machines in the cache). Not the runtime dir either: every vmchamp
-// of the user shares its ports registry, so another run's machine writes
-// there; tests keep out of it with engine.TestUserRunEnv.
+// Not looked at, since a running machine or bridge of the user writes them
+// meanwhile: locks, logs, sockets, .blocked files, the homes kept on the host
+// and the machines' disks. Nor the runtime dir, whose ports registry every
+// vmchamp of the user shares: tests keep out of it with
+// engine.TestUserRunEnv.
 package testguard
 
 import (

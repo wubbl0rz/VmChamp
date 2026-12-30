@@ -40,10 +40,9 @@ var ErrNoUSBController = errors.New("the machine has no USB controller yet: the 
 // usbSyncWait is how long one VMSyncUSB may take.
 const usbSyncWait = 45 * time.Second
 
-// VMSyncUSB makes the usb-host devices of the running vm name those of
-// picks that picked a device (usb.Pick), and only those: it unplugs
-// (device_del) every one of ours that is not, and plugs in each that is
-// missing.
+// VMSyncUSB makes the usb-host devices of the running vm name those of picks
+// that picked a device (usb.Pick), and only those: it unplugs every other one
+// of ours and plugs in each that is missing.
 func VMSyncUSB(ctx context.Context, name string, picks []usb.Match) (USBSync, error) {
 	h, ok := hyper.(usbPlugger)
 	if !ok {
@@ -59,9 +58,8 @@ func VMSyncUSB(ctx context.Context, name string, picks []usb.Match) (USBSync, er
 }
 
 // syncUSB is VMSyncUSB on qemu. vmchamp opens each device's node itself
-// (usb.Open: that very node, read-write) and hands QEMU the fd (add-fd,
-// hostdevice=/dev/fdset/N); QEMU never looks for a device by itself, so it
-// gets no other device and no other node.
+// (usb.Open) and hands QEMU the fd (add-fd, hostdevice=/dev/fdset/N): QEMU
+// never looks for a device by itself, so it gets no other node.
 func (qemu) syncUSB(ctx context.Context, _, run string, picks []usb.Match) (USBSync, error) {
 	q, err := dialQMP(ctx, filepath.Join(run, usbQMPFile))
 	if err != nil {

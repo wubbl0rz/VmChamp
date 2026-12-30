@@ -1,14 +1,12 @@
 package egress
 
-// Network mode filtered, in netd: netd decides each guest flow by the
-// rules, first match wins. netd's own DNS answers only the names the
-// allow rules mention (or every name, under an allow open to the whole
-// internet) and remembers which addresses it handed out for which name.
-// An ip/ rule matches the destination address (a network, an address
-// group, or the addresses handed out for a name). A name/ rule matches a
-// tcp flow by the name its first bytes carry (TLS server name, HTTP
-// Host); a name/ allow only on an address handed out for a name it
-// takes. No proxy, nothing set up in the guest.
+// Network mode filtered, in netd: netd decides each guest flow by the rules,
+// first match wins. netd's own DNS answers only the names the allow rules
+// mention and remembers which addresses it handed out for which name. An ip/
+// rule matches the destination address, a name/ rule a tcp flow by the name
+// its first bytes carry (TLS server name, HTTP Host); a name/ allow only on
+// an address handed out for a name it takes. No proxy, nothing set up in the
+// guest.
 
 import (
 	"fmt"
@@ -23,10 +21,9 @@ const (
 	// AnswerTTL is the TTL of the addresses netd's DNS hands out: short,
 	// so that the guest asks again soon, which keeps them open (holdFor).
 	AnswerTTL = 30 * time.Second
-	// holdFor is how long an address handed out for a name stays open
-	// for it after the last answer that had it: much longer than
-	// AnswerTTL, for caches that do not honor it (JVMs, programs that
-	// resolve once). An open connection is never cut.
+	// holdFor is how long an address handed out for a name stays open for it
+	// after the last answer that had it: much longer than AnswerTTL, for
+	// programs that resolve once (JVMs). An open connection is never cut.
 	holdFor = 15 * time.Minute
 )
 
@@ -34,10 +31,9 @@ const (
 // ones that expire first go first. A var for tests.
 var maxHeld = 8192
 
-// maxPerName bounds the addresses one name answers with and keeps held:
-// a name that answers with hundreds (or new ones on every lookup)
-// cannot push other names' addresses out of maxHeld. Its own that
-// expire first go first. A var for tests.
+// maxPerName bounds the addresses one name keeps held: a name with hundreds,
+// or new ones on every lookup, cannot push other names' out of maxHeld. A var
+// for tests.
 var maxPerName = 32
 
 // lanEvery is how long Filter keeps the host's networks.
@@ -118,10 +114,9 @@ type NameAnswer struct {
 	Why     string // not allowed: why, for the log
 }
 
-// resolves tells whether netd's DNS answers for name by r: an allow
-// rule that mentions it (a name, *.name, *, a name group; ip/ or name/)
-// or an ip/ allow open to the whole internet (its addresses are open
-// anyway on its protocol and ports; no name/ rule takes them for that).
+// resolves tells whether netd's DNS answers for name by r: an allow rule that
+// mentions it, or an ip/ allow open to the whole internet (its addresses are
+// open anyway on its protocol and ports; no name/ rule takes them for that).
 func (r *Rule) resolves(name string) bool {
 	if !r.Allow || r.tgt.broken() {
 		return false
@@ -170,11 +165,11 @@ func ruleWhy(r *Rule) string {
 	return fmt.Sprintf("%s: %s", r.Label(), r.Text)
 }
 
-// Answer records that netd's DNS hands addrs out for name (allowed,
-// normalised by Name) and returns those it may; dropped says why the
-// first other was left out ("": none). Refused: the host's addresses and
-// Special ones no allow ip/ address rule covers, since a name whose DNS
-// the guest's side controls (*.nip.io) could point at either.
+// Answer records that netd's DNS hands addrs out for name (normalised by
+// Name) and returns those it may; dropped says why the first other was left
+// out. Left out: the host's addresses and Special ones no allow ip/ address
+// rule covers, since a name whose DNS the guest's side controls (*.nip.io)
+// could point at either.
 func (f *Filter) Answer(name string, addrs []netip.Addr) (keep []netip.Addr, dropped string) {
 	rs := f.get()
 	for _, a := range addrs {
@@ -256,9 +251,8 @@ func (rs *Rules) opens(a netip.Addr, lan func() []netip.Prefix) bool {
 	return false
 }
 
-// Opens tells whether an allow ip/ rule for addresses (a network, an
-// address group; @lan: lan, the host's networks) covers a, at any
-// protocol or port, in any place: what the LAN check at a machine's
+// Opens tells whether an allow ip/ rule for addresses (@lan: lan) covers a,
+// at any protocol or port, in any place: what the LAN check at a machine's
 // start leaves out.
 func (rs *Rules) Opens(a netip.Addr, lan []netip.Prefix) bool {
 	return rs.opens(a, func() []netip.Prefix { return lan })
@@ -365,10 +359,10 @@ type step struct {
 	excl  string // the exclude that took it out again
 }
 
-// decide walks the rules for fl: the first that matches decides (r nil:
-// none did, denied). Before the peek a name/ rule may match or not; a
-// peek is needed unless the rule that decides either way has its
-// verdict. tls and http: what the name/ rules that need a peek check.
+// decide walks the rules for fl: the first that matches decides (r nil: none
+// did, denied). A peek is needed unless the rule that decides has the same
+// verdict whether the name/ rules before it match or not. tls and http: what
+// the name/ rules that need a peek check.
 func (f *Filter) decide(rs *Rules, fl flow) (v verdict, r *Rule, tls, http bool) {
 	var peek *Rule          // the first name/ rule that needs the name
 	var allows, denies bool // the verdicts of those
@@ -385,10 +379,9 @@ func (f *Filter) decide(rs *Rules, fl flow) (v verdict, r *Rule, tls, http bool)
 	return vPeek, peek, tls, http
 }
 
-// walk is decide's walk: unsure gets a name/ rule that needs the name
-// the flow carries while it is not known; excluded (nil: none) a rule
-// whose target took the flow but for an exclude of its group. The step
-// is the deciding rule's (rule nil: none did).
+// walk is decide's walk: unsure gets a name/ rule that needs the name the
+// flow carries while it is not known; excluded a rule whose target took the
+// flow but for an exclude of its group. The step is the deciding rule's.
 func walk(rs *Rules, fl flow, lan func() []netip.Prefix, unsure func(*Rule), excluded func(step)) (verdict, step) {
 	all := rs.active()
 	loop := fl.addr.IsLoopback() // the host, for @host only
@@ -442,10 +435,10 @@ func walk(rs *Rules, fl flow, lan func() []netip.Prefix, unsure func(*Rule), exc
 			}
 			ok, entry, excl = t.matchName(fl.name)
 			if ok && r.Allow && !heldFor(t, fl.names) {
-				// An allow takes only an address handed out for a name
-				// this rule takes (not another allowed name's, nor one a
-				// wide ip/ rule made netd answer). The carried name may
-				// be another of the rule's (a CDN address serves many).
+				// An allow takes only an address handed out for a name this
+				// rule takes, not one a wide ip/ rule made netd answer. The
+				// carried name may be another of the rule's (a CDN address
+				// serves many).
 				ok, entry = false, ""
 			}
 		}
@@ -474,14 +467,12 @@ func heldFor(t *target, names []string) bool {
 	return false
 }
 
-// Flow tells what a guest flow to ap by proto ("tcp", "udp", "icmp")
-// needs, or why it is refused (a Denied, which does not repeat ap). The
-// loopback address is the host (netd dials it for its host alias), which
-// only rules for @host reach; the host's own addresses are refused. Then
-// the first rule that matches decides; a name/ rule needs a peek at the
-// name the flow carries first (PeekTLS on 443 if only name/https rules
-// need it, PeekHTTP on 80 if only name/http rules do, else PeekAny),
-// which FlowName then checks.
+// Flow tells what a guest flow to ap by proto ("tcp", "udp", "icmp") needs,
+// or why it is refused (a Denied, which does not repeat ap). The loopback
+// address is the host (netd dials it for its host alias), which only rules
+// for @host reach; the host's own addresses are refused. Then the first rule
+// that matches decides; a name/ rule needs a peek at the name the flow
+// carries first, which FlowName then checks.
 func (f *Filter) Flow(ap netip.AddrPort, proto string) (Need, error) {
 	if err := checkProto(proto); err != nil {
 		return 0, err
@@ -564,13 +555,11 @@ func (f *Filter) denied(fl flow, r *Rule) error {
 	return refusal(why, nil, "", "", fl.names)
 }
 
-// FlowName checks the name what (WhatTLS, WhatHTTP) a flow to ap
-// carries, once Flow said PeekTLS, PeekHTTP or PeekAny: the rules
-// decide again, now with the name. A name/ allow takes the flow only if
-// ap's address was handed out for a name that rule takes, not
-// necessarily the one carried: a CDN's address serves many.
-// what "" (or name ""): the flow carries no name (its first bytes were
-// neither, or none came): only ip/ rules can take it.
+// FlowName checks the name what (WhatTLS, WhatHTTP) a flow to ap carries,
+// once Flow asked for a peek: the rules decide again, now with the name. A
+// name/ allow takes the flow only if ap's address was handed out for a name
+// that rule takes, not necessarily the one carried: a CDN's address serves
+// many. what "": the flow carries no name, only ip/ rules can take it.
 func (f *Filter) FlowName(ap netip.AddrPort, what, name string) error {
 	fl, err := f.flowOf(ap, "tcp")
 	if err != nil {

@@ -43,12 +43,9 @@ func includeMatch(home, want string) func(line string) bool {
 }
 
 // includeSetup is the dir under SSHDir whose entries line includes: "" for
-// the default setup's, setup-<hash> for another setup's; ok is false for
-// a line that is no vmchamp Include. It is one only when its single
-// path is ~/.ssh/vmchamp/*.conf or ~/.ssh/vmchamp/setup-<hash>/*.conf
-// (~/ written out as home, or relative: ssh takes that in ~/.ssh); any
-// other Include is the user's, even of a dir named vmchamp, and so is the
-// same path below another home (a backup, another user).
+// the default setup's, setup-<hash> for another's. Not ok for any other
+// Include: that is the user's, also one of a dir named vmchamp or below
+// another home.
 func includeSetup(home, line string) (sub string, ok bool) {
 	f := strings.Fields(line)
 	if len(f) != 2 || !strings.EqualFold(f[0], "Include") {

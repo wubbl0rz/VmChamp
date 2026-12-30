@@ -25,21 +25,17 @@ type Stats struct {
 	Bytes      int64    // of the regular files
 	Skipped    []string // sockets, fifos, devices: not sent (relative paths)
 	Unreadable []string // what the user cannot read (relative paths)
-	Left       []string // files there that fork leaves out (LeftOut), relative
+	Left       []string // files there that fork leaves out (leftOut), relative
 }
 
-// leftOut are the files of a part fork never sends, relative to it: the
-// logins of Claude Code and Codex in the home. A login of their own in
-// the machine holds a refresh token, which these tools replace when
-// they renew: two machines with one refresh token log each other out.
-// (The access token vmchamp hands to a machine with auth = claude or
-// codex is there too: the target hands its own.)
+// leftOut are the files of a part fork never sends: the logins of Claude Code
+// and Codex in the home. They hold a refresh token, which these tools replace
+// when they renew: two machines with one log each other out.
 var leftOut = map[string][]string{PartHome: {".claude/.credentials.json", ".codex/auth.json"}}
 
-// nixLinks lead into the Nix store of a home (feature nix). Where the
-// store is a disk or a volume (project.NixDiskExt, NixVolumeExt: on a Mac) it
-// does not go along, and they would lead nowhere: the target makes the
-// store anew, and what devbox global has listed comes back with it.
+// nixLinks lead into the Nix store of a home (feature nix). Where the store
+// is a disk or a volume (on a Mac) it does not go along, and they would lead
+// nowhere: the target makes the store anew.
 var nixLinks = []string{".nix-profile", ".nix-defexpr", ".local/state/nix"}
 
 // leftOutOf is what fork leaves out of dir, the part name.
@@ -131,13 +127,11 @@ func measure(dir string, skip []string) (Stats, error) {
 	return st, err
 }
 
-// Pack writes the tree dir to w as a tar stream, then the Trailer as a
-// JSON line: dir itself first (as ".", its mode and time; not counted
-// as a file), directories, regular files and symlinks (not followed),
-// with their modes and times, no owners (the target's user owns
-// them). Hard links become separate files. Sockets, fifos and devices
-// are left out (Stats.Skipped); something it cannot read is an error.
-// progress, if not nil, gets the bytes sent so far.
+// Pack writes the tree dir to w as a tar stream, then the Trailer as a JSON
+// line: directories, regular files and symlinks (not followed), with their
+// modes and times, no owners. Hard links become separate files; sockets,
+// fifos and devices are left out (Stats.Skipped); something it cannot read is
+// an error. progress, if not nil, gets the bytes sent so far.
 func Pack(w io.Writer, dir string, progress func(int64)) (Stats, error) {
 	return pack(w, dir, nil, progress)
 }
@@ -290,15 +284,12 @@ func openRegular(root *os.Root, name string) (*os.File, error) {
 	return f, nil
 }
 
-// Unpack reads Pack's stream from r into dir (made, empty), then the
-// Trailer, and checks it: a stream cut off or changed is an error. Every
-// path stays in dir (os.Root: no .., no absolute path, no symlink out);
-// directories, dir itself too ("."), get their modes at the end (a
-// read-only one would not take its files). Anything but a directory,
-// file or symlink is skipped. Its files hold max bytes at most (the
-// room the target checked): more is an error before it is written, as
-// is a sparse file (Pack never sends one; its few bytes can stand for
-// any size).
+// Unpack reads Pack's stream from r into dir (made, empty), then the Trailer,
+// and checks it: a stream cut off or changed is an error. Every path stays in
+// dir (os.Root). Directories get their modes at the end: a read-only one
+// would not take its files. More than max bytes (the room the target checked)
+// is an error before it is written, as is a sparse file: Pack never sends
+// one, and its few bytes can stand for any size.
 func Unpack(r io.Reader, dir string, max int64) (Stats, error) {
 	return unpack(r, dir, max, math.MaxInt)
 }

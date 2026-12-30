@@ -18,9 +18,8 @@ import (
 // the default.
 func Origin(b []byte, key string) int { return tomlkv.Line(b, key) }
 
-// Set returns the file b with key set to value, the rest as it is: the
-// line that sets it gets the new value, its spacing kept; else
-// key = "value" is added as the last line. It checks neither key nor
+// Set returns the file b with key set to value: the line that sets it keeps
+// its spacing, else a line is added at the end. It checks neither key nor
 // value.
 func Set(b []byte, key, value string) []byte {
 	kind := tomlkv.String
@@ -47,10 +46,9 @@ func Template() []byte {
 	return []byte(b.String())
 }
 
-// WriteFile replaces the file at path by b at once: a new file in its
-// dir with the old one's mode (else 0600: only the user reads vmchamp's
-// config), renamed over it (over a symlink's target). The dir is made if
-// missing (0700).
+// WriteFile replaces the file at path (or its symlink's target) by b with a
+// rename, keeping its mode; a new one is 0600: only the user reads vmchamp's
+// config.
 func WriteFile(path string, b []byte) error {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real

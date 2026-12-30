@@ -7,11 +7,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 )
 
-// macLayouts are macOS keyboard layouts (com.apple.keylayout.NAME) by
-// their X keyboard layout. With the variant for the Mac where
-// xkeyboard-config has one: Option types the Mac's characters then
-// (German: Option+7 |, Option+L @, Option+N a dead ~), the plain layout
-// has the PC's on AltGr. A layout named -PC is one of a PC keyboard.
+// macLayouts are macOS keyboard layouts (com.apple.keylayout.NAME) by their X
+// keyboard layout, with the variant for the Mac where xkeyboard-config has
+// one: Option types the Mac's characters then (German: Option+7 |, Option+L
+// @). A layout named -PC is one of a PC keyboard.
 var macLayouts = map[string]guest.Keyboard{
 	"ABC": {Layout: "us", Variant: "mac"}, "US": {Layout: "us", Variant: "mac"},
 	"USExtended": {Layout: "us", Variant: "mac"}, "USInternational-PC": {Layout: "us", Variant: "intl"},
@@ -40,11 +39,10 @@ func xkbOfMac(id string) guest.Keyboard {
 
 // layoutCommand sets kb on the machine's desktop, "" for none (or one
 // guest.ParseKeyboard refuses: it goes to a shell). An xkeyboard-config
-// without the variant gives the plain layout, one without the layout
-// keeps what the desktop has. Without setxkbmap (AlmaLinux 9, Arch)
-// xkbcomp loads it, which Xvnc itself needs. lv3 (a Mac's host): the
-// right Option key picks the third level in every layout (Norwegian's Mac
-// variant leaves it Alt); elsewhere the layout says what the right Alt is.
+// without the variant gives the plain layout, one without the layout keeps
+// what the desktop has. Without setxkbmap (AlmaLinux 9, Arch) xkbcomp loads
+// it, which Xvnc itself needs. lv3 (a Mac's host): the right Option key picks
+// the third level in every layout (Norwegian's Mac variant leaves it Alt).
 func layoutCommand(kb guest.Keyboard, lv3 bool) string {
 	if _, err := guest.ParseKeyboard(kb.String()); err != nil || kb.Layout == "" {
 		return ""

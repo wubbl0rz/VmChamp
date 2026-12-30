@@ -288,14 +288,12 @@ func (w *window) create(s *xproto.ScreenInfo) error {
 // is the next glyph.
 const xcXterm = 152
 
-// textCursor puts an InputOnly window with the text cursor over the
-// field: the display shows it while the pointer is over it, with
-// nothing sent on a move. Its events go on to the window (it selects
-// none). The cursor: the theme's (as libXcursor finds it: XCURSOR_THEME,
-// Xcursor.theme, "default"; the files where the popup runs), else an
-// I-beam of its own in the colours of the cursor shown now (the
-// display's theme, when its files are on the user's side only); on a
-// display without ARGB cursors the cursor font's.
+// textCursor puts an InputOnly window with the text cursor over the field:
+// the display shows it while the pointer is over it, with nothing sent on a
+// move. Its events go on to the window (it selects none). The cursor: the
+// theme's (as libXcursor finds it, from the files where the popup runs), else
+// an I-beam of its own in the colours of the cursor shown now; on a display
+// without ARGB cursors the cursor font's.
 func (w *window) textCursor(setup *xproto.SetupInfo, res map[string]string, scale float64) {
 	size := cursorSize(res, scale)
 	theme := os.Getenv("XCURSOR_THEME")
@@ -675,9 +673,8 @@ func (w *window) answer(i int) (Result, bool) {
 	return r, true
 }
 
-// edit does what key e does in the field: true if it is the field's
-// (typing, the cursor, selecting, deleting, the clipboard), false for
-// the window's (Tab, Enter, Escape). Nothing is typed or pasted before
+// edit does what key e does in the field: true if it is the field's, false
+// for the window's (Tab, Enter, Escape). Nothing is typed or pasted before
 // the window takes answers: keys meant for another window stay out.
 func (w *window) edit(e xproto.KeyPressEvent) bool {
 	ks := w.typed(e.Detail, e.State)

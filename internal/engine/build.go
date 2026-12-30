@@ -1,8 +1,8 @@
 // Package engine builds images and runs machines. Builds go through the
-// Docker Engine API (host engine or the builder VM, qbuilder.go) with
-// openshift/imagebuilder: plain container/exec/commit calls, no BuildKit.
-// A machine is a QEMU VM booting a disk made of the image (vm.go, vmdisk.go)
-// or a container of the host's engine (docker.go).
+// Docker Engine API (host engine or the builder VM) with
+// openshift/imagebuilder: plain container/exec/commit calls, no BuildKit. A
+// machine is a QEMU VM booting a disk made of the image or a container of the
+// host's engine.
 package engine
 
 import (
@@ -152,11 +152,10 @@ func Pull(ctx context.Context, cli *docker.Client, ref string, sp *ui.Spinner, o
 	return nil
 }
 
-// PullEmulated gets ref's image for the GOARCH arch (not the host's) into
-// the engine as local, a name of its own (plan.Distro.FromOn): by the
-// digest of arch's manifest, so ref's own tag keeps the host's image (an
-// engine holds one image per tag, and other builds use it). The image's
-// arch is checked.
+// PullEmulated gets ref's image for the GOARCH arch into the engine as local,
+// a name of its own: an engine holds one image per tag, and ref's own tag
+// keeps the host's. By the digest of arch's manifest; the image's arch is
+// checked.
 func PullEmulated(ctx context.Context, cli *docker.Client, ref, arch, local string, sp *ui.Spinner, out io.Writer) error {
 	r, err := name.ParseReference(ref)
 	if err != nil {

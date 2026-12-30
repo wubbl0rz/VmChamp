@@ -1,16 +1,14 @@
 // Package nfsserve serves a dir of a machine as NFSv3 on 127.0.0.1, for
-// vmchamp mounts open on a Mac: the kernel's NFS client mounts it as the
-// user (mount_nfs, no sudo), the files come over SFTP through vmchamp's
-// ssh entry (SFTPFS), so the machine never speaks NFS to the Mac's kernel.
+// vmchamp mounts open on a Mac: the kernel's NFS client mounts it as the user
+// (no sudo), the files come over SFTP through vmchamp's ssh entry (SFTPFS),
+// so the machine never speaks NFS to the Mac's kernel.
 //
 // Any local user can reach a loopback port, NFSv3 trusts the uid a caller
 // claims, and the export path shows in every user's mount table. So the
-// export is a capability: a random path, answered with a root handle
-// once (for our mount_nfs, before the path is in the mount table); every
-// later MOUNT is refused, and file handles are random 128-bit ids that
-// never leave the kernel. Authorize also turns away NFS calls of other
-// uids (kernel calls carry the caller's real uid) and every flavour but
-// AUTH_SYS.
+// export is a capability: a random path, answered with a root handle once
+// (for our mount_nfs, before the path is in the mount table), and file
+// handles are random 128-bit ids that never leave the kernel. Authorize also
+// turns away NFS calls of other uids and every flavour but AUTH_SYS.
 package nfsserve
 
 import (

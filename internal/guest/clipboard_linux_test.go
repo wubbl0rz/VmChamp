@@ -51,31 +51,71 @@ func clipXvfb(t *testing.T) string {
 	return ""
 }
 
-// clipPeer is a clipServe on the display with pipes for its frames.
+// clipPeer is a clipServe on the display with pipes for its frames. Each is
+// a process of its own, as in a machine: xgb keeps the extensions' events in
+// a global map without a lock, which a second connection writes while the
+// first reads it.
 type clipPeer struct {
-	in     *io.PipeWriter
+	in     io.WriteCloser
 	frames chan ClipFrame
 	done   chan error
 }
 
 func startClipPeer(t *testing.T, display string) *clipPeer {
 	t.Helper()
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	p := &clipPeer{in: inW, frames: make(chan ClipFrame, 8), done: make(chan error, 1)}
-	go func() { p.done <- clipServe(display, inR, outW); outW.Close() }()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestClipPeerHelper$")
+	cmd.Env = append(os.Environ(), clipPeerEnv+"="+display)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	p := &clipPeer{in: in, frames: make(chan ClipFrame, 8), done: make(chan error, 1)}
+	read := make(chan struct{})
 	go func() {
+		defer close(read)
+		defer close(p.frames)
 		for {
-			f, err := ReadClipFrame(outR)
+			f, err := ReadClipFrame(out)
 			if err != nil {
-				close(p.frames)
 				return
 			}
 			p.frames <- f
 		}
 	}()
-	t.Cleanup(func() { inW.Close() })
+	gone := make(chan struct{})
+	go func() { <-read; p.done <- cmd.Wait(); close(gone) }()
+	t.Cleanup(func() {
+		in.Close()
+		select {
+		case <-gone:
+		case <-time.After(5 * time.Second):
+			cmd.Process.Kill()
+		}
+	})
 	return p
+}
+
+// clipPeerEnv is the display a clipPeer's process serves.
+const clipPeerEnv = "CLIP_PEER_DISPLAY"
+
+// TestClipPeerHelper is a clipPeer's process, no test.
+func TestClipPeerHelper(t *testing.T) {
+	display := os.Getenv(clipPeerEnv)
+	if display == "" {
+		return
+	}
+	out := os.Stdout
+	os.Stdout = os.Stderr // the test binary's PASS is no frame
+	if err := clipServe(display, os.Stdin, out); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (p *clipPeer) want(t *testing.T, kind byte, id uint32, data string) {

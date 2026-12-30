@@ -2,11 +2,12 @@ package engine
 
 // Pinned ssh host keys (audit VM-F3): vmchamp makes each machine's ed25519
 // host key on the host and records the public key where the machine cannot
-// change it (HostKeyLabel). The in-process client and ssh (StrictHostKeyChecking,
-// own known_hosts) check it, so a local user who grabs a machine's 127.0.0.1
-// port gets no login, typed secret or agent.
+// change it (HostKeyLabel). The in-process client and ssh check it, so a
+// local user who grabs a machine's 127.0.0.1 port gets no login, typed secret
+// or agent.
 //
 // The private key reaches the machine unreadable to other host users:
+//
 //   - vm: a read-only raw disk (serial plan.HostKeySerial) from a 0600 file
 //     in the 0700 runtime dir, installed by vmchamp-boot before sshd. Not the
 //     kernel command line: /proc/<qemu>/cmdline is world-readable.

@@ -55,10 +55,10 @@ const RepairFile = "/opt/vmchamp/repair"
 // gives newuidmap/newgidmap file capabilities instead of setuid root: in a
 // container machine setuid root cannot write the map of the user's new user
 // namespace (euid 0 is not its owner, so the kernel wants CAP_SYS_ADMIN over
-// it). setcap runs before chmod u-s, so a failure leaves them setuid.
-// --pre only takes the line out, so the package manager updates an
-// unchanged sysBashrc without a conffile question or .pacnew. Never fails a
-// transaction: exits 0, problems go to stderr.
+// it). setcap runs before chmod u-s, so a failure leaves them setuid. --pre
+// only takes the line out, so the package manager updates an unchanged
+// sysBashrc without a conffile question or .pacnew. Never fails a
+// transaction: exits 0.
 func repairScript(d *Distro) string {
 	l := []string{
 		"#!/bin/sh",

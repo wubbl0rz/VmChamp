@@ -9,17 +9,11 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// A Setup is where one vmchamp setup (its config dir: the default one, or
-// one VMCHAMP_DIR or XDG_CONFIG_HOME moves) keeps its ssh entries, and the
-// Include line of ~/.ssh/config that picks them up. Every setup of a user
-// shares ~/.ssh/vmchamp (and its key); the default setup's entries are at
-// its top, another setup's in a subdir of its own, so no setup takes
-// another's entries for its own (rm, self repair, self uninstall) and
-// none overwrites another's entry of a machine of the same name.
-//
-// Its machines' ssh aliases carry its ID (Alias), so no two setups'
-// machines share one: ssh NAME.vmchamp is the default setup's NAME,
-// ssh NAME.ID.vmchamp another setup's.
+// A Setup is where one vmchamp setup (its config dir) keeps its ssh entries,
+// and the Include line of ~/.ssh/config that picks them up. All setups of a
+// user share ~/.ssh/vmchamp and its key: the default one's entries are at its
+// top, another's in a subdir of its own, so that none removes or overwrites
+// another's. Their ssh aliases differ by the ID (Alias).
 type Setup struct {
 	Dir     string // the entries: NAME.conf and NAME.known_hosts
 	Include string // the line of ~/.ssh/config for them
@@ -29,11 +23,10 @@ type Setup struct {
 	ID string
 }
 
-// idLen is the length of a Setup's ID: 4 hex digits keep the alias
-// short. Two setups of one user with the same ID (1 in 65536 for a
-// pair) and a machine of the same name would share its aliases again:
-// openReach refuses vmchamp-open then (ReachedBy), vmchamp's own ssh
-// takes the machine's own entry (-F) as always.
+// idLen is the length of a Setup's ID: 4 hex digits keep the alias short. Two
+// setups with the same ID (1 in 65536) and a machine of the same name share
+// its aliases: openReach then refuses vmchamp-open (ReachedBy), vmchamp's own
+// ssh takes the machine's entry by -F.
 const idLen = 4
 
 // Alias, OpenAlias and RootAlias are the ssh aliases of s's machine name.
@@ -116,12 +109,10 @@ func setupName(dir string) string {
 	return dir
 }
 
-// Reached is the setup whose entry s's alias of NAME reaches when that is
-// not s's: only a setup with the same ID has the same alias (idLen), and
-// ssh takes the first entry of a host, so it is the setup whose Include
-// line comes first in home's ~/.ssh/config among those with s's ID and
-// an entry NAME. Other is false when it is s's (or none's); ConfigDir
-// names the other one.
+// Reached is the setup whose entry s's alias of NAME reaches when that is not
+// s's: ssh takes the first entry of a host, so among setups with the same ID
+// (idLen) the one whose Include line comes first. Other is false when it is
+// s's or none's.
 type Reached struct {
 	Other     bool
 	ConfigDir string
@@ -150,11 +141,10 @@ func ReachedBy(home string, s Setup, name string) Reached {
 	return Reached{}
 }
 
-// KeyOnlyFor tells whether vmchamp's key is all of home's SSHDir that is
-// left once another setup s takes its subdir away: no entries of the
-// default setup, no other setup's subdir, and no default Include in
-// ~/.ssh/config (the default setup adds it at its first start). Then
-// that setup's uninstall takes the key too.
+// KeyOnlyFor tells whether vmchamp's key is all that is left of home's SSHDir
+// once setup s is gone; then its uninstall takes the key too. The default
+// Include counts as something left: the default setup adds it at its first
+// start.
 func KeyOnlyFor(home string, s Setup) bool {
 	if !s.Own {
 		return false

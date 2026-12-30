@@ -51,10 +51,9 @@ func cmdEnv(env ...string) []string {
 	return append(append(os.Environ(), homeEnv...), env...)
 }
 
-// privateHome makes a throwaway HOME (with GNUPGHOME) for apply's
-// commands until done removes it: gpg keyrings, caches and script
-// dotfiles must not land in the user's home (the host's, mounted) nor
-// root's (a layer must not write under /home or /root).
+// privateHome makes a throwaway HOME (with GNUPGHOME) for apply's commands
+// until done removes it: gpg keyrings, caches and script dotfiles must land
+// neither in the user's home (the host's, mounted) nor in root's.
 func privateHome() (done func(), err error) {
 	dir, err := os.MkdirTemp("", "vmchamp-features-home.")
 	if err != nil {
@@ -210,10 +209,9 @@ func apply(out io.Writer, p *Plan, o InstallOptions) (err error) {
 			return fmt.Errorf("group %s: %w", g, err)
 		}
 	}
-	// A service that does not start is a warning: the packages are
-	// there, and a later run tries it again. One that failed is tried
-	// once more after the scripts ran: a feature's script may make it
-	// startable (docker's daemon.json on a kernel without xt_addrtype).
+	// A service that does not start is a warning: the packages are there. It
+	// is tried once more after the scripts ran: a feature's script may make
+	// it startable (docker's daemon.json on a kernel without xt_addrtype).
 	failed := map[string]string{}
 	for _, s := range p.Services {
 		if why := ensureService(r, t, s); why != "" {
@@ -273,10 +271,10 @@ func apply(out io.Writer, p *Plan, o InstallOptions) (err error) {
 	return nil
 }
 
-// repoNeeded says whether repository name is needed: a feature of p that
-// has it misses a package, or has none. Packages already there may come
-// from another source (the base's mise via extrepo), and apt refuses a
-// second source for mise.jdx.dev with another key.
+// repoNeeded says whether repository name is needed: a feature of p that has
+// it misses a package, or has none. Packages already there may come from
+// another source, and apt refuses a second source for the same URL with
+// another key.
 func repoNeeded(p *Plan, name string, missing []string) bool {
 	for _, f := range p.Features {
 		if !slices.Contains(p.repos[f.Name], name) {
@@ -497,9 +495,8 @@ func pacmanMissing(pkgs []string) []string {
 }
 
 // pacmanInstall installs pkgs with a full upgrade (-Syu): Arch does not
-// support partial upgrades (-S may want versions mirrors dropped, -Sy -S
-// may pull packages built against newer libraries). The vm's kernel
-// package is held (IgnorePkg) so the running kernel's modules stay.
+// support partial upgrades. The vm's kernel package is held (IgnorePkg) so
+// the running kernel's modules stay.
 func pacmanInstall(r *runner, pkgs []string, _ bool) error {
 	r.step("install %s (with pacman -Syu: Arch upgrades as a whole)", strings.Join(pkgs, " "))
 	if r.dry {

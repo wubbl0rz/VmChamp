@@ -336,12 +336,11 @@ func EngineCandidates(ctx context.Context) ([]Candidate, error) {
 	return cs, first
 }
 
-// EngineChoices are setup's engine choices: always Docker's, then
-// Podman's. Each kind is its answering usable engines (a named one, as
-// $DOCKER_HOST's, first, then the default sockets' other daemons), or
-// one Missing candidate that says why there is none. Refused
-// engines (one in a VM of its own, rootful Podman, …) are left out; with
-// no other of their kind, the Missing one says so.
+// EngineChoices are setup's engine choices: always Docker's, then Podman's.
+// Each kind is its answering usable engines (a named one first), or one
+// Missing candidate that says why there is none. Refused engines (rootful
+// Podman, …) are left out; with no other of their kind, the Missing one says
+// so.
 func EngineChoices(ctx context.Context) []Candidate {
 	var eps []Endpoint
 	if cur, err := ResolveEndpoint(os.Getenv, fileExists); err == nil && cur.Source != defaultSource {
@@ -379,9 +378,7 @@ func engineChoices(cs []Candidate, fails []probeFail, look func(string) (string,
 }
 
 // missingWhy says in a word or three why no engine of kind takes container
-// machines here, and at length with what to do (hint): a refused one
-// answers, one does not answer (no access, not running), the program is
-// there without a socket, or it is not installed.
+// machines here, and at length with what to do (hint).
 func missingWhy(kind string, cs []Candidate, fails []probeFail, look func(string) (string, error)) (why, hint string) {
 	for _, c := range cs {
 		if c.Kind == kind && c.Refused != "" {

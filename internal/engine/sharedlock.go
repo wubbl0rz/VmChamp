@@ -17,17 +17,17 @@ import (
 
 // A shared lock lets many runs use one thing at once (the QEMU builder),
 // while starting, stopping or removing it is exclusive. It is a flock, so it
-// dies with its process (SIGKILL too) and no count goes stale.
+// dies with its process and no count goes stale.
 //
 //   - Users lock shared (lockShared); if the thing is not usable they lock
-//     exclusive, prepare it and downgrade. Waiters are served in order
-//     (LockFile's queue), so a pending remove is not overtaken by later builds.
+//     exclusive, prepare it and downgrade. Waiters are served in order, so a
+//     pending remove is not overtaken by later builds.
 //   - The last user to leave (releaseShared) stops it (idle), unless another
 //     run holds or waits for the lock; that run decides next.
 //   - Removing it (rm --all) locks exclusive (Lock).
 //
-// Per-use files beside the lock (sharedUsers), named by PID and start time,
-// serve only the waiting messages; the lock never depends on them.
+// Per-use files beside the lock (sharedUsers) serve only the waiting
+// messages; the lock never depends on them.
 
 type sharedOpts struct {
 	// usable is called with the lock held, shared or exclusive.

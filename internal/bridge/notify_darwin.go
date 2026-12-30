@@ -11,10 +11,9 @@ import (
 )
 
 // Desktop shows notices to the user of the host (Config.Notice) in the
-// Notification Center of macOS, through osascript (noticeScript). Such a
-// notice has no buttons and cannot be taken back: a question names the
-// command that answers it in its text (sshagent.QuestionText). Popup is
-// a dialog of osascript (popup_darwin.go).
+// Notification Center of macOS, through osascript. Such a notice has no
+// buttons and cannot be taken back: a question names the command that answers
+// it in its text (sshagent.QuestionText).
 type Desktop struct {
 	mu sync.Mutex // one osascript notice at a time
 	// osascript is the program to run; tests change it.

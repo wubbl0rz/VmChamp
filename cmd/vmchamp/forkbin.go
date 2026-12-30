@@ -28,10 +28,9 @@ import (
 const forkBinShown = "~/.local/bin/vmchamp"
 
 // forkSSHArgs are ssh's arguments that run remote on host for fork: no
-// terminal, and none of the user's ssh config for that host that gets in
-// the way of one command on stdin and stdout: a RemoteCommand (a tmux
-// session, say) makes ssh refuse the command, a forward can fail on a
-// taken port, a LocalCommand runs here.
+// terminal, and none of the user's ssh config for that host that gets in the
+// way: a RemoteCommand (a tmux session, say) makes ssh refuse the command, a
+// forward can fail on a taken port, a LocalCommand runs here.
 func forkSSHArgs(host, remote string) []string {
 	return []string{"-T", "-o", "ServerAliveInterval=15", "-o", "RemoteCommand=none", "-o", "ClearAllForwardings=yes",
 		"-o", "PermitLocalCommand=no", "--", host, remote}
@@ -104,9 +103,8 @@ else s=none; fi
 printf 'vmchamp-probe %s %s %s %s\n' "$(uname -s)" "$(uname -m)" "$s" "$HOME"`
 
 // forkInstallScript writes the binary from stdin ($1 bytes) to a temp file,
-// checks its size and that it runs, then links it into place. ln never
-// replaces a file, so one that appeared meanwhile wins; a broken transfer
-// leaves nothing behind.
+// checks its size and that it runs, then links it into place: ln never
+// replaces a file, so one that appeared meanwhile wins.
 const forkInstallScript = `set -e
 d="$HOME/.local/bin"; f="$d/vmchamp"
 mkdir -p "$d"

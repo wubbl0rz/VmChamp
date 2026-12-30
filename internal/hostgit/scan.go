@@ -19,10 +19,9 @@ import (
 	"time"
 )
 
-// A mounted project's .git is the machine's to write, and the user's own
-// git on the host runs what is there: hooks, and programs its config
-// names. Scan lists those entries so that vmchamp can say when they are
-// new or changed (Diff): a program in the machine may have planted them.
+// A mounted project's .git is the machine's to write, and the user's own git
+// on the host runs what is there. Scan lists those entries so that vmchamp
+// can say when they are new or changed (Diff).
 
 // Entry is one thing in a project's .git that makes git on the host run
 // a program (or read config the scan cannot follow).
@@ -52,15 +51,13 @@ func (e Entry) Name() string {
 	return e.File + " " + e.Key
 }
 
-// Scan lists the entries in the .git of the project at dir that make git
-// on the host run programs: config keys (in config, config.worktree, the
-// files they include, the submodules' and linked work trees'), hooks (all
-// but *.sample, also in the hooks dir core.hooksPath names in the
-// project), info/attributes. It runs nothing of the repo's: config files
-// are read with git config --file --no-includes; includes are followed by
-// Scan, only inside the project. Anything that leads out of the project
-// (.git as a gitdir file or link, an include, a link) is an entry itself.
-// None when dir has no .git.
+// Scan lists the entries in the .git of the project at dir that make git on
+// the host run programs: config keys (in config, config.worktree, the files
+// they include, the submodules' and linked work trees'), hooks (all but
+// *.sample, also in core.hooksPath's dir), info/attributes. It runs nothing
+// of the repo's: includes are followed by Scan, not git, and only inside the
+// project. Anything that leads out of the project is an entry itself. None
+// when dir has no .git.
 func Scan(ctx context.Context, dir string) ([]Entry, error) {
 	es, _, err := scanWatch(ctx, dir)
 	return es, err
@@ -407,12 +404,10 @@ func includeKey(key string) (inc, ok bool) {
 	return strings.HasSuffix(key, ".path"), true
 }
 
-// Risky tells whether git runs a program by key (as git config --list
-// names it) with value, or goes elsewhere (another host, a proxy) for
-// one. Beyond the keys named below, every key whose name ends in "cmd",
-// "command", "program" or "proxy" counts (a tool's, trailer's, archive
-// format's or sendemail's command; gpg's program; http.proxy), so a key
-// of that kind git adds later is one too.
+// Risky tells whether git runs a program by key (as git config --list names
+// it) with value, or goes elsewhere (another host, a proxy) for one. Every
+// key whose name ends in "cmd", "command", "program" or "proxy" counts, so a
+// key of that kind git adds later is one too.
 func Risky(key, value string) bool {
 	sec, rest, _ := strings.Cut(key, ".")
 	sub, name := "", rest
@@ -466,10 +461,9 @@ func Risky(key, value string) bool {
 		// smtpServer may be a program's path; else mail goes there.
 		return name == "smtpserver"
 	case "remote":
-		// The programs at the other end, the remote helper
-		// (git-remote-VCS, or a url's TRANSPORT::address). A plain url
-		// is not: every clone has one, and the machine has the code
-		// anyway.
+		// The programs at the other end, the remote helper (git-remote-VCS,
+		// or a url's TRANSPORT::address). A plain url is not: every clone has
+		// one.
 		switch name {
 		case "uploadpack", "receivepack", "vcs":
 			return sub != ""
@@ -493,10 +487,9 @@ type oddConfig string
 
 func (o oddConfig) Error() string { return "not a config file to read: " + string(o) }
 
-// readConfig is the key/value pairs of the config file at path, in order,
-// as git reads it (git config: nothing in it runs, its includes are not
-// read); none if there is no file. The file is read here and given to git
-// on stdin: no link at path is followed, a fifo does not block, and one
+// readConfig is the key/value pairs of the config file at path, in order, as
+// git reads it; none if there is no file. The file is read here and given to
+// git on stdin: no link at path is followed, a fifo does not block, and one
 // over maxConfig is not read (oddConfig for those).
 func readConfig(ctx context.Context, path string) ([][2]string, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)

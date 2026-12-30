@@ -1,9 +1,8 @@
 package main
 
-// Notes at the top of a file vmchamp opens in the editor (custom setup,
-// self config edit, features new/edit): lines starting with editNote,
-// a comment in each of these files, taken out again before the file is
-// checked and saved.
+// Notes at the top of a file vmchamp opens in the editor: lines starting with
+// editNote, a comment in each of these files, taken out again before the file
+// is checked and saved.
 
 import (
 	"fmt"

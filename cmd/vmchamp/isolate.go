@@ -1,9 +1,9 @@
 package main
 
-// Network mode checks. closed: the machine has no network of its own,
-// checked at start (startNetwork) and shown by status (isolationStatus).
-// internet and filtered go through netd, which keeps out the LAN and the
-// host (checkNoLAN); filtered also allows only the project's rules.
+// Network mode checks. closed: the machine has no network of its own, checked
+// at start (startNetwork) and shown by status (isolationStatus). internet and
+// filtered go through netd, which keeps out the LAN and the host
+// (checkNoLAN).
 
 import (
 	"context"
@@ -105,9 +105,9 @@ var lanTargets = func(w netd.Network) (own, gateways []netip.Addr) {
 }
 
 // outsideSubnet drops addresses in the machine's netd network w: there the
-// machine only reaches netd itself (gateway and DNS on .1), so a hit
-// would be a false leak. netd.Choose avoids the host's networks, so this
-// only matters when every candidate clashes.
+// machine only reaches netd itself, so a hit would be a false leak.
+// netd.Choose avoids the host's networks, so this only matters when every
+// candidate clashes.
 func outsideSubnet(w netd.Network, own, gateways []netip.Addr) ([]netip.Addr, []netip.Addr) {
 	keep := func(as []netip.Addr) []netip.Addr {
 		return slices.DeleteFunc(as, w.Contains)
@@ -174,11 +174,11 @@ func noLANResult(name string, code int, out string, hits int, err error) (leak b
 	return false, fmt.Errorf("checking that %s keeps out of the LAN failed (exit %d): %s", name, code, oneLine(out))
 }
 
-// checkNoLAN checks that p's running machine reaches neither the host's
-// own addresses (our listeners count what gets through) nor its gateways
-// (DNS too: the machine's resolver is netd). One that does is stopped
-// (with its bridge) and start fails. In filtered, gateways the rules open
-// are skipped and quiet keeps the tries out of the blocked record.
+// checkNoLAN checks that p's running machine reaches neither the host's own
+// addresses (our listeners count what gets through) nor its gateways. One
+// that does is stopped (with its bridge) and start fails. In filtered,
+// gateways the rules open are skipped and quiet keeps the tries out of the
+// blocked record.
 func checkNoLAN(ctx context.Context, t *ui.Task, p *project.Project, b engine.Backend, w netd.Network, open func(netip.Addr) bool, quiet func([]netip.AddrPort)) error {
 	own, gws := lanTargets(w)
 	if open != nil {

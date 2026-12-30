@@ -7,11 +7,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/shq"
 )
 
-// vmchamp auth hands a machine the login of Claude Code or Codex, never
-// the program: the hint where it is missing names the vendor's page, and
-// as an example the command of a package manager the machine has as a
-// feature. vmchamp installs nothing: there are many ways, the user's to
-// choose.
+// vmchamp auth hands a machine the login of Claude Code or Codex, never the
+// program: the hint where it is missing names the vendor's page, and as an
+// example the command of a package manager the machine has as a feature.
 
 // authTool is a tool of vmchamp auth that is a program in the machine.
 type authTool struct {
@@ -61,12 +59,11 @@ const notFoundFile = BashDir + "/90-not-found.sh"
 
 // notFoundScript has an interactive bash give the hint of ToolMissing when
 // one of cmds (claude, codex) is typed and not there. Who handled unknown
-// commands before (mise, the distro's command-not-found) still does,
-// first, and alone for every other command; without one the message is
-// bash's own. "" without a tool.
+// commands before (mise, the distro's command-not-found) still does, first,
+// and alone for every other command. "" without a tool.
 //
-// shortcut: bash only, zsh and fish show their own message. Add theirs
-// once vmchamp has snippets for them.
+// shortcut: bash only, zsh and fish show their own message. Add theirs once
+// vmchamp has snippets for them.
 func notFoundScript(cmds []string) string {
 	var cases []string
 	for _, t := range authTools {

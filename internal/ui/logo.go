@@ -17,10 +17,9 @@ func LogoStops(light bool) [3]RGB {
 	return [3]RGB{{0xf0, 0x96, 0x48}, {0xe8, 0xa8, 0x44}, {0xfc, 0xd2, 0x3c}}
 }
 
-// GradientSGR is the SGR sequence of the foreground color at t (0 … 1)
-// of the gradient through stops: 24-bit when the terminal says it takes
-// that (colorterm, COLORTERM's value, truecolor or 24bit), else the
-// nearest of the 256-color cube.
+// GradientSGR is the SGR sequence of the foreground color at t (0 … 1) of the
+// gradient through stops: 24-bit when colorterm (COLORTERM's value) says so,
+// else the nearest of the 256-color cube.
 func GradientSGR(stops [3]RGB, t float64, colorterm string) string {
 	t = max(0, min(1, t))
 	a, z, u := stops[0], stops[1], t*2

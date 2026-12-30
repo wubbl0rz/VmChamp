@@ -1,10 +1,8 @@
 package egress
 
-// The user's global groups (a file of group blocks only, read by
-// GlobalSource) and sources that read files and follow their changes
-// (Watched): netd asks its sources at every decision, so they stat
-// their files (a change counts at once), read them at most once per
-// checkEvery otherwise, and keep what they read.
+// The user's global groups (GlobalSource) and sources that read files and
+// follow their changes (Watched): netd asks its sources at every decision, so
+// they stat their files and keep what they read.
 
 import (
 	"cmp"
@@ -20,9 +18,8 @@ import (
 	"time"
 )
 
-// CheckGroupName tells why name (with its @) cannot be a group's name:
-// not @ and letters, digits, - or _, or a reserved word; nil: it can.
-// One of vmchamp's names is not refused: the user's group hides
+// CheckGroupName tells why name (with its @) cannot be a group's name; nil:
+// it can. One of vmchamp's names is not refused: the user's group hides
 // vmchamp's (Hidden).
 func CheckGroupName(name string) error {
 	switch {
@@ -46,10 +43,10 @@ func CheckGroup(g Group) (GroupKind, []error) {
 	return rg.Kind, errs
 }
 
-// ParseGroups reads a file of group blocks only (the global groups);
-// origin is its groups' Origin. A group with an error gets Broken (it
-// never opens anything); a rule in it is an error. Collisions with other
-// levels show only when a rules file is read with it (Parse).
+// ParseGroups reads a file of group blocks only (the global groups); origin
+// is its groups' Origin. A group with an error gets Broken (it never opens
+// anything); a rule in it is an error. Collisions with other levels show only
+// in Parse.
 func ParseGroups(b []byte, origin string) ([]Group, []error) {
 	lines := strings.Split(string(b), "\n")
 	var ruleErrs []*LineError
@@ -108,10 +105,9 @@ func FormatGroups(gs []Group) string {
 	return b.String()
 }
 
-// LoadGroupsFile reads the groups file at path (ParseGroups) with its
-// groups of origin: no file is no groups and no error; err: it does not
-// read (then no groups); errs: its lines with errors (path is not in
-// them).
+// LoadGroupsFile reads the groups file at path (ParseGroups): no file is no
+// groups and no error; err: it does not read (then no groups); errs: its
+// lines with errors.
 func LoadGroupsFile(path, origin string) (groups []Group, errs []error, err error) {
 	b, err := readFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -124,12 +120,11 @@ func LoadGroupsFile(path, origin string) (groups []Group, errs []error, err erro
 	return gs, errs, nil
 }
 
-// GlobalSource is the user's global groups at path (OriginGlobal), read
-// again when the file changes (Watched). A file that does not read gives
-// no groups and an error (rules with an undefined group are broken
-// then). A file with any bad line is not used at all: its last good
-// version stays, or, if none was read since the start, all its groups
-// are broken. No file is no groups.
+// GlobalSource is the user's global groups at path (OriginGlobal), read again
+// when the file changes. A file that does not read gives no groups and an
+// error. One with any bad line is not used at all: its last good version
+// stays, or, if none was read since the start, all its groups are broken. No
+// file is no groups.
 func GlobalSource(path string) *GlobalGroups {
 	g := &GlobalGroups{path: path}
 	g.w = &watched{stat: func() (string, time.Time) { return statKey(path) }, key: func() string { return fileKey(path) }, load: g.load}
@@ -190,10 +185,9 @@ func (g *GlobalGroups) load() ([]Group, error) {
 // (Group.Broken) when no version of it without errors was read.
 const BrokenByErrors = "its file has errors"
 
-// GroupsFileError is the error of a level of groups whose file (or one
-// of its files) has errors (Errs): its last good version is in force
-// (Kept: its mtime), or (Kept zero) none was read since the start, so
-// its groups are broken.
+// GroupsFileError is the error of a level of groups whose file has errors
+// (Errs): its last good version is in force (Kept: its mtime), or (Kept zero)
+// none was read since the start, so its groups are broken.
 type GroupsFileError struct {
 	What string // "the global groups (path)"
 	Errs []error
@@ -244,12 +238,11 @@ func fileKey(path string) string {
 	return string(h[:])
 }
 
-// Watched is a GroupSource of what load gives. Every call asks stat
-// (cheap: mtime and size; nil: none); key (dearer: a content hash) is
-// asked when stat changed, when the mtime is within checkEvery of now
-// (too close for the timestamp granularity), or else once per
-// checkEvery. It loads again when the key changed; its revision goes up
-// when the groups or error changed.
+// Watched is a GroupSource of what load gives. Every call asks stat (cheap:
+// mtime and size); key (dearer: a content hash) is asked when stat changed,
+// the mtime is within checkEvery of now (too close for the timestamp
+// granularity), or once per checkEvery. It loads again when the key changed;
+// its revision goes up when the groups or error changed.
 func Watched(stat func() (string, time.Time), key func() string, load func() ([]Group, error)) GroupSource {
 	return &watched{stat: stat, key: key, load: load}
 }

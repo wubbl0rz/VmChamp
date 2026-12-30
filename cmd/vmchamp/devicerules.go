@@ -43,13 +43,11 @@ func installSystemFile(ctx context.Context, path, content string) error {
 	return runSudoWrite(ctx, path, content)
 }
 
-// addDevices adds to usb.RuleFile, after setup saved s, the access rule
-// for each device s picks that the user may not open on the host. Only
-// from the form (ask) and after a question; KEY=VALUE only prints the
-// commands. It never removes a rule: self repair removes those no
-// project uses (unusedRules). noUSBYet tells whether the machine runs
-// without a USB controller (runsWithoutUSB): then the devices come with
-// its next start, not in a moment.
+// addDevices adds to usb.RuleFile, after setup saved s, the access rule for
+// each device s picks that the user may not open on the host. Only from the
+// form (ask) and after a question; KEY=VALUE only prints the commands. It
+// never removes a rule: self repair does. noUSBYet tells whether the machine
+// runs without a USB controller: then the devices come with its next start.
 func addDevices(ctx context.Context, s *settings.Settings, h settings.Host, ask bool, noUSBYet func() bool) error {
 	if runtime.GOOS == "darwin" {
 		return addHelper(ctx, s, h, ask, noUSBYet)
@@ -113,11 +111,10 @@ func runsWithoutUSB(ctx context.Context, p *project.Project) bool {
 	return err == nil && m != nil && m.Running() && m.Labels[engine.SettingLabel("usb")] != "true"
 }
 
-// unusedHint, after setup or rm changed a project whose settings were
-// old, says which access rules of old's devices no saved project picks
-// any more (devs: the plugged-in devices, for their names). It never
-// asks and never removes: self repair does. A rule another project left
-// unused earlier is not this command's business.
+// unusedHint, after setup or rm changed a project whose settings were old,
+// says which access rules of old's devices no saved project picks any more
+// (devs: the plugged-in devices, for their names). A rule another project
+// left unused earlier is not this command's business.
 func unusedHint(old *settings.Settings, devs func() []usb.Device) {
 	if old == nil || old.Devices == "" {
 		return
@@ -193,9 +190,8 @@ func hostUserName() string {
 }
 
 // sudoWriteSteps are the commands sudoWrite runs with sudo: write path
-// (content on stdin; mode 0644 whatever the user's umask, so vmchamp can
-// read it again and self repair can take it back) or remove it, then
-// have udev apply the rules.
+// (content on stdin; mode 0644 whatever the umask, so vmchamp can read it
+// again) or remove it, then have udev apply the rules.
 func sudoWriteSteps(path, content string) [][]string {
 	first := []string{"install", "-m", "0644", "/dev/stdin", path}
 	if content == "" {

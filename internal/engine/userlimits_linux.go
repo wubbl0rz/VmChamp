@@ -56,12 +56,10 @@ func userLimitName(name string) bool {
 // ContainerLimits is `vmchamp internal container-limits max_NAME=VALUE...`,
 // run privileged at each start of a machine on rootless Podman. It lowers
 // (never raises) its user namespace's limits: the machine's inotify and
-// namespace usage also counts against the host user, whose editors' and
-// watchers' inotify_init() would fail otherwise (audit LC-2). /proc/sys is
-// read-only there, so a detached writable copy of the mount takes the
-// writes; root in the machine cannot raise them again (needs
-// CAP_SYS_RESOURCE plus a writable mount, no CAP_SYS_ADMIN). Refused in the
-// host's own user namespace.
+// namespace usage also counts against the host user, whose editors'
+// inotify_init() would fail otherwise (audit LC-2). /proc/sys is read-only
+// there, so a detached writable copy of the mount takes the writes. Refused
+// in the host's own user namespace.
 func ContainerLimits(kv []string) error {
 	initial, err := initialUserNS()
 	if err != nil {

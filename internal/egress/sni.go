@@ -13,12 +13,11 @@ const (
 
 var errHello = errors.New("bad TLS ClientHello")
 
-// Hello reads and returns the first bytes a TCP client sends (for
-// network mode filtered's name check), all of a TLS ClientHello if they
-// start one. isTLS: they are a TLS
-// handshake record; then sni is its server name, lowercased without a
-// trailing dot, "" if none. An error with isTLS is a ClientHello that is
-// malformed, too big or cut short; one without, nothing came.
+// Hello reads and returns the first bytes a TCP client sends, all of a TLS
+// ClientHello if they start one (isTLS): then sni is its server name,
+// lowercased without a trailing dot, "" if none. An error with isTLS is a
+// ClientHello that is malformed, too big or cut short; one without, nothing
+// came.
 func Hello(r io.Reader) (head []byte, isTLS bool, sni string, err error) {
 	head = make([]byte, 5, 5+maxRecord)
 	n, err := r.Read(head)

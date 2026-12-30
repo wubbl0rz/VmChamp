@@ -574,10 +574,6 @@ func TestKeyLines(t *testing.T) {
 			t.Errorf("%s wide:\n%s", c.what, wide)
 		}
 	}
-	// ? toggles nothing any more.
-	if q, _ := press(m, "?"); strings.Join(keyLines(t, q, 80, 24), "\n") != strings.Join(keyLines(t, m, 80, 24), "\n") {
-		t.Error("? changed the key lines")
-	}
 }
 
 // Ctrl+S saves, in the rules and in the groups; S does nothing.

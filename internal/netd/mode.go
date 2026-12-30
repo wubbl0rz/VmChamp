@@ -1,11 +1,10 @@
 package netd
 
-// A running machine's network mode changes in place (SetMode, the
-// control socket's "mode NAME"): its policy, whether the host alias
-// reaches the host, and which DNS answers (filtered's by the rules, the
-// others' by the host's resolver). Flows the new mode refuses end at
-// once; into filtered every open flow ends (none was vetted by the
-// rules nor showed its name).
+// A running machine's network mode changes in place (SetMode, the control
+// socket's "mode NAME"): its policy, whether the host alias reaches the host,
+// and which DNS answers. Flows the new mode refuses end at once; into
+// filtered every open flow ends (none was vetted by the rules nor showed its
+// name).
 
 import (
 	"context"
@@ -37,11 +36,10 @@ func (n *Net) hostAlias() bool { return n.mode.Load().hostAlias }
 // Mode is the name of the network mode in force.
 func (n *Net) Mode() string { return n.mode.Load().name }
 
-// SetMode puts the network mode name in force, with its policy p and
-// whether the host alias reaches the host. The guest's open TCP and UDP
-// flows that it refuses end (all of them into filtered from another
-// mode), and the DNS over TCP connections of the other kind of DNS.
-// Pings are vetted per packet anyway.
+// SetMode puts the network mode name in force, with its policy p and whether
+// the host alias reaches the host. It ends the open flows p refuses, and the
+// DNS over TCP connections of the other kind of DNS. Pings are vetted per
+// packet anyway.
 func (n *Net) SetMode(name string, p Policy, hostAlias bool) {
 	if p == nil {
 		return
@@ -163,10 +161,10 @@ func (n *Net) untrack(f *openFlow) func() {
 }
 
 // admit vets a new guest flow to dst by the mode in force (a refusal is
-// logged: ok false) and adds it to n.open before it dials, so a later
-// switch ends it if the new mode refuses it. A switch between vetting and
-// adding is seen under n.mu (SetMode swaps, then walks n.open): vetted
-// again. m is the mode that vetted it, to where it goes on the host.
+// logged: ok false) and adds it to n.open before it dials, so a later switch
+// ends it if the new mode refuses it. A switch between vetting and adding is
+// seen under n.mu: vetted again. m is the mode that vetted it, to where it
+// goes on the host.
 func (n *Net) admit(dst netip.AddrPort, proto string, close func()) (m *mode, to netip.AddrPort, untrack func(), ok bool) {
 	f := &openFlow{dst: dst, proto: proto, close: sync.OnceFunc(close)}
 	for {
@@ -189,8 +187,8 @@ func (n *Net) admit(dst netip.AddrPort, proto string, close func()) (m *mode, to
 
 // dnsDemux hands what comes to the gateway's port 53 to one of two DNS
 // servers by the mode in force (filtered: the rules', else the host
-// resolver's): each serves its own PacketConn and Listener, fed from the
-// real ones.
+// resolver's): each serves its own PacketConn and Listener, fed from the real
+// ones.
 type dnsDemux struct {
 	uc       net.PacketConn
 	tl       net.Listener

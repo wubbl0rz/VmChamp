@@ -12,24 +12,20 @@ import (
 )
 
 // A machine writes in its project directory and its home on the host
-// (HomeDir), and can put or swap in a symlink there at any time. So
-// nothing vmchamp mounts, reads or writes on the host may be reached
-// through those trees (security audit HF-1, HF-2, NETD-6):
+// (HomeDir), and can swap in a symlink there at any time. So nothing vmchamp
+// mounts, reads or writes on the host may be reached through those trees
+// (security audit HF-1, HF-2, NETD-6):
 //
-//   - no nested projects: the outer machine could turn the inner project
-//     dir (or a dir on its way) into a link to any host dir, which the
-//     inner machine's next start mounts rw;
-//   - no project is /, the user's home or above it, nor lies in vmchamp's
-//     own dirs or ~/.ssh;
-//   - no file vmchamp or netd reads again later (settings, rules, groups,
-//     features, keys, ssh entries, ...) is looked up through an entry in
-//     those trees (lookups).
+//   - no nested projects: the outer machine could turn the inner project dir
+//     into a link to any host dir, which the inner machine's start mounts rw;
+//   - no project is /, the user's home or above it, nor lies in vmchamp's own
+//     dirs or ~/.ssh;
+//   - no file vmchamp or netd reads again later is looked up through an entry
+//     in those trees (lookups).
 //
-// The last makes it sound for netd, which rereads files by unresolved
-// path every second: a path can only change what it names where an entry
-// on its way changes, and none of those is writable by a machine.
-// CheckPlace runs at each start (so before every boot), before a live
-// network switch, and in setup.
+// The last makes it sound for netd, which rereads files by path every second:
+// a path changes what it names only where an entry on its way changes.
+// CheckPlace runs at each start, before a live network switch, and in setup.
 
 // Other is another project's machine. Saved: settings but no machine yet;
 // its dir counts for the nesting check (its first start mounts it) but is
@@ -252,10 +248,9 @@ func lookedUpIn(path string, roots []string) (entry, root string, err error) {
 	return "", "", nil
 }
 
-// lookups are the directory entries (by real location) the kernel looks
-// up to resolve path, symlink targets included: whoever can change one
-// can make path name something else. A missing part ends the walk, the
-// rest kept as is. final is path's real path as far as it exists.
+// lookups are the directory entries (by real location) the kernel looks up to
+// resolve path, symlink targets included: whoever can change one can make
+// path name something else. final is path's real path as far as it exists.
 func lookups(path string) (ents []string, final string, err error) {
 	budget := 40
 	var walk func(path string) (string, error)

@@ -59,27 +59,24 @@ type goodVersion struct {
 	mod  time.Time
 }
 
-// FileState is how netd uses a file of rules or groups: Errors are the
-// line errors of the file as it is now; Good the mtime of the version in
-// force, the last one without errors (zero: none, so a rules file denies
-// everything, a groups file's groups are broken); Err: the file does not
-// read now.
+// FileState is how netd uses a file of rules or groups: Errors are the line
+// errors of the file as it is now; Good the mtime of the version in force,
+// the last one without errors (zero: none, so everything is denied or the
+// groups are broken); Err: the file does not read now.
 type FileState struct {
 	Errors []error
 	Good   time.Time
 	Err    error
 }
 
-// WatchRules is the rules of the file at path, with the groups of srcs
-// (Parse). Each Rules call stats the file: a new mtime or size, or an
-// mtime within checkEvery (too close for its granularity), reads it at
-// once, else once per checkEvery. It is parsed again when its sha256 or
-// a revision of srcs changed, so an edit counts from the next request
-// on. No file is no rules. A file with any bad line is not used at all:
-// the last good version stays in force (with the groups as they are now,
-// if it still reads so), or, if none since the start, nothing is
-// allowed. A file that cannot be read keeps the rules in force too.
-// Errors and reloads go to log (nil: nowhere), once per change.
+// WatchRules is the rules of the file at path, with the groups of srcs. Each
+// Rules call stats the file and reads it when mtime or size are new, the
+// mtime is within checkEvery (too close for its granularity), or once per
+// checkEvery: an edit counts from the next request on. No file is no rules. A
+// file with any bad line is not used at all: the last good version stays in
+// force, or, if none since the start, nothing is allowed. A file that cannot
+// be read keeps the rules in force too. Errors and reloads go to log (nil:
+// nowhere), once per change.
 func WatchRules(path string, srcs []GroupSource, log func(format string, a ...any)) *RulesFile {
 	if log == nil {
 		log = func(string, ...any) {}

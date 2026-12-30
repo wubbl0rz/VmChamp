@@ -1,9 +1,9 @@
 package main
 
 // A newer base: the machine's image was replaced in its engine by a newer
-// build of the same base (vmchamp self rebuild, or another project's 7-day
-// question). Start asks like the 7-day question (y rebuild now, n ask next
-// time, w not for 7 days); start --recreate takes it; status shows it.
+// build of the same base (vmchamp self rebuild, or another project's
+// rebuild). Start asks (y rebuild now, n ask next time, w not for 7 days);
+// start --recreate takes it; status shows it.
 
 import (
 	"context"
@@ -17,8 +17,7 @@ import (
 
 // newerBase returns the record of the newer base that replaced the image a
 // machine was made of, with its engine and ref. None without engine or ref
-// labels (another engine's image says nothing), or once the ref's record is
-// gone.
+// labels, or once the ref's record is gone.
 func newerBase(labels map[string]string) (eng, ref string, b engine.Base, ok bool) {
 	eng, ref, id := labels[engineLabel], labels[refLabel], labels[imageLabel]
 	if eng == "" || ref == "" || id == "" {
@@ -69,7 +68,7 @@ func newerBaseAction(m *engine.Machine, b engine.Base, ok bool, ans answer, inte
 // base's ID as fresh and agreed, so m is replaced without asking again; n
 // asks next start; w snoozes for baseMaxAge. --yes is y, --no is n with a
 // hint; without a terminal and neither, it errors naming both. A running m
-// only gets a hint: start never pulls it from under the user.
+// only gets a hint.
 func offerNewerBase(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, ans answer) (fresh string, agreed bool, err error) {
 	eng, ref, b, ok := newerBase(m.Labels)
 	built, _ := time.Parse(time.RFC3339, b.Built)

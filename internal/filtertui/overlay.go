@@ -12,10 +12,9 @@ import (
 // reset ends the styles of what comes before it.
 const reset = "\x1b[0m"
 
-// overlay is view, w columns and h lines, with box over it, centred.
-// A box larger than the view is cut to it (its top left kept). A wide
-// rune of the view that the box's edge cuts in half gives way to a
-// space.
+// overlay is view, w columns and h lines, with box over it, centred and cut
+// to the view. A wide rune of the view that the box's edge cuts in half gives
+// way to a space.
 func overlay(view, box string, w, h int) string {
 	vl := strings.Split(view, "\n")
 	for len(vl) < h {
@@ -39,11 +38,10 @@ func overlay(view, box string, w, h int) string {
 	return strings.Join(vl, "\n")
 }
 
-// offRules is box bl (bw wide), centred in vl (h lines), a few lines
-// higher (two frame lines can lie next to each other) where its top or bottom edge would lie on a line of the
-// view's frame (─), which would look like one line with it: empty lines
-// go in above its last line (the keys), which stays the last. bl as it
-// is if that does not help.
+// offRules is box bl (bw wide), centred in vl (h lines), made a few lines
+// higher where its top or bottom edge would lie on a line of the view's frame
+// (─), which would look like one line with it: empty lines go in above its
+// last line (the keys). bl as it is if that does not help.
 func offRules(vl, bl []string, bw, h int) []string {
 	rule := func(i int) bool {
 		return i >= 0 && i < len(vl) && strings.Contains(ansi.Strip(vl[i]), "──")

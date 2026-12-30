@@ -17,11 +17,11 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/nfsserve"
 )
 
-// runNFSServe is vmchamp internal nfs-serve --conf CONF --alias ALIAS
-// REMOTE DIR (mounts open on a Mac): it serves the machine's dir REMOTE
-// over SFTP (ssh to ALIAS of CONF) as NFSv3 on 127.0.0.1, mounts it at
-// DIR, prints "ready" (or what failed) and serves until DIR is unmounted;
-// if the machine goes (ssh ends) or a signal comes, it unmounts DIR.
+// runNFSServe is vmchamp internal nfs-serve --conf CONF --alias ALIAS REMOTE
+// DIR (mounts open on a Mac): it serves the machine's dir REMOTE over SFTP as
+// NFSv3 on 127.0.0.1, mounts it at DIR, prints "ready" (or what failed) and
+// serves until DIR is unmounted; if ssh ends or a signal comes, it unmounts
+// DIR.
 func runNFSServe(ctx context.Context, args []string) error {
 	fl := newFlags("internal nfs-serve")
 	conf := fl.String("conf", "", "the ssh entry")

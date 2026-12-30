@@ -13,11 +13,9 @@ import (
 // projectDialTimeout bounds ForProject's asking the machine's sshd.
 const projectDialTimeout = 2 * time.Second
 
-// ForProject is the host checks that touch the project's machine, for
-// vmchamp status: what its vm needs (vmProjectItems), the engine's host
-// notes (container), the network mode's needs, free space (statfs, no walk)
-// and the machine itself (sshd, netd, vsock). Only Warn and Fail (verbose
-// also hints); its parts run concurrently.
+// ForProject is the host checks that touch the project's machine, for vmchamp
+// status: only Warn and Fail (verbose also hints); its parts run
+// concurrently.
 func ForProject(e *Env) Section {
 	sec := Section{Title: "host"}
 	if e == nil || e.Project == nil {
@@ -75,11 +73,10 @@ func ForProject(e *Env) Section {
 	return sec
 }
 
-// engineNoteItems are the project's engine (the run's: its settings')
-// for a container machine: a Fail if there is none or it does not
-// answer, else what it says of its host (noteItems): no usable tun
-// device, SELinux, rootful, AppArmor. One bound (engineTimeout) for both
-// calls, so the notes come before status's own deadline (hostTimeout).
+// engineNoteItems are the project's engine for a container machine: a Fail if
+// there is none or it does not answer, else what it says of its host
+// (noteItems). One bound (engineTimeout) for both calls, so the notes come
+// before status's own deadline (hostTimeout).
 func engineNoteItems(e *Env) []Item {
 	ctx, cancel := context.WithTimeout(ctxOf(e), engineTimeout)
 	defer cancel()

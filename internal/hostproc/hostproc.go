@@ -1,7 +1,6 @@
-// Package hostproc tells who a host process is and waits for its end,
-// per OS: /proc and pidfds on Linux, sysctl and kqueue on macOS. vmchamp
-// finds its helper daemons (netd, the bridge, qemu) by pidfile and must
-// tell a live helper from a reused pid or a zombie.
+// Package hostproc tells who a host process is and waits for its end, per OS.
+// vmchamp finds its helper daemons (netd, the bridge, qemu) by pidfile and
+// must tell a live helper from a reused pid or a zombie.
 package hostproc
 
 import (
@@ -72,9 +71,8 @@ func ParseStopped(s string) bool {
 }
 
 // ParseProcArgs splits macOS's kern.procargs2 of a process: argc (32 bit,
-// little endian), the exec path, NUL padding, argv, then the environment.
-// It returns the exec path and argv as /proc's cmdline has it (each
-// NUL-terminated); the environment is left out.
+// little endian), the exec path, NUL padding, argv, then the environment,
+// which is left out. argv is as /proc's cmdline has it (each NUL-terminated).
 func ParseProcArgs(b []byte) (exe string, cmdline []byte, err error) {
 	if len(b) < 4 {
 		return "", nil, errors.New("procargs: too short")

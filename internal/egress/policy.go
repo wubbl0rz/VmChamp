@@ -40,10 +40,9 @@ var (
 	sixToFour = netip.MustParsePrefix("2002::/16")
 )
 
-// Special says what a is if it is not an address on the internet ("a
-// private address", "a loopback address", ...): "" if it is. A mapped
-// IPv4 address counts as IPv4; a NAT64 or 6to4 address as the IPv4
-// address it embeds, too.
+// Special says what a is if it is not an address on the internet ("a private
+// address", …), "" if it is. A mapped, NAT64 or 6to4 address counts as the
+// IPv4 address it embeds, too.
 func Special(a netip.Addr) string {
 	a = a.Unmap().WithZone("")
 	switch {

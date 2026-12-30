@@ -54,10 +54,10 @@ const refreshKey = "refreshToken"
 // MaxFile bounds what is read of a credentials file or a forwarded token.
 const MaxFile = 1 << 20
 
-// Token is what a machine gets: the access token, when it expires and its
-// scopes (without them Claude Code says "Not logged in"); and what the login
-// is, no secrets: without them Claude Code takes it for an API login (its
-// default model, "Claude API"). Never the refresh token nor its expiry.
+// Token is what a machine gets: the access token, its expiry and scopes
+// (without them Claude Code says "Not logged in"), and what the login is
+// (without it Claude Code takes it for an API login). Never the refresh token
+// nor its expiry.
 type Token struct {
 	AccessToken string   `json:"accessToken"`
 	ExpiresAt   int64    `json:"expiresAt"` // Unix milliseconds
@@ -288,15 +288,12 @@ type Login struct {
 	Written time.Time
 }
 
-// HostLogin reads the login of the login machine from its home on the
-// host (home: the machine's home is a dir there), where Claude Code keeps
-// it. Only the token leaves this function: the refresh token is dropped
-// at once (FromLogin), never returned, never in an error, and what was
-// read is wiped. Nothing is written. The machine writes that home, so the
-// file is read as hostile (fsutil.ReadBeneath): no symlink below the home
-// is followed, and only a regular file of the user within MaxFile is
-// read. ErrNoLogin when there is no file or no login in it, ErrEmptied
-// (with Written) when its sign-in ended.
+// HostLogin reads the login of the login machine from its home on the host.
+// Only the token leaves this function: the refresh token is dropped at once,
+// never returned, never in an error, and what was read is wiped. The machine
+// writes that home, so the file is read as hostile (fsutil.ReadBeneath).
+// ErrNoLogin when there is no login, ErrEmptied (with Written) when its
+// sign-in ended.
 func HostLogin(home string) (Login, error) {
 	data, written, err := fsutil.ReadBeneath(home, CredFile, MaxFile)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -480,11 +477,9 @@ func writeCred(path string, keys map[string]json.RawMessage) error {
 // ErrNoEnds: the login has no sign-in end.
 var ErrNoEnds = errors.New("no sign-in end in it")
 
-// SignInEnds reads when the sign-in of the login machine's credentials
-// file (data) ends: the refresh token's expiry, refreshTokenExpiresAt
-// (Unix milliseconds; "Sign-in ends" of claude auth status --text).
-// ErrNoLogin without a login, ErrNoEnds without an end. Nothing else of
-// the file comes out of it.
+// SignInEnds reads when the sign-in of the credentials file data ends: the
+// refresh token's expiry. ErrNoLogin without a login, ErrNoEnds without an
+// end. Nothing else of the file comes out of it.
 func SignInEnds(data []byte) (time.Time, error) {
 	var f struct {
 		OAuth *struct {

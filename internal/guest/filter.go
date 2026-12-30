@@ -1,9 +1,8 @@
 package guest
 
-// A feature's part in network mode filtered (manifest key filter): groups
-// of names usable in every project's rules, and rules suggested
-// (commented out) in a new rules file. Nothing is installed, so it is not
-// in the feature's Hash.
+// A feature's part in network mode filtered (manifest key filter): groups of
+// names usable in every project's rules, and rules suggested in a new rules
+// file. Nothing is installed, so it is not in the feature's Hash.
 
 import (
 	"errors"
@@ -138,11 +137,9 @@ func Suggestions(cat map[string]*Feature, names []string) []egress.Suggestion {
 	return out
 }
 
-// CheckFilters checks the features' filters against every level of
-// groups (srcs): each suggestion reads as a rule, and no group name is
-// taken twice on the same side (user's or vmchamp's). A user group hiding
-// one of vmchamp's is allowed (egress.Rules.Hidden). Errors name the
-// feature.
+// CheckFilters checks the features' filters against every level of groups
+// (srcs): each suggestion reads as a rule, and no group name is taken twice
+// on the same side (user's or vmchamp's). Errors name the feature.
 func CheckFilters(cat map[string]*Feature, names []string, srcs []egress.GroupSource) []error {
 	_, levelErrs := egress.Parse(nil, srcs)
 	var errs []error

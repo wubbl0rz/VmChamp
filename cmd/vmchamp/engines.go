@@ -19,9 +19,9 @@ import (
 )
 
 // A container machine stays on the engine it was made on: its settings record
-// it and every command uses that engine (useSavedEngine), whatever
-// DOCKER_HOST says; a different DOCKER_HOST only gets a note. Setup's engine
-// row moves it by recreating the machine after a question (moveEngine).
+// it and every command uses that engine (useSavedEngine); a different
+// DOCKER_HOST only gets a note. Setup's engine row moves it by recreating the
+// machine after a question (moveEngine).
 
 var engineNoteOnce sync.Once
 
@@ -56,8 +56,8 @@ func engineConflictNote(p *project.Project, named, rec engine.Endpoint) string {
 
 // recordEngine records the engine of a container's machine in s if none is
 // recorded yet: where the machine already is, else the user's named engine or
-// the first that answers (as ResolveEndpoint). setup records its row's
-// choice; this is for start, also without a terminal. Saves s if changed.
+// the first that answers. setup records its row's choice; this is for start,
+// also without a terminal.
 func recordEngine(ctx context.Context, p *project.Project, s *settings.Settings, path, where string) error {
 	if !s.OnEngine() {
 		return nil

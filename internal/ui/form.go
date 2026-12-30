@@ -47,38 +47,30 @@ type Row struct {
 	// instead of Note; ←→ and space bring the reason up below the rows
 	// for a while, typing does nothing, ↑↓ still stop on it.
 	Locked func() string
-	// Unusable, while it returns a reason, says the value can be chosen
-	// but not saved (an engine that is not running): the value is dim,
-	// the reason stands in yellow below the rows while the row is
-	// chosen, and the buttons refuse with it until another value is.
+	// Unusable, while it returns a reason, says the value can be chosen but
+	// not saved (an engine that is not running): the reason stands below the
+	// rows, and the buttons refuse with it.
 	Unusable func() string
-	// Warn, while it returns a warning, says the value can be saved but
-	// lacks something to work yet (a login not made): the warning stands
-	// in yellow instead of Note, and below the rows while the row is
-	// chosen. Saving is not refused.
+	// Warn, while it returns a warning, says the value can be saved but lacks
+	// something to work yet (a login not made): it stands instead of Note,
+	// and below the rows while the row is chosen.
 	Warn func() string
-	// Sub makes the row open a menu of its own rows (the features), shown
-	// with "…" after its label: Enter opens it (←→ and space do nothing),
-	// Enter or Esc goes back. Move is unused; Value and
-	// Note summarise Sub; Set takes what is typed on the row itself.
+	// Sub makes the row open a menu of its own rows (the features) with
+	// Enter. Move is unused; Value and Note summarise Sub; Set takes what is
+	// typed on the row itself.
 	Sub []Row
 	// Heading makes the row a heading in a Sub, never chosen.
 	Heading string
 	// Open makes the row open something on the terminal of its own (an
-	// editor), shown with "…" after its label: Enter leaves the form's
-	// screen, runs it with the terminal as it was, and comes back. What
-	// it returns is shown as the row's error. Move is unused.
+	// editor) with Enter, then come back to the form. What it returns is
+	// shown as the row's error. Move is unused.
 	Open func() error
-	// Find makes the row's Sub searchable: what is typed there (but a
-	// space, which still toggles) keeps only the rows whose label, value
-	// or note hold its letters in order, case aside (Fuzzy); headings go
-	// while it does. Backspace takes a letter back, Esc the whole search
-	// first. For a long list, as the host's USB devices.
+	// Find makes the row's Sub searchable, for a long list (the host's USB
+	// devices): what is typed there (but a space, which still toggles) keeps
+	// only the rows that match (Fuzzy). Esc drops the search first.
 	Find bool
-	// Lead shows the value before the label, right-aligned in a column as
-	// wide as the widest of Values, without ‹ ›: "yes" bold, "no" dim. For
-	// a list of things to switch on, as the host's USB devices, where the
-	// eye starts at the left.
+	// Lead shows the value before the label, right-aligned, without ‹ ›: for
+	// a list of things to switch on, where the eye starts at the left.
 	Lead bool
 }
 
@@ -128,15 +120,12 @@ var ErrCancelled = errors.New("cancelled")
 // flashFor is how long a locked row's reason stands as the help line.
 const flashFor = 2 * time.Second
 
-// Form shows title (bold), rows and buttons below them on w, a
-// terminal, and lets the rows change until Enter on a button: ↑↓ choose,
-// ←→ change, typing sets a value (Esc drops it), Enter opens a Sub,
-// Enter elsewhere goes to the next row, ↓ from the last to the buttons.
-// buttons are asked anew at every frame (the rows may change them); nil:
-// one Save. Form returns the index of the button pressed; the title and
-// the final rows stay on w. Esc on the form's own rows or Ctrl+C (ctx
-// done) erases it all and returns ErrCancelled. Keys come from r's
-// buffer first, then from stdin.
+// Form shows title, rows and buttons on w, a terminal, and lets the rows
+// change until Enter on a button, whose index it returns; the title and the
+// final rows stay on w. buttons are asked anew at every frame (the rows may
+// change them); nil: one Save. Esc on the form's own rows or Ctrl+C (ctx
+// done) erases it all and returns ErrCancelled. Keys come from r's buffer
+// first, then from stdin.
 func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows []Row, buttons func() []Button) (int, error) {
 	fd := int(os.Stdin.Fd())
 	old, err := unix.IoctlGetTermios(fd, getTermios)
@@ -185,10 +174,9 @@ func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows 
 		}
 		if n <= 0 {
 			if nw, nh := width(), height(); nw != wd || nh != f.height {
-				// The terminal changed its size: drawn anew now, not at
-				// the next key. A narrower one may have wrapped the
-				// lines drawn, so how many to go back up is not known:
-				// the form starts again at the top of a clean screen.
+				// The terminal changed its size. A narrower one may have
+				// wrapped the lines drawn, so how many to go back up is not
+				// known: the form starts again at the top of a clean screen.
 				if nw < wd {
 					fmt.Fprint(w, "\033[H\033[J")
 					drawn = 0
@@ -497,11 +485,9 @@ func (f *form) frame(final bool) []string {
 		head = append(head, title, "")
 	}
 	// The values get a column, so the notes line up: in a Sub of all its
-	// rows, in the main form of the rows with a note (its other values,
-	// like a version, are too long for one).
-	// Hidden rows and every value a row can take count too: the column
-	// stays put when a value changes or another row shows.
-	// Lead rows have their own column before the labels (fw).
+	// rows, in the main form of the rows with a note (its other values, like
+	// a version, are too long for one). Hidden rows and every value a row can
+	// take count too, so that the column stays put.
 	lw, vw, fw := 10, 0, 0
 	for _, r := range m.rows {
 		lw = max(lw, utf8.RuneCountInString(label(r, final)))
@@ -615,10 +601,8 @@ func (f *form) frame(final bool) []string {
 		return append(head, lines...)
 	}
 	foot := []string{"", f.buttonLine(sub, wd), ""}
-	// One line below, always, blank unless it says why a row is locked
-	// or its value cannot be saved,
-	// what was wrong with a typed value, or what the row takes while
-	// typing: the rows above never move.
+	// One line below, always, blank unless there is something to say about
+	// the row: the rows above never move.
 	r := &m.rows[m.sel]
 	switch {
 	case f.flash != "":
@@ -724,10 +708,9 @@ func (f *form) buttonLine(sub bool, wd int) string {
 // reverseVideo swaps a text's colour and background.
 const reverseVideo = "\033[7m"
 
-// keyHint is the line of keys below the form, after scroll ("↑2 more · "),
-// in wd columns: the whole hint if it fits, else a shorter one with what
-// Enter does and what ends the form or the Sub. On a row that takes
-// typing it says so (typeHint).
+// keyHint is the line of keys below the form, after scroll ("↑2 more · "):
+// the whole hint if it fits wd columns, else a shorter one with what Enter
+// does and what ends the form or the Sub.
 func (f *form) keyHint(scroll string, wd int) string {
 	m := f.cur()
 	r := &m.rows[m.sel]

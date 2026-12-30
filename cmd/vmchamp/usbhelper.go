@@ -1,10 +1,10 @@
 package main
 
 // The USB helper on a Mac (package usbd): a root daemon launchd starts when
-// vmchamp asks for it. vmchamp setup installs it with sudo, after a question,
-// where Linux adds a udev rule; self repair takes it back when no project
-// has devices any more, or puts in this vmchamp's copy over an older one.
-// Its two files are vmchamp's own: usb.HelperBin and usb.HelperPlist.
+// vmchamp asks for it. vmchamp setup installs it with sudo, after a question;
+// self repair takes it back when no project has devices, or puts in this
+// vmchamp's copy over an older one. Its two files are vmchamp's own:
+// usb.HelperBin and usb.HelperPlist.
 
 import (
 	"bytes"

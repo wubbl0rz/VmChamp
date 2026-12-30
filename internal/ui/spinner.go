@@ -128,10 +128,9 @@ func (s *Spinner) Detail(d string) {
 // line shows how long it has been.
 const outputQuiet = 2 * time.Second
 
-// Output is Detail for the last line of a command's output: after
-// outputQuiet without a new line it shows how long the command has been
-// silent (dpkg, pacman can be for many seconds). The same line again does
-// not restart that clock.
+// Output is Detail for the last line of a command's output: after outputQuiet
+// without a new line it shows how long the command has been silent (dpkg,
+// pacman can be for many seconds).
 func (s *Spinner) Output(d string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -274,12 +273,10 @@ func Cut(s string, n int) string {
 	return strings.TrimRight(string(r[:n-1]), "…") + "…"
 }
 
-// escape matches an escape sequence as ECMA-48 and ISO 2022 have them: a
-// CSI one (colors, cursor, "ESC [ ! p"), an OSC one (window title, links,
-// systemd's 3008) or a DCS, SOS, PM or APC string with its text, ended by
-// BEL or ST (or the line), one with intermediate bytes ("ESC ( B", a
-// charset), any other two-byte one ("ESC 7", "ESC =", "ESC c") and an ESC
-// left alone.
+// escape matches an escape sequence as ECMA-48 and ISO 2022 have them: a CSI
+// one, an OSC, DCS, SOS, PM or APC string with its text, ended by BEL or ST
+// (or the line), one with intermediate bytes ("ESC ( B"), any other two-byte
+// one and an ESC left alone.
 var escape = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[ -/]+[0-~]|\x1b[0-~]|\x1b`)
 
 // Plain makes s, one line of what a machine wrote, safe for the terminal
@@ -296,10 +293,9 @@ func Plain(s string) string {
 	return strings.TrimRight(s, " \t")
 }
 
-// Clean makes s safe for one line of the terminal: no escape sequences, a
-// space for each tab or other control character, no format characters
-// (bidi controls such as U+202E would show a name reversed, zero width
-// ones hide), but the joiner of emoji; no space around it.
+// Clean makes s safe for one line of the terminal: no escape sequences,
+// control characters or format characters (bidi controls would show a name
+// reversed) but the joiner of emoji; no space around it.
 func Clean(s string) string {
 	s = escape.ReplaceAllString(s, "")
 	s = strings.Map(func(r rune) rune {
@@ -317,14 +313,12 @@ func Clean(s string) string {
 // sgr is an escape sequence that sets colors, as paint's.
 var sgr = regexp.MustCompile(`^\x1b\[[0-9;]*m$`)
 
-// Safe makes s, a message that may carry a machine's text (an error with
-// what it printed), safe for the terminal over several lines: no escape
-// sequences but colors (OSC 52 would write the clipboard, others the
-// title or the screen), and of those only text colors, bold, dim,
-// italic, underline and their resets (not hidden, reverse, blink or a
-// background: text that hides or poses as vmchamp's own); a space for
-// each control character but newline and tab; no format characters
-// (bidi controls, zero width ones) but the joiner of emoji.
+// Safe makes s, a message that may carry a machine's text, safe for the
+// terminal over several lines: no escape sequences (OSC 52 would write the
+// clipboard, others the title or the screen) but text colors, bold, dim,
+// italic and underline (not hidden, reverse, blink or a background: text that
+// hides or poses as vmchamp's own); no control characters but newline and
+// tab; no format characters but the joiner of emoji.
 func Safe(s string) string {
 	s = escape.ReplaceAllStringFunc(s, func(e string) string {
 		if sgr.MatchString(e) && plainSGR(e[2:len(e)-1]) {

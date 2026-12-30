@@ -144,13 +144,12 @@ func hostMoveEnv(ctx context.Context, task *ui.Task) moveEnv {
 	}
 }
 
-// moveProject moves p's directory to newDir (absolute) if it is still at
-// the old place (else the user already moved it and only vmchamp's files
-// follow), and rekeys vmchamp's data (fork.Rekey). It refuses if both old
+// moveProject moves p's directory to newDir (absolute) if it is still at the
+// old place, and rekeys vmchamp's data (fork.Rekey). It refuses if both old
 // and new exist, if the machine runs, or if newDir has its own project. A
 // stopped machine is removed after asking unless yes, since its labels and
-// mounts name the old path. It returns the project at newDir, nil if
-// nothing moved.
+// mounts name the old path. It returns the project at newDir, nil if nothing
+// moved.
 func moveProject(ctx context.Context, env moveEnv, p *project.Project, newDir string, yes bool) (*project.Project, error) {
 	if p.Dir == "" {
 		return nil, fmt.Errorf("%s is a scratch machine, it has no directory to move", p.Name)

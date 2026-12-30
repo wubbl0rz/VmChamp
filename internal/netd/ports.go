@@ -2,19 +2,18 @@ package netd
 
 // The forward ports of all machines. A machine's ssh forward
 // (127.0.0.1:<port> → guest:22) listens on the host's loopback, which the
-// host alias reaches (network all, filtered with a rule for host). Through
-// it a machine would reach every machine's sshd, its own too, with the
-// user's forwarded ssh agent: a way to misuse the keys. So each netd
-// claims each of its TCP forward ports in Ports, the user's registry,
-// before it listens, until the listener closes; the bridge does the same
-// for each vmchamp-forward port (audit LV-1). The host alias never
-// reaches a claimed port.
+// host alias reaches (network all, filtered with a rule for host). Through it
+// a machine would reach every machine's sshd, its own too, with the user's
+// forwarded ssh agent. So each netd claims each of its TCP forward ports in
+// Ports, the user's registry, before it listens, until the listener closes;
+// the bridge does the same for each vmchamp-forward port (audit LV-1). The
+// host alias never reaches a claimed port.
 //
-// A claim is an open file description lock (F_OFD_SETLK) on <dir>/<port>:
-// the kernel drops it when the process ends, even killed, so a stale file
-// claims nothing. A look (F_OFD_GETLK) takes no lock, so it never blocks
-// a claim. No race with a machine started later: its netd claims before
-// it listens, and dialTCP looks again after its dial connected.
+// A claim is an open file description lock (F_OFD_SETLK) on <dir>/<port>: the
+// kernel drops it when the process ends, even killed. A look (F_OFD_GETLK)
+// takes no lock, so it never blocks a claim. No race with a machine started
+// later: its netd claims before it listens, and dialTCP looks again after its
+// dial connected.
 
 import (
 	"errors"
