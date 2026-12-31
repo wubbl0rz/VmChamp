@@ -30,6 +30,9 @@ type logSource struct {
 	about   string // for the option's help
 	file    func(p *project.Project) (string, error)
 	console bool // only of a backend with a console (hasConsole)
+	// previous: the console log of the boot before the last start; only of
+	// a backend with a console log file.
+	previous bool
 	// output: no file; the engine keeps the container's output, written by out.
 	output bool
 	out    func(ctx context.Context, w io.Writer, o engine.OutputOptions) error
@@ -104,10 +107,18 @@ func askedOf(backend string, picked []logSource) []logSource {
 	return out
 }
 
-// consoleFile holds the current boot only: consoled restarts it and drops
-// its rotated part at each boot.
+// consoleFile holds the boots since the last start: the start puts what was
+// there aside (previousFile).
 func consoleFile(backend string) func(*project.Project) (string, error) {
 	return func(p *project.Project) (string, error) { return engine.ConsoleLog(backend, p.VM()) }
+}
+
+// previousFile is the console log the last start put aside.
+func previousFile(backend string) func(*project.Project) (string, error) {
+	return func(p *project.Project) (string, error) {
+		file, err := engine.ConsoleLog(backend, p.VM())
+		return engine.PreviousConsole(file), err
+	}
 }
 
 func hasConsole(c engine.Caps) bool { return c.Console || c.Output }
@@ -134,6 +145,9 @@ func sourcesOf(backend string, sources []logSource) []logSource {
 			out = append(out, s)
 			continue
 		}
+		if output && s.previous {
+			continue
+		}
 		if output {
 			s.file, s.output, s.rotates = nil, true, false
 			out = append(out, s)
@@ -141,6 +155,9 @@ func sourcesOf(backend string, sources []logSource) []logSource {
 		}
 		for _, b := range consoles {
 			s.file = consoleFile(b)
+			if s.previous {
+				s.file = previousFile(b)
+			}
 			out = append(out, s)
 		}
 	}
@@ -219,6 +236,9 @@ func checkSources(p *project.Project, backend string, picked []logSource) error 
 	has := sourcesOf(backend, picked)
 	for _, s := range picked {
 		if !s.builder && !slices.ContainsFunc(has, func(h logSource) bool { return h.name == s.name }) {
+			if s.previous && engine.CapsOf(backend).Output {
+				return fmt.Errorf("%s is a container machine: its output has the boots before too (%s)", p.Name, logsCommand(p, s.name))
+			}
 			return fmt.Errorf("%s is a %s machine: only %s machines have a %s log", p.Name, backend,
 				strings.Join(engine.BackendsWith(hasConsole), " or "), s.name)
 		}
@@ -242,6 +262,7 @@ var logsMachinePoll = 2 * time.Second
 type logsOpts struct {
 	sources                map[string]*bool // one per logSources
 	follow, path, raw, all *bool
+	previous               *bool // the console of the boot before the last start
 	auth                   *bool // the login machine of vmchamp auth
 	machines               *machineList
 }
@@ -258,6 +279,7 @@ func logsFlags() (*flag.FlagSet, *logsOpts) {
 	o.follow = fl.Bool("follow", false, "keep printing new lines")
 	o.all = fl.Bool("all", false, "every machine; with -f also those started later")
 	o.auth = fl.Bool("auth", false, "the logs of the login machine of vmchamp auth")
+	o.previous = fl.Bool("previous", false, "with --console: the vm boot before the last start")
 	o.path = fl.Bool("path", false, "print the log paths only")
 	o.raw = fl.Bool("raw", false, "print the log unchanged, with escape codes")
 	return fl, o
@@ -285,6 +307,15 @@ func logs(ctx context.Context, args []string) error {
 		if *o.sources[s.opt()] {
 			picked = append(picked, s)
 		}
+	}
+	if *o.previous {
+		if len(picked) != 1 || !picked[0].console {
+			commandError("logs", "--previous goes with --console and no other log")
+		}
+		if follow {
+			commandError("logs", "--previous and --follow do not go together")
+		}
+		picked[0].previous = true
 	}
 	if path && follow {
 		commandError("logs", "--path and --follow do not go together")
@@ -324,6 +355,9 @@ func logs(ctx context.Context, args []string) error {
 				more = moreOf(picked, list)
 			}
 			return followMachines(ctx, os.Stdout, os.Stderr, gs, true, more)
+		case len(ts) == 0 && *o.previous:
+			fmt.Println("no vm machines")
+			return nil
 		case len(ts) == 0:
 			fmt.Println(noMachines())
 			return nil
@@ -407,6 +441,9 @@ func logOptions() string {
 func noLogYet(p *project.Project, s logSource) error {
 	if s.builder {
 		return fmt.Errorf("no %s log yet: %s", s.name, s.none)
+	}
+	if s.previous {
+		return fmt.Errorf("%s has no %s log of a boot before the last start", p.Name, s.name)
 	}
 	if s.output {
 		return fmt.Errorf("%s has no %s yet: its container %s is not there", p.Name, s.name, p.VM())
@@ -974,8 +1011,11 @@ func followMachines(ctx context.Context, w, stderr io.Writer, groups []logGroup,
 				// Rotated, removed or recreated.
 				rotated := false
 				if t.rotates {
-					old := bridge.Old(t.path)
-					if ofi, err := os.Stat(old); err == nil && os.SameFile(ofi, t.last) {
+					// To its old part, or at a vm's start to the previous log.
+					for _, old := range []string{bridge.Old(t.path), engine.PreviousConsole(t.path)} {
+						if ofi, err := os.Stat(old); err != nil || !os.SameFile(ofi, t.last) {
+							continue
+						}
 						// The rest written before it rotated.
 						n, err := copyFrom(t.out, old, t.off)
 						if err != nil {
@@ -983,6 +1023,7 @@ func followMachines(ctx context.Context, w, stderr io.Writer, groups []logGroup,
 						}
 						grew, rotated = n > 0, true
 						t.out.Flush()
+						break
 					}
 				}
 				t.last, t.off = nil, 0

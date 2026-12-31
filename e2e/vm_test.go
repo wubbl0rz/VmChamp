@@ -321,6 +321,9 @@ func vmHostSteps(st *stepper, m *machine) {
 		if strings.Contains(out, killConsoleMark) {
 			t.Errorf("logs --console shows the boot before kill-qemu:\n%s", indent(tail(out, 20)))
 		}
+		if out := m.must(t, cmdTimeout, "logs", "--console", "--previous"); !strings.Contains(out, killConsoleMark) {
+			t.Errorf("logs --console --previous lacks the boot before kill-qemu:\n%s", indent(tail(out, 20)))
+		}
 		out = m.must(t, cmdTimeout, "logs", "--bridge")
 		if !strings.Contains(out, "connected to the machine") {
 			t.Errorf("logs --bridge:\n%s", indent(tail(out, 20)))

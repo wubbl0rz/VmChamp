@@ -26,6 +26,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/bridge"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
@@ -301,6 +302,7 @@ func openGPUDesktop(ctx context.Context, conf string, p *project.Project) error 
 	c.ExtraFiles = []*os.File{sock} // gpuViewerFd
 	c.Stdout, c.Stderr = log, log
 	c.SysProcAttr = detachedProc()
+	hostproc.InheritNothing()
 	if err := c.Start(); err != nil {
 		return fmt.Errorf("the desktop's viewer: %w", err)
 	}

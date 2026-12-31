@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
@@ -139,6 +140,7 @@ func startNFSServe(argv []string) error {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdout, cmd.Stderr = w, w
 	cmd.SysProcAttr = detachedProc()
+	hostproc.InheritNothing()
 	if err := cmd.Start(); err != nil {
 		w.Close()
 		return err
