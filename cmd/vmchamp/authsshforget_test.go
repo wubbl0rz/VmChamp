@@ -223,7 +223,7 @@ func TestLeftoversForgetSSHKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	var b strings.Builder
-	if err := removeLeftovers(ctx, []check.Leftover{{Item: check.Item{Label: p.Name, Detail: "settings"}, Paths: []string{path}}}, true, false, nil, &b); err != nil {
+	if err := removeLeftovers(ctx, []check.Leftover{{Item: check.Item{Label: p.Name, Detail: "settings"}, Paths: []string{path}}}, true, false, nil, &b, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasSuffix(b.String(), "\nremoved 1 leftover, ssh key signing\n") {

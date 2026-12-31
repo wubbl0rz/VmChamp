@@ -30,7 +30,36 @@ func Leftovers(e *Env) Section {
 	if e != nil {
 		ls = append(ls, staleSetupLeftovers(e.Home)...)
 	}
-	return Section{Title: "leftovers", Items: leftoverItems(ls)}
+	items := leftoverItems(ls)
+	if e != nil && len(e.Kept) > 0 {
+		items = append(items, Item{Status: Info, Show: true, Label: "leftovers", Detail: KeptText(e.Kept)})
+	}
+	return Section{Title: "leftovers", Items: items}
+}
+
+// KeptLeftover is a project that looks gone, but an engine that does not
+// answer may hold its machine.
+type KeptLeftover struct{ Name, Engine string }
+
+// KeptText is "kept app, web: the engine X does not answer and may have
+// their machines".
+func KeptText(ks []KeptLeftover) string {
+	var names, engines []string
+	for _, k := range ks {
+		names = append(names, k.Name)
+		if !slices.Contains(engines, k.Engine) {
+			engines = append(engines, k.Engine)
+		}
+	}
+	what, do := "the engine ", " does"
+	if len(engines) > 1 {
+		what, do = "the engines ", " do"
+	}
+	its := "its machine"
+	if len(names) > 1 {
+		its = "their machines"
+	}
+	return "kept " + strings.Join(names, ", ") + ": " + what + strings.Join(engines, ", ") + do + " not answer and may have " + its
 }
 
 // Leftover is one thing FindLeftovers found: Item as it would be reported
@@ -42,6 +71,10 @@ type Leftover struct {
 	// Unsure, of a gone project, tells why its directory may only look
 	// gone (a drive not mounted): rm asks before it deletes it.
 	Unsure string
+	// Home: Paths has its home, the user's data: rm asks too.
+	Home bool
+	// Key is the project's, "" if it is none; Dir its directory, "" unknown.
+	Key, Dir string
 }
 
 // RepairKinds are the kinds of Leftover that self repair removes, vmchamp's
@@ -111,6 +144,7 @@ func FindLeftovers(e *Env, all bool) []Leftover {
 		current:  e.Project,
 		home:     e.Home,
 		all:      all,
+		silent:   e.Silent,
 	}
 	in.cache, _ = project.ProjectsCacheDir()
 	in.settings, _ = project.SettingsDir()
@@ -122,6 +156,8 @@ func FindLeftovers(e *Env, all bool) []Leftover {
 		cfg, _ := project.ConfigDir()
 		in.ssh = runcfg.SetupOf(e.Home, cfg).Dir
 	}
+	in.kept = &e.Kept
+	e.Kept = nil
 	return leftovers(ctx, in)
 }
 
@@ -135,6 +171,8 @@ type leftoverInput struct {
 	current                     *project.Project
 	all                         bool       // FindLeftovers's
 	gone                        *goneCheck // nil: hostGoneCheck
+	silent                      func(settings string) string
+	kept                        *[]KeptLeftover
 }
 
 // cacheSuffixes are the files of a project in project.ProjectsCacheDir, after its
@@ -222,9 +260,16 @@ func leftovers(ctx context.Context, in leftoverInput) []Leftover {
 				continue
 			}
 		}
+		if in.silent != nil {
+			if eng := in.silent(k.settings); eng != "" {
+				named[k.name] = true
+				*in.kept = append(*in.kept, KeptLeftover{k.name, eng})
+				continue
+			}
+		}
 		it, paths := leftoverItem(ctx, k, kind, dir, unsure, in.home)
 		gone[k.name] = append(gone[k.name], len(items))
-		items = append(items, Leftover{Item: it, Kind: kind, Paths: paths, Unsure: unsure})
+		items = append(items, Leftover{Item: it, Kind: kind, Paths: paths, Unsure: unsure, Home: k.home != "", Key: k.key, Dir: dir})
 	}
 
 	// What a fork's receive that broke off left (killed: it removes its
@@ -246,7 +291,8 @@ func leftovers(ctx context.Context, in leftoverInput) []Leftover {
 		}
 	}
 
-	if known && in.ssh != "" {
+	// An entry names no backend: any engine may have its machine.
+	if known && in.ssh != "" && (in.silent == nil || in.silent("") == "") {
 		confs, _ := filepath.Glob(filepath.Join(in.ssh, "*.conf"))
 		for _, c := range confs {
 			name := strings.TrimSuffix(filepath.Base(c), ".conf")

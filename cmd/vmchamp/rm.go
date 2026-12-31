@@ -175,9 +175,13 @@ func rmLeftovers(ctx context.Context, p *project.Project, home string, force, ye
 	}
 	mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
 	defer cancel()
-	ms, msErr, _ := installedMachines(mctx)
+	e := leftoverEnv(mctx, home, p)
+	e.Ctx = ctx
+	if e.MachinesErr != nil {
+		return fmt.Errorf("nothing removed, the machines cannot be listed: %w", e.MachinesErr)
+	}
 	var ls []check.Leftover
-	for _, l := range check.FindLeftovers(&check.Env{Ctx: ctx, Home: home, Project: p, Machines: ms, MachinesErr: msErr}, false) {
+	for _, l := range check.FindLeftovers(e, false) {
 		if len(l.Paths) > 0 {
 			ls = append(ls, l)
 		}
@@ -186,20 +190,180 @@ func rmLeftovers(ctx context.Context, p *project.Project, home string, force, ye
 	if len(repos) > 0 {
 		fmt.Println(keptRepos(repos, "vmchamp rm --leftovers --force"))
 	}
+	if len(e.Kept) > 0 {
+		ui.Warn(os.Stdout, "%s", ui.Clean(check.KeptText(e.Kept)))
+	}
 	if len(ls) == 0 {
-		fmt.Println("no leftovers")
+		if len(e.Kept) == 0 {
+			fmt.Println("no leftovers")
+		} else {
+			fmt.Println("nothing removed")
+		}
 		return nil
 	}
-	return removeLeftovers(ctx, ls, yes, canAsk(), stdin, os.Stdout)
+	return removeLeftovers(ctx, ls, yes, canAsk(), stdin, os.Stdout, func() []check.Leftover {
+		mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
+		defer cancel()
+		e := leftoverEnv(mctx, home, p)
+		e.Ctx = ctx
+		return check.FindLeftovers(e, false)
+	})
 }
 
-// removeLeftovers removes sure leftovers without asking, and unsure ones if
-// yes or the user agrees. Without a terminal or yes, unsure ones are an error
-// naming --yes (wouldAsk) and nothing is removed.
-func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive bool, in *bufio.Reader, out io.Writer) error {
+// leftoverEnv is what check.FindLeftovers goes by: the machines of every
+// engine, and which engines did not answer. An engine the settings of a
+// project name is asked by itself: a listing of all leaves out one that does
+// not answer without a word, and its machines would count as gone.
+func leftoverEnv(ctx context.Context, home string, p *project.Project) *check.Env {
+	e := &check.Env{Ctx: ctx, Home: home, Project: p}
+	var cerr error
+	var more []engine.Machine
+	var silent []string
+	var wg sync.WaitGroup
+	wg.Go(func() { more, silent = savedEnginesMachines(ctx) })
+	e.Machines, e.MachinesErr, cerr = installedMachines(ctx)
+	wg.Wait()
+	for _, m := range more {
+		if !slices.ContainsFunc(e.Machines, func(o engine.Machine) bool { return o.Name == m.Name }) {
+			e.Machines = append(e.Machines, m)
+		}
+	}
+	e.Silent = silentFor(cerr, silent)
+	return e
+}
+
+// silentFor is check.Env.Silent, for the host's engine's error cerr and the
+// engines silent of the settings.
+func silentFor(cerr error, silent []string) func(string) string {
+	return func(path string) string {
+		if path != "" && !dockerSettings(path) && loadsSettings(path) {
+			return "" // a vm
+		}
+		if path != "" {
+			if ep, ok := savedEngine(path); ok && slices.Contains(silent, ep.Host) {
+				return engineHostText(ep.Host)
+			}
+		} else if len(silent) > 0 {
+			return engineHostText(silent[0])
+		}
+		if cerr != nil {
+			return "of this host (" + engine.DownReason(cerr) + ")"
+		}
+		return ""
+	}
+}
+
+func engineHostText(host string) string { return strings.TrimPrefix(host, "unix://") }
+
+func loadsSettings(path string) bool {
+	s, err := settings.Load(path)
+	return err == nil && s != nil
+}
+
+// savedEnginesMachines are the machines on the engines saved settings name,
+// and those of them that did not answer (Endpoint.Host).
+func savedEnginesMachines(ctx context.Context) (ms []engine.Machine, silent []string) {
+	dir, err := project.SettingsDir()
+	if err != nil {
+		return nil, nil
+	}
+	i := slices.IndexFunc(engine.Registered(), func(b engine.Backend) bool { return b.Caps().HostEngine })
+	if i < 0 {
+		return nil, nil
+	}
+	b := engine.Registered()[i]
+	confs, _ := filepath.Glob(filepath.Join(dir, "*"+project.SettingsExt))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	asked := map[string]bool{}
+	for _, c := range confs {
+		ep, ok := savedEngine(c)
+		if !ok || asked[ep.Host] {
+			continue
+		}
+		asked[ep.Host] = true
+		wg.Go(func() {
+			got, err := b.Machines(engine.WithEndpoint(ctx, ep))
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				silent = append(silent, ep.Host)
+				return
+			}
+			for _, m := range got {
+				if engine.OwnSetup(m.Labels) {
+					ms = append(ms, m)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	slices.Sort(silent)
+	return ms, silent
+}
+
+// removeLeftover removes l under its project's machine lock, unless that is
+// held or its directory is back: why it was kept, "" if it is gone.
+func removeLeftover(ctx context.Context, l check.Leftover) (kept string, err error) {
+	if l.Key != "" {
+		dir, err := project.ProjectsCacheDir()
+		if err != nil {
+			return "", err
+		}
+		lock := filepath.Join(dir, l.Key+".machine.lock")
+		lctx, cancel := context.WithTimeout(ctx, leftoverLockWait)
+		unlock, err := engine.LockFile(lctx, lock, nil)
+		cancel()
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		} else if errors.Is(err, context.DeadlineExceeded) {
+			return "another vmchamp works on it", nil
+		} else if err != nil {
+			return "", err
+		}
+		defer engine.RemoveLock(lock) // after the unlock
+		defer unlock()
+		if l.Kind == "gone project" && l.Dir != "" {
+			if _, err := os.Lstat(l.Dir); !errors.Is(err, fs.ErrNotExist) {
+				return "its directory is there again", nil
+			}
+		}
+	}
+	// The locks first: a held one keeps all of it.
+	for _, path := range l.Paths {
+		if strings.HasSuffix(path, ".lock") && !strings.HasSuffix(path, ".machine.lock") {
+			if held, err := engine.RemoveLock(path); err != nil {
+				return "", err
+			} else if held {
+				return "another vmchamp works on it", nil
+			}
+		}
+	}
+	for _, path := range l.Paths {
+		if strings.HasSuffix(path, ".lock") {
+			continue
+		}
+		// Homes hold read-only dirs os.RemoveAll cannot empty, and files of
+		// other users.
+		if err := removeHome(ctx, path); err != nil {
+			return "", err
+		}
+	}
+	return "", nil
+}
+
+// leftoverLockWait is how long a leftover's machine lock may be held.
+var leftoverLockWait = 2 * time.Second
+
+// removeLeftovers removes sure leftovers without asking, and those with a
+// home and unsure ones if yes or the user agrees. Without a terminal or yes,
+// these are an error naming --yes (wouldAsk) and nothing is removed. again
+// (nil: not) finds the leftovers anew after a question, which may wait long:
+// what is none any more stays.
+func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive bool, in *bufio.Reader, out io.Writer, again func() []check.Leftover) error {
 	var sure, ask []check.Leftover
 	for _, l := range ls {
-		if l.Unsure != "" {
+		if l.Unsure != "" || l.Home {
 			ask = append(ask, l)
 		} else {
 			sure = append(sure, l)
@@ -208,15 +372,19 @@ func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive 
 	if len(ask) > 0 && !yes && !interactive {
 		var what []string
 		for _, l := range ask {
-			what = append(what, ui.Clean(l.Label)+" ("+ui.Clean(l.Unsure)+")")
+			s := ui.Clean(l.Label)
+			if l.Unsure != "" {
+				s += " (" + ui.Clean(l.Unsure) + ")"
+			}
+			what = append(what, s)
 		}
-		return wouldAsk("Remove "+strings.Join(what, ", ")+" (not found, but maybe not gone; homes too)?", "--yes")
+		return wouldAsk("Remove "+strings.Join(what, ", ")+" (not found, maybe only moved; homes too)?", "--yes")
 	}
 	for _, l := range sure {
 		fmt.Fprintf(out, "    %s: %s\n", ui.Bold(ui.Clean(l.Label)), ui.Clean(l.Detail))
 	}
 	if len(ask) > 0 && !yes {
-		fmt.Fprintln(out, "not found, but maybe not gone:")
+		fmt.Fprintln(out, "not found, maybe only moved:")
 		for _, l := range ask {
 			fmt.Fprintf(out, "    %s: %s\n", ui.Bold(ui.Clean(l.Label)), ui.Clean(l.Detail))
 		}
@@ -226,19 +394,28 @@ func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive 
 		}
 		if !ok {
 			ask = nil
+		} else if again != nil {
+			now := again()
+			ask = slices.DeleteFunc(ask, func(l check.Leftover) bool {
+				still := slices.ContainsFunc(now, func(o check.Leftover) bool { return o.Kind == l.Kind && o.Key == l.Key && o.Label == l.Label })
+				if !still {
+					ui.Warn(out, "%s is kept: it is no leftover any more", ui.Clean(l.Label))
+				}
+				return !still
+			})
 		}
 	}
-	gone := append(sure, ask...)
+	var gone []check.Leftover
 	var keys []string
-	for _, l := range gone {
-		keys = append(keys, sshKeysIn(l.Paths)...)
-		for _, path := range l.Paths {
-			// Homes hold read-only dirs os.RemoveAll cannot empty, and files of
-			// other users.
-			if err := removeHome(ctx, path); err != nil {
-				return err
-			}
+	for _, l := range append(sure, ask...) {
+		has := sshKeysIn(l.Paths)
+		if why, err := removeLeftover(ctx, l); err != nil {
+			return err
+		} else if why != "" {
+			ui.Warn(out, "%s is kept: %s", ui.Clean(l.Label), why)
+			continue
 		}
+		keys, gone = append(keys, has...), append(gone, l)
 	}
 	if len(gone) == 0 {
 		fmt.Fprintln(out, "nothing removed")
@@ -489,15 +666,22 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 		}
 	}
 	var sure, ask []check.Leftover
-	ls, repos := keepClones(check.FindLeftovers(&check.Env{Ctx: ctx, Home: home, Machines: ms}, true), force)
+	mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
+	more, silent := savedEnginesMachines(mctx)
+	cancel()
+	e := &check.Env{Ctx: ctx, Home: home, Machines: append(ms, more...)}
+	var cerr error
 	if noContainers {
-		var onDocker []string
-		ls, onDocker = keepContainers(ls)
-		kept = append(kept, onDocker...)
+		cerr = errors.New("no answer")
+	}
+	e.Silent = silentFor(cerr, silent)
+	ls, repos := keepClones(check.FindLeftovers(e, true), force)
+	for _, k := range e.Kept {
+		kept = append(kept, k.Name+" (the engine "+k.Engine+" does not answer)")
 	}
 	for _, l := range ls {
-		// A project that may only look gone (a drive not mounted) is asked for too.
-		if l.Kind == "idle project" || l.Unsure != "" {
+		// A project that may only look gone (moved, a drive not mounted) is asked for too.
+		if l.Kind == "idle project" || l.Unsure != "" || l.Home && l.Kind == "gone project" {
 			ask = append(ask, l)
 		} else {
 			sure = append(sure, l)
@@ -534,14 +718,14 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 	count := map[string]int{}
 	var kinds, keys []string
 	for _, l := range append(sure, ask...) {
-		keys = append(keys, sshKeysIn(l.Paths)...)
-		for _, path := range l.Paths {
-			// Homes hold read-only dirs os.RemoveAll cannot empty, and files of
-			// other users.
-			if err := removeHome(ctx, path); err != nil {
-				return err
-			}
+		has := sshKeysIn(l.Paths)
+		if why, err := removeLeftover(ctx, l); err != nil {
+			return err
+		} else if why != "" {
+			kept = append(kept, l.Label+" ("+why+")")
+			continue
 		}
+		keys = append(keys, has...)
 		if l.Kind == "idle project" || l.Kind == "scratch" {
 			removed = append(removed, l.Label)
 			continue
@@ -574,19 +758,6 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 	}
 	printSSHWarnings(os.Stdout, sshWarns)
 	return nil
-}
-
-// keepContainers keeps leftovers with container-backend settings: without
-// the host's engine rm --all cannot tell whether their container exists.
-func keepContainers(ls []check.Leftover) (rest []check.Leftover, kept []string) {
-	for _, l := range ls {
-		if slices.ContainsFunc(l.Paths, dockerSettings) {
-			kept = append(kept, l.Label+" (container backend)")
-		} else {
-			rest = append(rest, l)
-		}
-	}
-	return rest, kept
 }
 
 func dockerSettings(path string) bool {

@@ -147,10 +147,11 @@ func hostRepairEnv(home string) repairEnv {
 		oldBases: hostOldBases,
 		leftover: func(ctx context.Context) []check.Leftover {
 			mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
-			ms, msErr, _ := installedMachines(mctx)
+			e := leftoverEnv(mctx, home, nil)
 			cancel()
+			e.Ctx = ctx
 			var ls []check.Leftover
-			for _, l := range check.FindLeftovers(&check.Env{Ctx: ctx, Home: home, Machines: ms, MachinesErr: msErr}, false) {
+			for _, l := range check.FindLeftovers(e, false) {
 				if slices.Contains(check.RepairKinds, l.Kind) && len(l.Paths) > 0 {
 					ls = append(ls, l)
 				}
