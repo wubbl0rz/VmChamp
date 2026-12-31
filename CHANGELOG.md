@@ -37,6 +37,10 @@ section after the version it tags).
 
 ### Fixed
 
+- `vmchamp stop` of a vm with a desktop (Plasma) could take 60 seconds and end
+  it hard; a vm now shuts down whatever runs in it. More: guide/stop.md.
+- `vmchamp rm` of a running vm no longer waits for its shutdown; what was written
+  to `/work` and the mounts stays.
 - `vmchamp rm --leftovers` (since v0.1.0-beta) could delete the home of a
   container machine whose project directory was moved or deleted, without a
   question, while its engine did not answer. Such projects are kept now, also

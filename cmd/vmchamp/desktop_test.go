@@ -186,11 +186,11 @@ func TestStartViewer(t *testing.T) {
 		t.Error("no such viewer: no error")
 	}
 	// No grace: ready at once, the end comes on done (review R4: Linux
-	// does not wait a second for its viewer).
-	start := time.Now()
-	done, err = run("sleep 0.3; exit 4", viewerGrace("linux"))
-	if err != nil || time.Since(start) > 200*time.Millisecond {
-		t.Errorf("linux: waited %v, %v", time.Since(start), err)
+	// does not wait a second for its viewer). Had it waited, the end would
+	// be err.
+	done, err = run("exit 4", viewerGrace("linux"))
+	if err != nil || viewerGrace("linux") != 0 {
+		t.Fatalf("linux: waited %v, %v", viewerGrace("linux"), err)
 	}
 	if err := <-done; err == nil {
 		t.Error("linux: its end is lost")

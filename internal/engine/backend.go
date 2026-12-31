@@ -94,6 +94,22 @@ type Backend interface {
 	Resize(ctx context.Context, log io.Writer, name string, s Sizes, labels map[string]string) error
 }
 
+// discarder is a backend that deletes a machine faster when nothing on its
+// disk is needed any more.
+type discarder interface {
+	Discard(ctx context.Context, log io.Writer, name string) error
+}
+
+// Discard is b.Down of a machine that goes with its home (vmchamp rm): without
+// a clean shutdown of what runs in it. What it wrote into the host's
+// directories, /work and the mounts, is there.
+func Discard(ctx context.Context, b Backend, log io.Writer, name string) error {
+	if d, ok := b.(discarder); ok {
+		return d.Discard(ctx, log, name)
+	}
+	return b.Down(ctx, log, name)
+}
+
 // Sizes are what Backend.Resize changes; 0, "" or nil: unchanged.
 type Sizes struct {
 	CPUs, MemMiB, DiskGiB int

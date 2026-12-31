@@ -559,7 +559,7 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 	closed, cerrs := closeSSHFS(p)
 	defer printClosed(os.Stdout, closed, cerrs)
 	if m != nil {
-		if err := engine.BackendOf(m).Down(ctx, task.Log(), p.VM()); err != nil {
+		if err := engine.Discard(ctx, engine.BackendOf(m), task.Log(), p.VM()); err != nil {
 			return err
 		}
 	}
