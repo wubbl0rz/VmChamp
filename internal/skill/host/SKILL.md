@@ -135,8 +135,9 @@ https://github.com/wubbl0rz/VmChamp/blob/master/guide/unattended.md.
 (exit 1 if a check fails); `vmchamp self status` checks the host.
 `vmchamp logs` shows the end of each log on the host: `--console` the
 machine console (a VM's serial console; a container's output, with
-systemd's boot status and failed units), `--build` the last image
-build, `--bridge` host requests and what network mode filtered refused
+systemd's boot status and failed units), with `--previous` a VM's boot
+before the last start (after a crash), `--build` the last image build,
+`--bridge` host requests and what network mode filtered refused
 (and by which rule); `-f` follows. `-m` more than once (or `--all`, every
 machine) shows several, with `-f` their lines interleaved.
 

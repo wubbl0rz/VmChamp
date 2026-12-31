@@ -85,6 +85,7 @@ func startQemu(ctx context.Context, spec VMSpec) (int, error) {
 	}
 	cmd.Stdout, cmd.Stderr = errf, errf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	hostproc.InheritNothing()
 	if err := cmd.Start(); err != nil {
 		return 0, fmt.Errorf("qemu: %w", err)
 	}

@@ -12,11 +12,14 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 )
 
 // A machine's serial console (VMSpec.ConsoleCap) goes to `vmchamp internal
 // consoled`, not a qemu file that grows without bound: consoled rotates the
-// log to .1 at consoleMax, keeping at most twice that per boot.
+// log to .1 at consoleMax, keeping at most twice that per boot. A machine's
+// start puts the log of the boot before aside first (keepConsole).
 
 // Files of consoled in a machine's runtime dir.
 const (
@@ -48,6 +51,7 @@ func startConsoled(ctx context.Context, run, log string) error {
 	cmd := exec.Command(exe, "internal", "consoled", "--run", run, "--log", log)
 	cmd.Stdout, cmd.Stderr = ef, ef
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	hostproc.InheritNothing()
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -107,6 +111,53 @@ func RunConsoled(ctx context.Context, run, path string) error {
 	_, err = io.Copy(w, c)
 	if err != nil && ctx.Err() == nil && !errors.Is(err, net.ErrClosed) {
 		return fmt.Errorf("consoled: %w", err)
+	}
+	return nil
+}
+
+// PreviousConsole is where the console log at path is kept once its machine
+// starts anew.
+func PreviousConsole(path string) string { return path + ".prev" }
+
+// keepConsole makes the console log at path, with its rotated part, the
+// previous one, in place of the one kept so far. Without a log, or with an
+// empty one (a vm that never wrote), the previous one stays. Renames follow
+// no symlink; one at path is not kept.
+func keepConsole(path string) error {
+	parts := []string{path + ".1", path}
+	size := int64(0)
+	for _, f := range parts {
+		fi, err := os.Lstat(f)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+		case err != nil:
+			return err
+		case !fi.Mode().IsRegular():
+			return fmt.Errorf("%s is no regular file", f)
+		default:
+			size += fi.Size()
+		}
+	}
+	if size == 0 {
+		return nil
+	}
+	prev := PreviousConsole(path)
+	for _, to := range []string{prev + ".1", prev} {
+		if err := os.Remove(to); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	for i, to := range []string{prev + ".1", prev} {
+		err := os.Rename(parts[i], to)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err == nil {
+			err = os.Chmod(to, 0o600)
+		}
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }
