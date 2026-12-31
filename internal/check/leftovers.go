@@ -32,7 +32,7 @@ func Leftovers(e *Env) Section {
 	}
 	items := leftoverItems(ls)
 	if e != nil && len(e.Kept) > 0 {
-		items = append(items, Item{Status: Info, Show: true, Label: "leftovers", Detail: KeptText(e.Kept)})
+		items = append(items, Item{Status: Warn, Label: "leftovers", Detail: KeptText(e.Kept)})
 	}
 	return Section{Title: "leftovers", Items: items}
 }

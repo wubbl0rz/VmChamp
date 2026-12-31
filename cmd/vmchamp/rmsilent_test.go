@@ -90,6 +90,11 @@ func TestRmLeftoversSilentEngine(t *testing.T) {
 			if len(items) != 1 || items[0].Hint != "" || !strings.Contains(items[0].Detail, "kept app: the engine "+c.engine) {
 				t.Errorf("self status: %+v", items)
 			}
+			var out strings.Builder
+			check.Render(&out, []check.Section{{Items: items}}, false)
+			if got := ui.Plain(out.String()); strings.Count(out.String(), "\n") != 2 || !strings.Contains(got, "warning: leftovers: kept app: ") || strings.Contains(got, "vmchamp ") {
+				t.Errorf("self status prints %q", got)
+			}
 		})
 	}
 }
