@@ -203,7 +203,7 @@ RUN --network=none if [ "${QARCH}" = x86_64 ]; then cd /src/virglrenderer && \
         -Ddrm-renderers=amdgpu-experimental -Dvenus=false -Dvideo=false -Dtests=false -Dtracing=none >/dev/null && \
       ninja -C b install >/dev/null && \
       cc -std=gnu11 -D_GNU_SOURCE -Wall -include b/config.h -Isrc -Isrc/drm -Isrc/mesa -Isrc/mesa/util -Isrc/mesa/compat -Isrc/mesa/pipe -Isrc/gallium/include -Ib/src -Ib -o /tmp/drm_context_test \
-        src/drm/drm_context_test.c b/src/libvirglrenderer.a $(pkg-config --static --libs libdrm_amdgpu epoxy) -lm -pthread && \
+        src/drm/drm_context_test.c b/src/libvirglrenderer.a $(pkg-config --static --cflags --libs libdrm_amdgpu epoxy) -lm -pthread && \
       /tmp/drm_context_test && rm /tmp/drm_context_test && mkdir -p /opt/lic/virglrenderer && cp COPYING /opt/lic/virglrenderer/ && \
       cd .. && rm -rf virglrenderer; fi
 COPY --from=qemu-src /dl/qemu-${QEMU_VERSION}.tar.xz /src/
