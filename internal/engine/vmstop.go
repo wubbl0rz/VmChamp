@@ -174,9 +174,9 @@ func stopJobs(path string) []string {
 	return jobs
 }
 
-// cutText says that name did not shut down within d and was ended.
-func cutText(name string, d time.Duration, jobs []string) string {
-	s := name + " did not shut down in " + ui.Dur(d) + ", ended it"
+// cutText says that a vm did not shut down within d and was ended.
+func cutText(d time.Duration, jobs []string) string {
+	s := "the machine did not shut down in " + ui.Dur(d) + ", ended it"
 	if len(jobs) > 0 {
 		s += ui.Aside("it still waited for " + strings.Join(jobs, ", "))
 	}

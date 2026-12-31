@@ -122,10 +122,10 @@ func TestStopJobs(t *testing.T) {
 }
 
 func TestCutText(t *testing.T) {
-	if got, want := cutText("web", time.Minute, nil), "web did not shut down in 1m, ended it"; got != want {
+	if got, want := cutText(time.Minute, nil), "the machine did not shut down in 1m, ended it"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
-	if got := cutText("web", time.Minute, []string{"Docker", "x"}); !strings.Contains(got, "it still waited for Docker, x") {
+	if got := cutText(time.Minute, []string{"Docker", "x"}); !strings.Contains(got, "it still waited for Docker, x") {
 		t.Errorf("%q", got)
 	}
 }

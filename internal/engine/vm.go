@@ -53,9 +53,11 @@ const (
 // vmCmdlineBase is every vm boot's kernel command line before the vmchamp.* parameters.
 var vmCmdlineBase = cmdlineBaseOf(hostGuest)
 
-// cmdlineBaseOf is vmCmdlineBase of a vm of the guest architecture g.
+// cmdlineBaseOf is vmCmdlineBase of a vm of the guest architecture g. With
+// quiet alone systemd says nothing when a unit holds a boot or the shutdown
+// up; show_status=auto does (stopJobs).
 func cmdlineBaseOf(g guestArch) string {
-	return "root=/dev/vda rw " + g.cmdline + " quiet net.ifnames=0 systemd.ssh_auto=0"
+	return "root=/dev/vda rw " + g.cmdline + " quiet systemd.show_status=auto net.ifnames=0 systemd.ssh_auto=0"
 }
 
 // vmMachineCmdline adds plan.VMRootFlags; it is read at every boot, so older
@@ -838,7 +840,7 @@ func stopVM(ctx context.Context, log io.Writer, name string) error {
 		return err
 	}
 	if cut {
-		ui.WarnTo(log, "%s", cutText(name, vmStopTimeout, stopJobs(filepath.Join(dir, vmConsoleFile))))
+		ui.WarnTo(log, "%s", cutText(vmStopTimeout, stopJobs(filepath.Join(dir, vmConsoleFile))))
 	}
 	return nil
 }
