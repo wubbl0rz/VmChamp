@@ -27,6 +27,8 @@ outdated, its settings and ssh command, what it uses while running, its image's
 Linux and age, and its network rules or isolation. `disk` is what the machine
 takes on the host: a vm its own layer on the shared base disk (of its size), a
 container its writable layer, then its home on the host (`· home 840 MiB`).
+`kernel` shows when a vm has a [newer kernel](start.md#kernel-updates-in-a-vm)
+for its next start.
 Then each problem of the machine, or of the host for it, with a fix: `/dev/kvm` and the virtiofsd
 sandbox on vm (Hypervisor.framework on a Mac), the engine on container, free disk space on both.
 

@@ -63,8 +63,8 @@ offers `*.domain`; a name in a group shows the group, and Enter on it asks
 whether to allow the group or only that name. `x` clears the record (after a
 question; it is only a record, the rules stay).
 
-The record keeps the last 10000 blocks, on the host only, and goes with
-`vmchamp rm`. Refusals also go to `vmchamp logs --bridge`. Scripts and agents
+The record is on the host only: up to 2000 targets and the last 2000 single
+blocks (10000 while the machine runs). It goes with `vmchamp rm`. Refusals also go to `vmchamp logs --bridge`. Scripts and agents
 on the host read it as JSON: `vmchamp unattended blocked`
 ([unattended](unattended.md)).
 
@@ -97,7 +97,7 @@ confirmation lists every rule again, with what it opens and the agent's
 reason, and asks "until the machine stops" or "always" (a rule too wide
 by now is skipped there and stays open). As every change in the view,
 the answers count once you save (`Ctrl+S`), all with one save; quit
-without saving and the asks stay open. Each ask's `--wait` returns as
+without saving and the asks stay open. They go when the machine stops. Each ask's `--wait` returns as
 soon as you saved.
 
 In the machine, `vmchamp-info filter test -v <target>` and
@@ -153,7 +153,8 @@ Quote a rule with `*` on the command line: `'*.example.com:@https'`.
 
 - a network with prefix: `8.8.8.8/32`, `10.1.0.0/16`, `0.0.0.0/0`
 - an address group: `@internet`, `@private`, `@lan` (the host's networks),
-  `@host` (the host's localhost, at the host alias of the machine)
+  `@host` (the host's localhost, at the host alias of the machine), `@cgnat`,
+  `@link-local`, `@loopback`, `@metadata`, `@multicast`
 - a name: the addresses the machine DNS handed out for it. A CDN address
   serves many names.
 
@@ -177,13 +178,17 @@ Ports are required, except for `ip/icmp`: `22`, `8000-8100`, or a port group:
 ### DNS and leaks
 
 - The machine DNS answers only names that an allow rule mentions. Other names
-  do not exist (NXDOMAIN). Answers are IPv4 only; machines have no IPv6.
+  do not exist (NXDOMAIN). With an `ip/` allow for all of `@internet` (or
+  `0.0.0.0/0`) every name resolves. Answers are IPv4 only; machines have no IPv6.
+- A private address in an answer is left out unless an `ip/` rule allows it: for
+  a server in the LAN add e.g. `allow ip/tcp 10.1.2.3/32:443`. The host's own
+  addresses are always left out.
 - An address handed out for a name stays open for it 15 minutes after the last
   answer. Open connections stay.
 - `allow name/https *:@https` is HTTPS to any name, so data can still leave.
   Keep names narrow to limit that.
 - A wildcard lets the machine send data to that domain's name servers through
-  lookups (at most 40 a second).
+  lookups (400 at once, then 40 a second).
 - HTTP/3 (udp 443) is blocked unless an `ip/udp` rule allows it.
 - Rules that reach other DNS servers bypass the rules; `vmchamp filter` warns.
 - Some hosts serve anyone's files (github.com, s3, cdn.jsdelivr.net, ...).
@@ -288,6 +293,9 @@ that would.
 | `ADDRESS:PORT` | by address |
 | `host:PORT` | the host (`@host`) |
 
+A name is not looked up, so rules for networks and address groups
+(`@internet`, `@lan`) do not count for it: test the address for those.
+
 `--udp` tests udp. No machine needs to run. For a file with errors it answers
 for the file as it is and says what the machine uses meanwhile. Exit status: 0
 allowed (any answer), 1 denied, 2 target, project or rules unreadable.
@@ -316,7 +324,8 @@ vmchamp ships groups for package mirrors (`@debian`, `@ubuntu`, `@fedora`,
 `@alma`, `@arch`, `@cachyos`, and `@distro` for the Linux of the machine),
 registries (`@docker-hub`, `@ghcr`, `@quay`, `@gcr`, `@mcr`), forges and
 package sites (`@github`, `@gitlab`, `@codeberg`, `@pypi`, `@npm`, `@nodejs`,
-`@go`, `@crates`, `@rustup`, `@rubygems`, `@maven`, `@gradle`). Features add
+`@go`, `@crates`, `@rustup`, `@rubygems`, `@maven`, `@gradle`) and coding
+agents (`@claude-code`, `@codex`, `@codex-run`, `@antigravity`). Features add
 their own. List them with `vmchamp filter groups`; show one, e.g. a Linux's
 mirror hosts, with `vmchamp filter groups show @debian`.
 
@@ -353,7 +362,7 @@ content.
 In the filter view of a project (`@` from the rules), `a` on a group allows it
 in the rules of this project: a name group as `allow name/https @GROUP:@https`, an
 address group as `allow ip/tcp @GROUP:@allports` (narrow it after, if you
-want). The rule goes last and the rules show with it chosen; a suggestion of
+want); a wide one such as `@internet` asks first. The rule goes last and the rules show with it chosen; a suggestion of
 the template that is still commented out is turned on instead. `n` makes a new
 group there. `vmchamp filter groups` (the global groups view) has no rules: `a`
 makes a new group.
@@ -380,4 +389,5 @@ Show a group as written, what it holds, where it comes from and the rules that
 use it. `@lan` is shown as it is now, `@host` at the address of the running
 machine. A name group also shows, from the running machine in mode filtered,
 the addresses its DNS gave for the group's names in the last 15 minutes: up to 3
-per name and 5 names per `*.name`; `--verbose` shows all, with times.
+per name and 5 names per `*.name`; `--verbose` shows all, with times. It needs a
+project with settings, here or with `-m`.

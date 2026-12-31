@@ -48,9 +48,9 @@ too.
 
 Removes every project and scratch machine that has no machine. It asks once for
 projects whose directory still exists, and for gone ones that have a home or
-only look gone (without a terminal it fails unless `--yes`). Only projects and scratch machines: the login machine
-of `vmchamp auth` (`vmchamp-auth`, with its home), the builder vm, base disks
-and base images stay. `vmchamp self status --verbose` shows them; `vmchamp
+only look gone (without a terminal it fails unless `--yes`). Only projects and
+scratch machines: the login machine of `vmchamp auth` (`vmchamp-auth`, with its
+home), the builder vm, base disks and base images stay. `vmchamp self status --verbose` shows them; `vmchamp
 self repair` removes the login machine and the builder vm, `vmchamp self
 uninstall` all of it.
 

@@ -46,15 +46,14 @@ carries QEMU on Linux, and unpacks it into its cache.
   file is compacted further when it stops.
 - **Kernels:** each distro's own arm64 kernel, unpacked once per base to the
   plain Image that libkrun boots (Ubuntu's gzip and EFI zboot, Fedora's zstd
-  zboot, EL's gzip zboot).
-- **Nix** (feature `nix`): `/nix` is an ext4 disk of its own, not a folder of
-  the home. A Mac's file system ignores case, and common packages
-  (`ncurses`, the Linux headers) have files whose names differ only in case.
-  The disk is the file `<home>.nix.qcow2` beside the home on the Mac
-  (100 GiB for the machine, on the Mac what is used); it stays when the
-  machine is rebuilt, moves with `vmchamp move`, counts as part of the home
-  and goes with it at `vmchamp rm`. `vmchamp fork` leaves it out: the
-  other machine starts with an empty store.
+  zboot, EL's gzip zboot). A [kernel update](start.md#kernel-updates-in-a-vm)
+  in the machine is taken over as on Linux.
+- **Nix** (feature `nix`): a Mac's file system ignores case, and common packages
+  (`ncurses`, the Linux headers) have files whose names differ only in case. So
+  `/nix` is not in the home but on a disk beside it, `<home>.nix.qcow2` (up to
+  100 GiB, on the Mac what is used). It counts as part of the home: it stays when
+  the machine is rebuilt, moves with `vmchamp move` and goes at `vmchamp rm`.
+  `vmchamp fork` leaves it out: the copy starts with an empty store.
 - **The builder vm** is powered off over its ssh: Debian's cloud kernel has
   no driver for libkrun's power button.
 - **A reboot inside** ends libkrun's vm; the bridge starts the machine again,
@@ -69,10 +68,10 @@ a guest could attack. On Linux, Landlock and seccomp confine QEMU and its
 helpers; on a Mac:
 
 - **A sandbox (Seatbelt) around the helper:** it denies everything, then
-  allows the vm's own disks, shares and sockets. It is needed: libkrun's
-  shares on macOS check nothing a guest sends, so `../` and links in names
-  are followed. Without it root in a machine could reach every file of the
-  user.
+  allows the vm's own disks, shares and sockets. It is the
+  second line of defence: the libkrun of vmchamp follows no `../` and no link
+  out of a share (patch `shares-symlinks`), and a hole in one of its devices
+  still reaches no other file of yours.
 - **No foreign libraries:** the helper is signed with the hardened runtime and
   leaves the current folder before libkrun loads `libkrunfw` by its bare
   name (a guest could have put one in the project).
@@ -106,7 +105,7 @@ tested; the others come from their docs and source.
   mounted folder.
 
 What libkrun costs: a helper built and signed on a Mac, outside the Docker
-build ([build it](install.md#build-it)); the sandbox above; and nine patches.
+build ([build it](install.md#build-it)); the sandbox above; and ten patches.
 
 ### Patches to libkrun
 
@@ -124,14 +123,15 @@ of them would suit libkrun itself.
 | `gpu-2d` | a screen without virglrenderer panics the helper (`SET_SCANOUT_BLOB`) |
 | `gpu-damage` | every frame sends the whole screen to the viewer |
 | `display-resize` | the viewer's window size never reaches the guest |
+| `imago-punch-freed` (its qcow2 library) | space the guest frees goes back to the Mac only when the machine stops |
 
 ## Container machines
 
 vmchamp finds the engine without `DOCKER_HOST`, in this order: Colima's
 default profile (`~/.colima/default/docker.sock`), OrbStack
 (`~/.orbstack/run/docker.sock`), Docker Desktop (`~/.docker/run/docker.sock`),
-then `/var/run/docker.sock`. `DOCKER_HOST` or `VMCHAMP_ENGINE` picks
-another. setup lists each app that is installed but not running as grey
+then `/var/run/docker.sock`. `DOCKER_HOST`, else the current docker
+context, goes before them. setup lists each app that is installed but not running as grey
 `not running` (`Colima not running`), also when another one runs; start
 and `self status` name its start command (`colima start`, `orbctl start`
 or `open -a Docker`).
@@ -153,12 +153,9 @@ All container machines share the engine VM and its kernel, as on Linux they
 share the host's; files in `/work` belong to you on the Mac, whatever user
 writes them.
 
-With the feature `nix`, `/nix` is a volume of the engine
-(`vmchamp-nix-…`), not a folder of the home: a Mac's file system ignores
-case, and common packages (`ncurses`, `gcc`) have files whose names differ
-only in case. The file `<home>.nix.volume` beside the home on the Mac notes
-which volume it is. It stays when the machine is rebuilt, moves with `vmchamp
-move` and goes with the home at `vmchamp rm`; `vmchamp fork` leaves it out.
+With the feature `nix`, `/nix` is a volume of the engine (`vmchamp-nix-…`), for
+the reason and with the rules of the disk of a [vm](#how-a-vm-runs); the file
+`<home>.nix.volume` beside the home notes which one.
 On another engine, or after the volume was removed (a reset of Docker
 Desktop, `colima delete`), start says that the store is empty: `devbox
 global install` in the machine brings back what `devbox global` lists. What
@@ -223,7 +220,7 @@ keyboard layout. Closing the window leaves the desktop running;
 
 The right Option key types the characters it types on the Mac (German:
 Option+7 is `|`, Option+L `@`, Option+N and a space `~`), where Linux knows
-the Mac's layout; Belgian, Spanish, Polish, Brazilian and Czech have the
+the Mac's layout; Belgian, Spanish, Italian, Polish, Brazilian and Czech have the
 PC's characters there. The left Option key is Alt, for the shortcuts of
 Linux programs.
 

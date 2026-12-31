@@ -195,7 +195,8 @@ exact command, and let the user run them.
   rules of the project (not its mounts, devices, keys or custom setup) as
   `~/.config/vmchamp/templates/NAME.toml`; `--from NAME` (setup, start,
   scratch) starts a project from it: in the form, or with `-y` or KEY=VALUE
-  without. `vmchamp setup --from` alone lists them (exit 2, only reads).
+  without. `gpu-desktop` is built in. `vmchamp setup --from` alone lists
+  them (exit 2, only reads).
   The rules of a template open the network: which one to take is the user's.
 - The network mode (`all`, `internet`, `filtered`, `closed`):
   `vmchamp status` shows it (only reads: you may run it); `vmchamp setup

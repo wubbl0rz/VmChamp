@@ -47,7 +47,8 @@ Examples:
 
 Your features are files in `~/.config/vmchamp/features/NAME.toml`. Make one
 with `vmchamp features new`, try it with `vmchamp features test`, then add it
-to a project with `vmchamp features add`. Built-in feature names are refused.
+to a project with `vmchamp features add`. Built-in feature names are refused. At
+most 32 features of 64 KiB each.
 
 ### File format
 
@@ -81,10 +82,10 @@ Quote a key with a dot: `"ubuntu-22.04" = [...]`.
 | `packages` | Linux → list | packages by the distro's names; an empty list installs nothing but still matches; `@id` is a dnf group on fedora and rhel |
 | `notHere` | Linux → string | why it does not install there, e.g. `almalinux-8 = "too old"`; must come before a key that installs there |
 | `script` | Linux → string | shell script, run as root with `sh -eu` after the packages; a key without one takes a less specific key's script |
-| `hosts` | list | hosts the script downloads from, for network mode filtered |
+| `hosts` | list | hosts the script downloads from: named in the error when an install fails in network mode filtered; for rules use `filter` |
 | `services` | list | systemd services to enable and start |
 | `groups` | list | groups the machine user joins; refused with sudo no |
-| `repos` | Linux → list of tables | extra package repositories |
+| `repos` | Linux → list of tables | extra package repositories; apt and dnf only, refused on Arch and CachyOS |
 | `enableRepos` | Linux → list | the distro's own dnf repos: `epel` installs epel-release, others (`crb`, `powertools`) are enabled |
 | `sources` | Linux → list of tables | alternative ways to get the feature |
 | `filter` | table | what the feature brings to network mode filtered |
@@ -140,6 +141,7 @@ start refuses it there.
 | `hint` | string | what to take instead, shown after the reason |
 | `features` | list | other features the machine must have |
 | `kvm` | bool | needs `/dev/kvm` (a vm with nested) |
+| `gpu` | string | needs the setting `gpu=native`; the text is the hint shown after the reason |
 | `any` | list of tables | alternatives with `features`, `kvm` or both; one is enough |
 | `unfit` | list of tables | machines it does not work on: `kind`, `linux`, `features`, and `why` |
 | `userns` | bool | makes user namespaces in a container machine |
@@ -206,6 +208,11 @@ hint = "take podman"
 
 ### Built-in features
 
+- `build`: C/C++ build tools (build-essential, base-devel, …).
+- `chrome`: Google Chrome (on Arch Chromium), run as `chromium`. Network mode
+  filtered: `@chrome`.
+- `mise`: mise, for tools and runtimes (node, python, go, …). Network mode
+  filtered: `@mise`, and rules for the hosts the tools come from.
 - `desktop`: a desktop to look at, on vm and container: Xvnc (TigerVNC) with
   IceWM, an xterm and the vmchamp wallpaper. `vmchamp start --desktop` opens it
   in a VNC viewer on the host ([start](start.md#the-desktop)). In the machine,
@@ -213,7 +220,8 @@ hint = "take podman"
   (`DISPLAY=:20` puts a program on it); it runs until stopped or the machine
   stops. Xvnc listens only on a Unix socket (0600) in your runtime dir, never on
   TCP, and asks no password: only you reach it, over ssh. Nothing goes into the
-  home. Not on alma10 (no X server, no IceWM), not together with
+  home. On a Mac a Debian or Ubuntu vm has it on its own screen instead
+  ([macos](macos.md#the-desktop)). Not on alma10 (no X server, no IceWM), not together with
   `desktop-gpu` (take one: `desktop-gpu` on a GPU machine).
 - `docker`: vm only (dockerd needs CAP_SYS_ADMIN). Its networks in the
   machine use the first of `10.123.0.0/16` … `10.127.0.0/16` free of the host's
@@ -386,7 +394,7 @@ Examples:
 
 Delete your feature after asking. It names the projects and scratch machines
 that still have it: they fail to start until `vmchamp features rm` takes it
-out. Without a terminal it refuses; delete the file yourself then. Running
+out. Without a terminal it needs `--yes`. Running
 machines lose the feature's network groups at once. A built-in feature cannot
 be deleted; `features rm` takes it out of a project.
 

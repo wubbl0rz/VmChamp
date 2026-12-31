@@ -53,13 +53,22 @@ host can switch the mode.
 ## How it works
 
 In `all`, `internet` and `filtered` the machine is on the vmchamp network. A
-helper on the host, `vmchamp netd`, lets through what the mode allows and logs
-refusals to the bridge log (`vmchamp logs --bridge`). `start` checks that the
-machine cannot reach the LAN.
+helper on the host, netd, lets through what the mode allows and logs refusals
+to the bridge log (`vmchamp logs --bridge`). In `internet` and `filtered`,
+`start` checks that the machine cannot reach the LAN (in `filtered`, but for
+what your rules open).
+
+- **Confined** (Linux): the part of netd that handles the traffic of the
+  machine reads none of your files, starts no program and reaches no ssh
+  agent, D-Bus or Docker socket. Without Landlock in the kernel files are not
+  limited; on a Mac it is not confined.
+- **If it dies**, vmchamp starts it again within seconds; open connections end.
+  After 6 failed tries in a row it stops trying. Then, for a vm on a Mac and
+  for one started by an older vmchamp: `vmchamp stop`, then `vmchamp start`.
 
 | address | what |
 |---|---|
-| `10.0.2.1` | gateway and DNS (the helper) |
+| `10.0.2.1` | gateway and DNS (netd) |
 | `10.0.2.15` | the machine |
 | `10.0.2.254` | the host alias: the host's localhost |
 
@@ -74,7 +83,7 @@ of `10.0.3.0/24`, `10.0.4.0/24`, `10.0.5.0/24`, `172.16.2.0/24`,
 - `internet`: the host's resolver, but no LAN names, no reverse lookups of
   private addresses, and no answers that point to private or the host's own
   addresses.
-- `filtered`: only names the rules allow (see [filter](filter.md)).
+- `filtered`: only names the rules allow (see [filter](filter.md#dns-and-leaks)).
 
 ### The host alias
 
@@ -108,6 +117,6 @@ set of the last `vmchamp start`.
 
 ### The clock
 
-A VM has no NTP. The helper sets the VM's clock to the host's when it is off by
+A VM has no NTP. In every mode vmchamp sets the VM's clock to the host's when it is off by
 more than 2 seconds: after a start, reboot, pause or host suspend, when the
 host's clock jumps, and every 15 minutes. A container uses the host's clock.

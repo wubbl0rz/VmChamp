@@ -5,9 +5,21 @@ then what you can try. Every change is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Unreleased
 
-### 🔒 Security: please update
+### 🔒 Security and data loss: please update
 
-Both holes are in v0.1.0-beta.4 and v0.1.0-beta.5. They matter when
+**Do not run `vmchamp rm --leftovers` before you update.** In every beta
+since v0.1.0-beta it could delete the home of a container machine without
+asking. That happened when the project's directory was moved, renamed or
+deleted, and the container engine (Docker, Podman) did not answer. The
+machine's settings and network rules went too, the project's directory did not.
+
+- vmchamp now keeps such a project and says which engine did not answer.
+- `rm --leftovers` and `rm --all` ask before they delete a home whose project
+  is gone. In scripts add `--yes`.
+- You moved a project? `vmchamp move --relink` in its new directory takes the
+  machine over.
+
+Two more holes are in v0.1.0-beta.4 and v0.1.0-beta.5. They matter when
 something you do not trust runs in the machine.
 
 - **GPU machines** (Linux, setting `gpu=native`): the machine could
@@ -18,8 +30,60 @@ something you do not trust runs in the machine.
   the update close the window and open it again. Until then use another
   viewer, e.g. TigerVNC: `VMCHAMP_VNCVIEWER=/usr/bin/vncviewer vmchamp start
   --desktop`.
-- Not affected: machines without a GPU and without a desktop, and older
-  releases.
+- Not affected by these two: machines without a GPU and without a desktop,
+  and older releases.
+
+### ⚠️ Before you update
+
+- **Every machine is made anew once**, vm and container, at its next stop
+  and start: `/work` and your home stay, everything else on its disk is lost
+  (packages you installed by hand, Docker's images and volumes). Save what
+  you need first. `vmchamp start` asks before; `vmchamp start --no` keeps the
+  old machine for now.
+
+### 🐧 Kernel updates in a vm
+
+- `apt upgrade`, `dnf upgrade` or `pacman -Syu` in a vm now bring a new kernel
+  too. It runs after `vmchamp stop` and `vmchamp start`. One that does not
+  boot is given up, and the old one starts. (Not `alma8`.)
+- After a crash `vmchamp logs --console --previous` shows the kernel's last
+  words.
+
+### 🍴 Copy a project on the same host (experimental)
+
+```bash
+vmchamp fork -m myapp --name fedora ~/src/myapp-fedora
+vmchamp setup -m ~/src/myapp-fedora distro=fedora
+vmchamp start -m ~/src/myapp-fedora
+```
+
+- To try another Linux or a big change beside the original. Home, settings,
+  network rules and logins of `vmchamp auth` go along.
+
+### 🔑 The login for Claude Code (experimental)
+
+- Claude Code no longer asks for a login in a machine that has the one of
+  `vmchamp auth`: it is handed over before `auth add` and `start` return.
+- `vmchamp auth claude status` shows what happened to the login in each
+  machine, and what to do. The program you install yourself; vmchamp says so
+  where it is missing.
+
+### 🍏 On a Mac
+
+- The feature `nix` works, in vms and containers.
+- `vmchamp-code`, `-zed`, `-cursor` and `-jetbrains` find the app without its
+  shell command.
+- Root in a vm can no longer find out, through a symlink in a shared folder,
+  which files exist on the Mac.
+
+### ✨ Also new
+
+- `vmchamp-code` opens VSCodium when VS Code is not there.
+- The process that handles a machine's network traffic is locked in: it
+  reads none of your files and starts no program. If it dies, a vm on Linux
+  gets it back within seconds.
+- `du` and `find` over big directories in a vm no longer break its shared
+  folders.
 
 ## v0.1.0-beta.5 — 2026-12-27
 

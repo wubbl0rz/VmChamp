@@ -227,6 +227,7 @@ func FuzzInstall(f *testing.F) {
 	} {
 		f.Add(e, good, true)
 	}
+	f.Add([]byte(`{"claudeAiOauth":`+strings.TrimSuffix(string(good), "}")+`,"refreshTokenX":`+rt+`}}`), good, true)
 	f.Add([]byte(nil), good, false)
 	for _, fw := range []string{
 		`{"accessToken":"a","expiresAt":1,"scopes":["s"],"refreshToken":"` + fuzzRT + `"}`, `{"accessToken":"a","expiresAt":1,"scopes":["s"]}`, `{"ACCESSTOKEN":"a","ExpiresAt":1,"scopes":["s"]}`,
@@ -328,7 +329,8 @@ func FuzzInstall(f *testing.F) {
 		if len(now) != len(was) || len(was) > 0 && !reflect.DeepEqual(now, was) {
 			t.Fatalf("%q: after Install the other keys are %v, were %v", existing, now, was)
 		}
-		if rest, _ := json.Marshal(was); bytes.Contains(after, []byte("RTMARK")) && !bytes.Contains(rest, []byte("RTMARK")) && !bytes.Contains(want, []byte("RTMARK")) {
+		// An unchanged file may hold one under a key that nobody reads.
+		if rest, _ := json.Marshal(was); changed && bytes.Contains(after, []byte("RTMARK")) && !bytes.Contains(rest, []byte("RTMARK")) && !bytes.Contains(want, []byte("RTMARK")) {
 			t.Fatalf("%q: after Install a refresh token: %q", existing, after)
 		}
 		if h, err := look(); err != nil || h != (Held{Stamp: tok.Stamp()}) {
