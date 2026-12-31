@@ -391,3 +391,18 @@ func TestKernelWants(t *testing.T) {
 		t.Error("a path as dir")
 	}
 }
+
+// QEMU unpacks a gzip and a zboot by itself: neither passes as the plain
+// Image whose release was checked, whatever it has where an Image has its magic.
+func TestImageReleasePacked(t *testing.T) {
+	if r, err := imageRelease(fakeImage("6.1")); r != "6.1" || err != nil {
+		t.Fatalf("a plain Image: %q %v", r, err)
+	}
+	for _, magic := range []string{"\x1f\x8b", zbootMagic, "\x7fELF", "\x27\x05\x19\x56"} {
+		b := fakeImage("6.1")
+		copy(b, magic)
+		if r, err := imageRelease(b); err == nil {
+			t.Errorf("%q: taken as an Image of %s", magic, r)
+		}
+	}
+}

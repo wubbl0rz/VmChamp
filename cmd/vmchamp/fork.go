@@ -188,6 +188,7 @@ func forkCmd(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	src.keepKeys(p)
 	if !o.noDir {
 		src.git = gitPending(ctx, p)
 	}
@@ -371,6 +372,14 @@ type forkSrc struct {
 	reals      mounts.Reals
 }
 
+// keepKeys leaves the ssh_keys out of what is sent to another host: its
+// vmchamp agent may have another key of the name, which nobody there gave.
+func (f *forkSrc) keepKeys(p *project.Project) {
+	sent := *f.s
+	sent.Mounts, sent.Devices, sent.SSHKeys = "", "", nil
+	f.m.Settings = string(sent.Format(settingsWhere(p)))
+}
+
 // rename gives the copy the name name, "": the project's. The target
 // writes it into the settings (placeOf).
 func (f *forkSrc) rename(name string) {
@@ -470,7 +479,7 @@ func forkSource(p *project.Project, dirRaw string, noDir bool) (*forkSrc, error)
 			return err
 		}
 		if len(st.Unreadable) > 0 {
-			return fmt.Errorf("you cannot read %s in %s (%s)", strings.Join(st.Unreadable, ", "), tildePath(dir), fix)
+			return fmt.Errorf("you cannot read %s in %s (%s)", cleanNames(st.Unreadable), tildePath(dir), fix)
 		}
 		f.m.Parts = append(f.m.Parts, fork.Part{Name: name, Bytes: st.Bytes, Files: st.Files})
 		f.trees[name], f.stats[name] = dir, st
@@ -547,6 +556,16 @@ func (f *forkSrc) leftOut() string {
 		return strings.Join(w[:len(w)-1], ", ") + " and " + w[len(w)-1]
 	}
 	return strings.Join(w, " and ")
+}
+
+// cleanNames are file names a machine chose, each on its line's terms: a
+// newline in one would pose as a line of vmchamp's.
+func cleanNames(names []string) string {
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = ui.Clean(n)
+	}
+	return strings.Join(out, ", ")
 }
 
 // show prints what is sent, for the question; to is host:DIR.
@@ -648,7 +667,7 @@ func (f *forkSrc) show(w io.Writer, to string) {
 		skipped = append(skipped, f.stats[pt.Name].Skipped...)
 	}
 	if len(skipped) > 0 {
-		ui.Warn(w, "left out (sockets, fifos, devices): %s", strings.Join(skipped, ", "))
+		ui.Warn(w, "left out (sockets, fifos, devices): %s", cleanNames(skipped))
 	}
 	for _, l := range f.mountsLeft {
 		ui.Warn(w, "%s", l)
@@ -698,7 +717,8 @@ func forkMachines(ctx context.Context) func() ([]engine.Machine, error) {
 // forkPlace is where m goes on this host. Messages name this host
 // fork.TargetMark, which the source replaces with the name the user gave.
 func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine, error)) (*fork.Place, error) {
-	return placeOf(m, fork.TargetMark, "there", home, machines, func(*settings.Settings) {})
+	// An older vmchamp sends the ssh_keys too (keepKeys).
+	return placeOf(m, fork.TargetMark, "there", home, machines, func(s *settings.Settings) { s.SSHKeys = nil })
 }
 
 // placeOf is where m goes on this host, which the messages name host and

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/check"
@@ -87,4 +88,54 @@ func TestWatchKernel(t *testing.T) {
 	if !slices.Equal(said, want) || b.taken != 1 {
 		t.Errorf("said %q, taken %d", said, b.taken)
 	}
+}
+
+// greedyKernels is a machine that has another kernel at each look; its
+// transfers hang until they are given up.
+type greedyKernels struct {
+	engine.VMBackend
+	hang  bool
+	takes []time.Time
+	done  func()
+}
+
+func (b *greedyKernels) KernelNews(context.Context, string) (bool, error) { return true, nil }
+
+func (b *greedyKernels) TakeKernel(ctx context.Context, _ string) (string, error) {
+	if b.hang {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	if b.takes = append(b.takes, time.Now()); len(b.takes) == 5 {
+		b.done()
+	}
+	return "6.2", nil
+}
+
+// A machine cannot have the bridge hold its lock over and over.
+func TestWatchKernelBacksOff(t *testing.T) {
+	t.Setenv("VMCHAMP_DIR", t.TempDir())
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		b := &greedyKernels{done: cancel}
+		watchKernel(ctx, b, &project.Project{Name: "p"}, func(string, ...any) {})
+		for i, want := 1, 2*kernelEvery; i < len(b.takes); i, want = i+1, min(2*want, kernelMost) {
+			if d := b.takes[i].Sub(b.takes[i-1]); d < want {
+				t.Errorf("take %d after %v, want %v", i+1, d, want)
+			}
+		}
+	})
+}
+
+// Nor can it hold up a stop for as long as a transfer may take.
+func TestStopKernelBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		b := &greedyKernels{hang: true}
+		takeBeforeStop(t.Context(), b, "vm")
+		if d := time.Since(start); d > kernelStopWait {
+			t.Errorf("a stop waited %v, want at most %v", d, kernelStopWait)
+		}
+	})
 }

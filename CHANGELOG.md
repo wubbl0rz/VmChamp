@@ -27,6 +27,8 @@ section after the version it tags).
 
 - Every machine is made anew once, vm and container, at its next stop and start
   (start asks): `/work` and the home stay, the rest of its disk is lost.
+- `vmchamp rm --leftovers` and `rm --all` ask before they delete the home of a
+  project whose directory is gone; in scripts add `--yes`.
 - A machine's network process (netd) runs confined: the part that handles the
   machine's traffic reads no files of yours, starts no program and reaches
   no ssh agent, D-Bus or Docker socket.
@@ -35,6 +37,12 @@ section after the version it tags).
 
 ### Fixed
 
+- `vmchamp rm --leftovers` (since v0.1.0-beta) could delete the home of a
+  container machine whose project directory was moved or deleted, without a
+  question, while its engine did not answer. Such projects are kept now, also
+  by `rm --all`.
+- `vmchamp fork` to another host sent the setting `ssh_keys` along, though it
+  said `left out`: a key of the same name there could be used by the copy.
 - Security (Linux, since beta.4): a GPU machine (setting `gpu`) could write out
   of bounds in its QEMU on the host; virglrenderer gets upstream's fixes.
 - Security (since beta.4): a machine could write past the memory of the VNC
@@ -81,6 +89,8 @@ section after the version it tags).
   lengths), the release's Debian image of 2026-12-18.
 - `tools/upkeep.sh` lists upstream's commits to virglrenderer and libvncclient
   since the last review; release.sh refuses a bundle without a patch we have.
+- Hardening: netd's confined part changes no file modes and forks nothing; what
+  it reports is checked; a machine cannot hold up a stop with its kernel.
 - Shorter comments; flaky tests TestClipServe, TestStatusFast and TestNoTun fixed.
 - The check of the package repos runs without gpg-agent.
 

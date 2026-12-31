@@ -157,12 +157,14 @@ func stateLine(s *blocks.State, l string) (bool, error) {
 		if err := json.Unmarshal([]byte(l[2:]), &t); err != nil {
 			return true, err
 		}
+		t.Untrusted()
 		s.Targets = append(s.Targets, t)
 	case strings.HasPrefix(l, "E "):
 		var e blocks.Event
 		if err := json.Unmarshal([]byte(l[2:]), &e); err != nil {
 			return true, err
 		}
+		e.Untrusted()
 		s.Events = append(s.Events, e)
 	default:
 		return false, nil

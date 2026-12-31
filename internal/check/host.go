@@ -356,7 +356,7 @@ var landlockLacks = []string{
 func landlockItem(abi int) Item {
 	it := Item{Status: Info, Label: "landlock"}
 	if abi <= 0 {
-		it.Brief = "no Landlock"
+		it.Brief = "off in this kernel · netd and vhost-device-vsock have no file limit"
 		it.Detail = "no Landlock in this kernel (5.13 or newer, in lsm=): netd and vhost-device-vsock run without a file limit, virtiofsd_sandbox=confine is refused"
 		return it
 	}

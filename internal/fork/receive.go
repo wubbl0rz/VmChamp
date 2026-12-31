@@ -364,6 +364,13 @@ func partWords(name string) string {
 // the settings last: with them the target's vmchamp sees the project. On an
 // error what it did is undone.
 func commit(m *Manifest, pl *Place, plan *Plan, tmps map[string]string) (err error) {
+	// Made while the question or the copy took its time: never replaced (the
+	// dirs are not either, renameNoReplace).
+	for path, ours := range map[string]bool{pl.SettingsFile: true, pl.RulesFile: m.Rules != nil, pl.CustomFile: m.Custom != nil, pl.MountsFile: true} {
+		if ours && path != "" && fileThere(path) {
+			return &os.LinkError{Op: "create", Old: path, New: path, Err: fs.ErrExist}
+		}
+	}
 	var undo []func()
 	defer func() {
 		if err != nil {

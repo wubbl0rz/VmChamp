@@ -5,9 +5,21 @@ then what you can try. Every change is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Unreleased
 
-### 🔒 Security: please update
+### 🔒 Security and data loss: please update
 
-Both holes are in v0.1.0-beta.4 and v0.1.0-beta.5. They matter when
+**Do not run `vmchamp rm --leftovers` before you update.** In every beta
+since v0.1.0-beta it could delete the home of a container machine without
+asking. That happened when the project's directory was moved, renamed or
+deleted, and the container engine (Docker, Podman) did not answer. The
+machine's settings and network rules went too, the project's directory did not.
+
+- vmchamp now keeps such a project and says which engine did not answer.
+- `rm --leftovers` and `rm --all` ask before they delete a home whose project
+  is gone. In scripts add `--yes`.
+- You moved a project? `vmchamp move --relink` in its new directory takes the
+  machine over.
+
+Two more holes are in v0.1.0-beta.4 and v0.1.0-beta.5. They matter when
 something you do not trust runs in the machine.
 
 - **GPU machines** (Linux, setting `gpu=native`): the machine could
@@ -18,8 +30,8 @@ something you do not trust runs in the machine.
   the update close the window and open it again. Until then use another
   viewer, e.g. TigerVNC: `VMCHAMP_VNCVIEWER=/usr/bin/vncviewer vmchamp start
   --desktop`.
-- Not affected: machines without a GPU and without a desktop, and older
-  releases.
+- Not affected by these two: machines without a GPU and without a desktop,
+  and older releases.
 
 ### ⚠️ Before you update
 

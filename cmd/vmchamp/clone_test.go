@@ -534,22 +534,11 @@ func TestKeepClones(t *testing.T) {
 	}
 }
 
-// rm --all without the host's engine keeps container projects: their
-// containers may still exist.
-func TestKeepContainers(t *testing.T) {
+func TestAnyDockerSettings(t *testing.T) {
 	dir := t.TempDir()
 	dock, vm := filepath.Join(dir, "d-12345678.toml"), filepath.Join(dir, "v-12345678.toml")
 	os.WriteFile(dock, []byte("backend = \"container\"\ncpus = 1\nmemory = 512\n"), 0o644)
 	os.WriteFile(vm, []byte("backend = \"vm\"\ncpus = 1\nmemory = 512\n"), 0o644)
-	ls := []check.Leftover{
-		{Item: check.Item{Label: "d"}, Paths: []string{"/homes/d-12345678", dock}},
-		{Item: check.Item{Label: "v"}, Paths: []string{"/homes/v-12345678", vm}},
-		{Item: check.Item{Label: "gone"}, Paths: []string{"/homes/gone-12345678"}},
-	}
-	rest, kept := keepContainers(ls)
-	if len(rest) != 2 || rest[0].Label != "v" || rest[1].Label != "gone" || len(kept) != 1 || kept[0] != "d (container backend)" {
-		t.Errorf("rest %v, kept %q", rest, kept)
-	}
 	// ls warns about the engine only then.
 	if !anyDockerSettings(dir) {
 		t.Error("docker settings not found")

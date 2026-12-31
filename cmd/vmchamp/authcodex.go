@@ -156,7 +156,7 @@ func codexRunner(b engine.Backend, p *project.Project) claudeRun {
 // codexMachineRun is the codexRunner of p's machine; running is false when
 // it does not run or is not there.
 var codexMachineRun = func(ctx context.Context, p *project.Project) (run claudeRun, running bool, err error) {
-	m, err := findVM(ctx, p, savedBackend(p), io.Discard)
+	m, err := ownVM(ctx, p, io.Discard)
 	if err != nil || m == nil || !m.Running() {
 		return nil, false, err
 	}

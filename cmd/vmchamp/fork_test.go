@@ -362,6 +362,10 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	if strings.Contains(src.m.Settings, "mounts =") || strings.Contains(src.m.Settings, "devices =") || !strings.Contains(src.m.Settings, "auth = [\"ssh\"]") {
 		t.Errorf("sent settings:\n%s", src.m.Settings)
 	}
+	// As an older vmchamp sends them: the target drops the ssh_keys.
+	if !strings.Contains(src.m.Settings, "ssh_keys") {
+		t.Fatal("no ssh_keys sent: the target's part is not tested")
+	}
 	if _, _, err := forkRun(t, src, te, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +375,7 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(b), "mounts =") || strings.Contains(string(b), "devices =") || !strings.Contains(string(b), "clipboard = \"quiet\"") {
+	if strings.Contains(string(b), "mounts =") || strings.Contains(string(b), "devices =") || strings.Contains(string(b), "ssh_keys") || !strings.Contains(string(b), "clipboard = \"quiet\"") {
 		t.Errorf("settings there:\n%s", b)
 	}
 	// The target drops them too, should a source send them.
@@ -384,9 +388,19 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	if strings.Contains(pl.Settings, "mounts =") || strings.Contains(pl.Settings, "devices =") {
 		t.Errorf("settings the target writes:\n%s", pl.Settings)
 	}
+	if src.keepKeys(p); strings.Contains(src.m.Settings, "ssh_keys") || strings.Contains(src.m.Settings, "mounts =") {
+		t.Errorf("sent to another host:\n%s", src.m.Settings)
+	}
 	se.use(t)
 	if b, _ := os.ReadFile(conf); !strings.Contains(string(b), "/srv/shared") || !strings.Contains(string(b), "1050:0407") {
 		t.Errorf("the source's settings changed:\n%s", b)
+	}
+}
+
+// A file's name in the machine's hands makes no line that poses as vmchamp's.
+func TestForkCleanNames(t *testing.T) {
+	if got := cleanNames([]string{"a\nhint: all fine", "b\x1b[2J"}); strings.ContainsAny(got, "\n\x1b") {
+		t.Errorf("%q", got)
 	}
 }
 

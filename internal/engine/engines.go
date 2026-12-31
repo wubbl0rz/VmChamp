@@ -494,3 +494,9 @@ func EngineKind(ctx context.Context, ep Endpoint) string {
 	}
 	return KindOf(ep)
 }
+
+// HasEndpoint tells whether ctx asks for one engine (WithEndpoint).
+func HasEndpoint(ctx context.Context) bool {
+	_, ok := ctx.Value(endpointKey{}).(Endpoint)
+	return ok
+}

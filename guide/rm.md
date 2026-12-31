@@ -47,20 +47,25 @@ too.
 ### --all
 
 Removes every project and scratch machine that has no machine. It asks once for
-projects whose directory still exists or only looks gone (without a terminal it
-fails unless `--yes`). Only projects and scratch machines: the login machine
-of `vmchamp auth` (`vmchamp-auth`, with its home), the builder vm, base disks
-and base images stay. `vmchamp self status --verbose` shows them; `vmchamp
+projects whose directory still exists, and for gone ones that have a home or
+only look gone (without a terminal it fails unless `--yes`). Only projects and
+scratch machines: the login machine of `vmchamp auth` (`vmchamp-auth`, with its
+home), the builder vm, base disks and base images stay. `vmchamp self status --verbose` shows them; `vmchamp
 self repair` removes the login machine and the builder vm, `vmchamp self
 uninstall` all of it.
 
 ### --leftovers
 
-Removes, without asking, what is left of gone projects: homes, settings, logs,
-ssh entries, and files older vmchamps left in `~/.cache/vmchamp`. A project is
-gone when its directory is gone, or it has neither a machine nor settings. A
-directory on an unmounted or encrypted mount only looks gone: rm asks then, and
-fails without a terminal, unless `--yes`.
+Removes what is left of gone projects: homes, settings, logs, ssh entries, and
+files older vmchamps left in `~/.cache/vmchamp`. A project is gone when its
+directory is gone, or it has neither a machine nor settings.
+
+- **A home goes only after a question**, as the directory may only have moved
+  (`vmchamp move --relink` takes such a project over) or be on a drive that is
+  not mounted. Without a terminal that is an error, unless `--yes`.
+- **While a container engine does not answer**, nothing of a project whose
+  machine it may have goes, not even with `--yes`: rm says which engine and
+  what it keeps. `--all` does the same.
 
 ### Cloned projects
 
