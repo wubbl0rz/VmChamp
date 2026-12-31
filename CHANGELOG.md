@@ -68,6 +68,17 @@ section after the version it tags).
   folder whether a file exists on the Mac: shares follow no links any more
   (the files themselves were closed to it). Restart the machine to apply.
 - macOS: `ln` of a symlink in `/work` links the symlink, as on Linux.
+- Security (Linux, since beta.4): a GPU machine (setting `gpu`) could write out
+  of bounds in its QEMU on the host; virglrenderer gets upstream's fixes.
+- Security (since beta.4): a machine could write past the memory of the VNC
+  desktop viewer on the host; libvncclient gets upstream's fixes.
+
+### Internal
+
+- Versions: golang.org/x/crypto 0.62.0, go-nfs-client 0.0.1 (refuses oversized
+  lengths), the release's Debian image of 2026-12-18.
+- `tools/upkeep.sh` lists upstream's commits to virglrenderer and libvncclient
+  since the last review; release.sh refuses a bundle without a patch we have.
 
 ### Internal
 

@@ -191,6 +191,10 @@ fetch "https://github.com/LibVNC/libvncserver/archive/refs/tags/LibVNCServer-$LI
 tar -xzf "$dl/cmake-$CMAKE_VERSION-macos-universal.tar.gz" -C "$tmp"
 tar -xzf "$dl/SDL3-$SDL3_VERSION.tar.gz" -C "$tmp"
 tar -xzf "$dl/libvncserver-$LIBVNC_VERSION.tar.gz" -C "$tmp"
+# The viewer bundle's patches of libvncclient (upstream's fixes).
+for p in "$root"/tools/viewer-static/patches/*.patch; do
+	patch -s -p1 -d "$tmp/libvncserver-LibVNCServer-$LIBVNC_VERSION" <"$p" || die "$p does not apply"
+done
 cmake=$tmp/cmake-$CMAKE_VERSION-macos-universal/CMake.app/Contents/bin/cmake
 cflags="-ffile-prefix-map=$tmp=/build -ffunction-sections -fdata-sections"
 cmake_mac() { # SRC BUILD ARGS...
@@ -246,7 +250,7 @@ own_crate() {
 	echo "imago $IMAGO_VERSION sha256:$IMAGO_SHA256 with patches/imago"
 	echo "vmchamp-usbd source sha256:$(./source-sum.sh usbd)"
 	echo "sdl3 $SDL3_VERSION sha256:$SDL3_SHA256"
-	echo "libvncserver $LIBVNC_VERSION sha256:$LIBVNC_SHA256"
+	echo "libvncserver $LIBVNC_VERSION sha256:$LIBVNC_SHA256 with tools/viewer-static/patches"
 	echo "cmake $CMAKE_VERSION sha256:$CMAKE_SHA256 (builds SDL3 and libvncclient)"
 	echo "vmchamp-gpuview source sha256:$(./source-sum.sh gpuview)"
 	echo "$rust"

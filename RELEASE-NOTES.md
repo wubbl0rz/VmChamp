@@ -5,6 +5,22 @@ then what you can try. Every change is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Unreleased
 
+### 🔒 Security: please update
+
+Both holes are in v0.1.0-beta.4 and v0.1.0-beta.5. They matter when
+something you do not trust runs in the machine.
+
+- **GPU machines** (Linux, setting `gpu=native`): the machine could
+  overwrite memory of its QEMU on the host. After the update stop and start
+  them. Until then: `vmchamp setup gpu=off`, then stop and start.
+- **Desktops over VNC** (feature `desktop`, Linux and Mac): the machine
+  could overwrite memory of the desktop window's program on the host. After
+  the update close the window and open it again. Until then use another
+  viewer, e.g. TigerVNC: `VMCHAMP_VNCVIEWER=/usr/bin/vncviewer vmchamp start
+  --desktop`.
+- Not affected: machines without a GPU and without a desktop, and older
+  releases.
+
 ## v0.1.0-beta.5 — 2026-12-27
 
 Everything new since v0.1.0-beta.4: what you need to do, then what you

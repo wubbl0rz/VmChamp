@@ -101,7 +101,8 @@ Our patches (`tools/qemu-static/patches/`) are under the license of the
 files they change, not vmchamp's GPLv3: the QEMU patches under
 GPL-2.0-or-later (the parts in `ui/dbus*.c` under those files' MIT
 license), the virglrenderer patches under MIT, the vhost-device-vsock
-patches under Apache-2.0 OR BSD-3-Clause.
+patches under Apache-2.0 OR BSD-3-Clause. libvncclient's
+(`tools/viewer-static/patches/`) is upstream's own, GPL-2.0-or-later.
 
 ## Libraries linked statically into QEMU, virtiofsd and vhost-device-vsock
 
@@ -126,7 +127,7 @@ distfiles.
 
 | Library | Alpine package | Linked into | License |
 |---|---|---|---|
-| musl | musl 1.2.6-r7 (3.25) | qemu | MIT |
+| musl | musl 1.2.6-r9 (3.25) | qemu | MIT |
 | PCRE2 | pcre2 10.49-r0 (3.25) | qemu | BSD-3-Clause |
 | zlib | zlib 1.4-r0 (3.25) | qemu | Zlib |
 | libffi (for GObject) | libffi 3.8.3-r0 (3.25) | qemu | MIT |
@@ -155,7 +156,7 @@ EGL/GL libraries at run time (none of them is shipped):
 |---|---|---|
 | SDL3 (video and events only) | SDL 3.4.22 | Zlib |
 | GLib (GLib, GObject, GIO) | GLib 2.90.3 | LGPL-2.1-or-later |
-| libvncclient (VNC; only zlib: no TLS, JPEG, LZO or SASL) | LibVNCServer 0.9.15 | GPL-2.0-or-later |
+| libvncclient (VNC; only zlib: no TLS, JPEG, LZO or SASL), patched | LibVNCServer 0.9.15 | GPL-2.0-or-later |
 | libffi, PCRE2, zlib (GLib's, Ubuntu 22.04 packages) | see VERSIONS | MIT, BSD-3-Clause, Zlib |
 
 On Wayland it draws through the host's `libwayland-client`, the one SDL3
@@ -306,10 +307,10 @@ when they are out of date.
 | github.com/tonistiigi/dchapes-mode | v0.0.0-20250318174251-73d941a28323 | BSD-2-Clause |
 | github.com/u-root/uio | v0.0.0-20240224005618-d2acac8f3701 | BSD-3-Clause |
 | github.com/ulikunitz/xz | v0.5.18 | BSD-3-Clause |
-| github.com/willscott/go-nfs-client | v0.0.0-20261119163802-435f28074572 | BSD-2-Clause |
+| github.com/willscott/go-nfs-client | v0.0.1 | BSD-2-Clause |
 | github.com/xo/terminfo | v0.0.0-20220910002029-abceb7e1c41e | MIT |
 | go.podman.io/storage | v1.65.1 | Apache-2.0 |
-| golang.org/x/crypto | v0.61.0 | BSD-3-Clause |
+| golang.org/x/crypto | v0.62.0 | BSD-3-Clause |
 | golang.org/x/exp | v0.0.0-20261201173642-769317750722 | BSD-3-Clause |
 | golang.org/x/image | v0.49.0 | BSD-3-Clause |
 | golang.org/x/net | v0.65.0 | BSD-3-Clause |

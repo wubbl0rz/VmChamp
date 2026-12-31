@@ -1,0 +1,161 @@
+libvncclient: upstream's bounds checks since 0.9.15 (2024-12-22; no
+release has them yet).
+
+Why: the VNC server of a machine's desktop is the machine's. A hostile
+one writes past the heap of the viewer on the host (TRLE), or reads past
+it or crashes it (UltraZip, ZRLE). The client decodes these whether it
+asked for them or not.
+
+Backported from https://github.com/LibVNC/libvncserver master, only
+src/libvncclient, unchanged:
+- 009008e2 UltraZip subrectangles (CVE-2026-32853)
+- f4c87964 UltraZip geometry (GHSA-jmjf-v7xp-2m4f)
+- ce30cef7 raw ZRLE subtile
+- 4d7ec8ce ZRLE palette sizes above 16
+- 583c971d TRLE run lengths (GHSA-rf6f-xrv2-9p7h)
+- eb17538d the length of an extended clipboard text
+Not taken: the fixes of the Tight decoder (CVE-2026-44988, -50538); it
+is not built without JPEG. ../bounds_test.c checks TRLE, ZRLE and
+UltraZip. Drop this patch with the next release.
+
+diff --git a/src/libvncclient/rfbclient.c b/src/libvncclient/rfbclient.c
+index 9c2f349..ce8d9fa 100644
+--- a/src/libvncclient/rfbclient.c
++++ b/src/libvncclient/rfbclient.c
+@@ -1970,7 +1970,7 @@ rfbClientProcessExtServerCutText(rfbClient* client, char *data, int len)
+   uint32_t size;
+   stream.avail_out = sizeof(size);
+   stream.next_out = (unsigned char *)&size;
+-  if (inflate(&stream, Z_SYNC_FLUSH) != Z_OK) {
++  if (inflate(&stream, Z_SYNC_FLUSH) != Z_OK || stream.avail_out != 0) {
+     rfbClientLog("rfbClientProcessExtServerCutText. inflate size failed\n");
+     inflateEnd(&stream);
+     return FALSE;
+diff --git a/src/libvncclient/trle.c b/src/libvncclient/trle.c
+index cf06c18..a5187fd 100644
+--- a/src/libvncclient/trle.c
++++ b/src/libvncclient/trle.c
+@@ -170,6 +170,10 @@ static rfbBool HandleTRLE(rfbClient *client, int rx, int ry, int rw, int rh) {
+         int i = 0, j = 0;
+         while (j < h) {
+ 	  int color, length, buffer_pos = 0;
++          /* buffer_pos bounds the reads below, so restart from the raw
++             buffer base each run instead of letting buffer run past its
++             end across runs */
++          buffer = (uint8_t*)(client->raw_buffer);
+           /* read color */
+           if (!ReadFromRFBServer(client, (char*)buffer, REALBPP / 8 + 1))
+             return FALSE;
+@@ -212,6 +216,10 @@ static rfbBool HandleTRLE(rfbClient *client, int rx, int ry, int rw, int rh) {
+         i = j = 0;
+         while (j < h) {
+ 	  int color, length, buffer_pos = 0;
++          /* buffer_pos bounds the reads below, so restart from the raw
++             buffer base each run instead of letting buffer run past its
++             end across runs */
++          buffer = (uint8_t*)(client->raw_buffer);
+           /* read color */
+           if (!ReadFromRFBServer(client, (char *)buffer, 1))
+             return FALSE;
+diff --git a/src/libvncclient/ultra.c b/src/libvncclient/ultra.c
+index 1d3aaba..f5ae1c0 100644
+--- a/src/libvncclient/ultra.c
++++ b/src/libvncclient/ultra.c
+@@ -126,9 +126,23 @@ HandleUltraZipBPP (rfbClient* client, int rx, int ry, int rw, int rh)
+   int toRead=0;
+   int inflateResult=0;
+   unsigned char *ptr=NULL;
+-  lzo_uint uncompressedBytes = ry + (rw * 65535);
++  unsigned char *ptr_end=NULL;
++  /* rw/ry come from the rectangle header and are NOT clamped for UltraZip
++   * (see HandleRFBServerMessage). Computing this in 32-bit int overflowed for
++   * large rw (e.g. rw=64511), yielding a negative raw_buffer_size: the
++   * raw_buffer allocation below was skipped (left NULL) and a bogus length was
++   * handed to lzo1x_decompress_safe(), which then wrote to the NULL buffer.
++   * Compute in 64-bit and reject out-of-range geometry up front (CWE-190). */
++  if (rw < 0 || ry < 0 || rx < 0)
++    return FALSE;
++  lzo_uint uncompressedBytes = (lzo_uint)ry + (lzo_uint)rw * 65535u;
+   unsigned int numCacheRects = rx;
+ 
++  /* Keep the size within the int field used below (and avoid an absurd
++   * allocation); legitimate UltraZip rectangles are far smaller. */
++  if (uncompressedBytes + 500 > 0x7fffffffu)
++    return FALSE;
++
+   if (!ReadFromRFBServer(client, (char *)&hdr, sz_rfbZlibHeader))
+     return FALSE;
+ 
+@@ -194,11 +208,18 @@ HandleUltraZipBPP (rfbClient* client, int rx, int ry, int rw, int rh)
+   
+   /* Put the uncompressed contents of the update on the screen. */
+   ptr = (unsigned char *)client->raw_buffer;
++  ptr_end = ptr + uncompressedBytes;
+   for (i=0; i<numCacheRects; i++)
+   {
+     unsigned short sx, sy, sw, sh;
+     unsigned int se;
+ 
++    /* subrect header: sx(2) + sy(2) + sw(2) + sh(2) + se(4) = 12 bytes */
++    if (ptr + 12 > ptr_end) {
++      rfbClientLog("UltraZip: subrect %d header exceeds decompressed data bounds\n", i);
++      return FALSE;
++    }
++
+     memcpy((char *)&sx, ptr, 2); ptr += 2;
+     memcpy((char *)&sy, ptr, 2); ptr += 2;
+     memcpy((char *)&sw, ptr, 2); ptr += 2;
+@@ -213,8 +234,13 @@ HandleUltraZipBPP (rfbClient* client, int rx, int ry, int rw, int rh)
+ 
+     if (se == rfbEncodingRaw)
+     {
++        uint64_t rawBytes = (uint64_t)sw * sh * (BPP / 8);
++        if (rawBytes > (size_t)(ptr_end - ptr)) {
++          rfbClientLog("UltraZip: subrect %d raw data exceeds decompressed data bounds\n", i);
++          return FALSE;
++        }
+         client->GotBitmap(client, (unsigned char *)ptr, sx, sy, sw, sh);
+-        ptr += ((sw * sh) * (BPP / 8));
++        ptr += (size_t)rawBytes;
+     }
+   }  
+ 
+@@ -222,3 +248,4 @@ HandleUltraZipBPP (rfbClient* client, int rx, int ry, int rw, int rh)
+ }
+ 
+ #undef CARDBPP
++
+diff --git a/src/libvncclient/zrle.c b/src/libvncclient/zrle.c
+index 6859519..751ef2c 100644
+--- a/src/libvncclient/zrle.c
++++ b/src/libvncclient/zrle.c
+@@ -278,6 +278,11 @@ static int HandleZRLETile(rfbClient* client,
+ 				for(i=x; i<x+w; i++,buffer+=REALBPP/8)
+ 					((CARDBPP*)client->frameBuffer)[j+i] = UncompressCPixel(buffer);
+ #else
++			if(1+w*h*REALBPP/8>buffer_length) {
++				rfbClientLog("expected %d bytes, got only %d (%dx%d)\n",1+w*h*REALBPP/8,buffer_length,w,h);
++				return -3;
++			}
++
+ 			client->GotBitmap(client, buffer, x, y, w, h);
+ 			buffer+=w*h*REALBPP/8;
+ #endif
+@@ -296,12 +301,16 @@ static int HandleZRLETile(rfbClient* client,
+ 		}
+ 		else if( type <= 127 ) /* packed Palette */
+ 		{
+-			CARDBPP palette[128];
++			CARDBPP palette[128] = {0};
+ 			int i,j,shift,
+ 				bpp=(type>4?(type>16?8:4):(type>2?2:1)),
+ 				mask=(1<<bpp)-1,
+ 				divider=(8/bpp);
+ 
++			/* sizes 17 to 127 are unused by the protocol and would index
++			   past the palette with 8-bit indices */
++			if(type>16)
++				return -5;
+ 			if(1+type*REALBPP/8+((w+divider-1)/divider)*h>buffer_length)
+ 				return -5;
+ 

@@ -23,7 +23,7 @@
 # Images by digest (a tag can move). Update the pins in the monthly
 # check (docs/dev/recurring.md, "Supply chain": a new version at least
 # 7 days old by its official release date).
-ARG DEBIAN=debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG DEBIAN=debian:trixie-20261218-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 # The bundle's images (in its VERSIONS: a change is a new bundle). Each
 # bundle stage runs apk upgrade first: every package it records in
 # VERSIONS is then the branch's current one, those of the image too
@@ -192,7 +192,8 @@ RUN if [ "${QARCH}" = x86_64 ]; then git init -q /src/virglrenderer && \
       git -C /src/virglrenderer fetch -q --depth 1 https://gitlab.freedesktop.org/virgl/virglrenderer.git "${VIRGLRENDERER_COMMIT}" && \
       git -C /src/virglrenderer checkout -q FETCH_HEAD && test "$(git -C /src/virglrenderer rev-parse HEAD)" = "${VIRGLRENDERER_COMMIT}"; fi
 # vmchamp's virglrenderer patches (patches/virglrenderer-*.patch, each
-# says why); the GPU memory budget's own test (no GPU needed) runs here.
+# says why); the GPU memory budget's test and the DRM context's (a hostile
+# guest) run here, no GPU needed.
 COPY tools/qemu-static/patches/virglrenderer-*.patch /vpatches/
 RUN --network=none if [ "${QARCH}" = x86_64 ]; then cd /src/virglrenderer && \
       for p in /vpatches/*.patch; do patch -p1 < "$p"; done && \
@@ -200,7 +201,10 @@ RUN --network=none if [ "${QARCH}" = x86_64 ]; then cd /src/virglrenderer && \
       /tmp/drm_mem_budget_test && rm /tmp/drm_mem_budget_test && \
       meson setup b --prefix=/opt/dep --libdir=lib --buildtype=release --default-library=static -Dplatforms= \
         -Ddrm-renderers=amdgpu-experimental -Dvenus=false -Dvideo=false -Dtests=false -Dtracing=none >/dev/null && \
-      ninja -C b install >/dev/null && mkdir -p /opt/lic/virglrenderer && cp COPYING /opt/lic/virglrenderer/ && \
+      ninja -C b install >/dev/null && \
+      cc -std=gnu11 -D_GNU_SOURCE -Wall -include b/config.h -Isrc -Isrc/drm -Isrc/mesa -Isrc/mesa/util -Isrc/mesa/compat -Isrc/mesa/pipe -Isrc/gallium/include -Ib/src -Ib -o /tmp/drm_context_test \
+        src/drm/drm_context_test.c b/src/libvirglrenderer.a $(pkg-config --static --cflags --libs libdrm_amdgpu epoxy) -lm -pthread && \
+      /tmp/drm_context_test && rm /tmp/drm_context_test && mkdir -p /opt/lic/virglrenderer && cp COPYING /opt/lic/virglrenderer/ && \
       cd .. && rm -rf virglrenderer; fi
 COPY --from=qemu-src /dl/qemu-${QEMU_VERSION}.tar.xz /src/
 RUN --network=none cd /src && echo "${QEMU_SHA256}  qemu-${QEMU_VERSION}.tar.xz" | sha256sum -c && tar xf qemu-${QEMU_VERSION}.tar.xz
@@ -521,7 +525,7 @@ ADD --checksum=sha256:${LIBVNC_SHA256} https://github.com/LibVNC/libvncserver/ar
 # symbol versions) and the libraries it links.
 FROM ${UBUNTU} AS gpuview
 RUN export DEBIAN_FRONTEND=noninteractive && apt-get update && apt-get upgrade -y --no-install-recommends && \
-    apt-get install -y --no-install-recommends gcc libc6-dev pkg-config binutils cmake ninja-build python3 xz-utils \
+    apt-get install -y --no-install-recommends gcc libc6-dev pkg-config binutils cmake ninja-build python3 xz-utils patch \
       libffi-dev libpcre2-dev zlib1g-dev \
       libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libgles-dev libgl-dev libdecor-0-dev \
       libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev && \
@@ -553,14 +557,22 @@ RUN --network=none set -e; cd /tmp && tar xf /dl/SDL3-${SDL3_VERSION}.tar.gz && 
       -DSDL_X11=ON -DSDL_X11_SHARED=ON -DSDL_OPENGL=ON -DSDL_OPENGLES=ON >/tmp/sdl.log; \
     grep -q "Video drivers: wayland(dynamic) x11(dynamic)" /tmp/sdl.log || { cat /tmp/sdl.log >&2; exit 1; }; \
     ninja -C b install >/dev/null; cd /tmp && rm -rf SDL3-${SDL3_VERSION} sdl.log
-# libvncclient static, only zlib (GLib's): its headers and the archive.
+# libvncclient static, only zlib (GLib's): its headers and the archive,
+# with upstream's fixes (tools/viewer-static/patches, each says why).
+# bounds_test.c: a hostile server, against a build with AddressSanitizer.
+COPY tools/viewer-static/patches/ /vnc-patches/
+COPY tools/viewer-static/bounds_test.c /
 RUN --network=none set -e; cd /tmp && tar xzf /dl/libvncserver-${LIBVNC_VERSION}.tar.gz && cd libvncserver-LibVNCServer-${LIBVNC_VERSION}; \
+    for p in /vnc-patches/*.patch; do patch -p1 < "$p"; done; \
     cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_INSTALL_PREFIX=/opt/vnc -DBUILD_SHARED_LIBS=OFF \
       -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections -ffile-prefix-map=/tmp/=" \
       -DWITH_ZLIB=ON -DWITH_LZO=OFF -DWITH_JPEG=OFF -DWITH_PNG=OFF -DWITH_SDL=OFF -DWITH_GTK=OFF -DWITH_LIBSSHTUNNEL=OFF \
       -DWITH_THREADS=ON -DWITH_GNUTLS=OFF -DWITH_OPENSSL=OFF -DWITH_SYSTEMD=OFF -DWITH_GCRYPT=OFF -DWITH_FFMPEG=OFF \
       -DWITH_TIGHTVNC_FILETRANSFER=OFF -DWITH_WEBSOCKETS=OFF -DWITH_SASL=OFF -DWITH_XCB=OFF -DWITH_EXAMPLES=OFF \
       -DWITH_TESTS=OFF -DWITH_QT=OFF >/dev/null; \
+    cmake -S . -B asan -G Ninja -DBUILD_SHARED_LIBS=OFF -DCMAKE_C_FLAGS="-g -fsanitize=address" $(sed -n 's/^\(WITH_[A-Z_]*\):BOOL=/-D\1=/p' b/CMakeCache.txt) >/dev/null; \
+    ninja -C asan vncclient >/dev/null; gcc -g -Wall -Werror -fsanitize=address -Iinclude -Iasan/include -o /tmp/bounds_test /bounds_test.c asan/libvncclient.a -lz -pthread; \
+    for t in trle zrle ultrazip; do ASAN_OPTIONS=detect_leaks=0 /tmp/bounds_test $t; done; rm /tmp/bounds_test; \
     ninja -C b vncclient >/dev/null; mkdir -p /opt/vnc/lib /opt/vnc/include/rfb; cp b/libvncclient.a /opt/vnc/lib/; \
     cp include/rfb/*.h b/include/rfb/rfbconfig.h /opt/vnc/include/rfb/; cd /tmp && rm -rf libvncserver-LibVNCServer-${LIBVNC_VERSION}
 COPY tools/gpuview/ /src/
@@ -623,12 +635,14 @@ ARG LIBVNC_VERSION
 ARG LIBVNC_SHA256
 COPY --from=gpuview /vmchamp-gpuview /gpuview.txt /dpkg-gpuview.txt /third-party-gpuview.txt /
 COPY tools/release/third-party.sh /usr/local/bin/
+COPY tools/viewer-static/patches/ /patches/
 # engine reads the "sdl3 <version>" line of VERSIONS.
 RUN --network=none set -e; d=/out/${GOARCH}; mkdir -p $d; cp /vmchamp-gpuview $d/; chmod 0755 $d/vmchamp-gpuview; \
     { echo "sdl3 ${SDL3_VERSION} sha256:${SDL3_SHA256}"; \
       echo "glib ${GLIB_VERSION} sha256:${GLIB_SHA256}"; \
       echo "meson ${MESON_VERSION} sha256:${MESON_SHA256}"; \
       echo "libvncserver ${LIBVNC_VERSION} sha256:${LIBVNC_SHA256}"; \
+      for p in /patches/*.patch; do echo "patch $(basename "$p") sha256:$(sha256sum < "$p" | cut -d' ' -f1)"; done; \
       echo "image ${ALPINE} (pack)"; \
       cat /gpuview.txt; echo "image ${UBUNTU} (gpuview)"; \
       echo; echo "# dpkg, gpuview stage"; cat /dpkg-gpuview.txt; } > $d/VERSIONS; \
