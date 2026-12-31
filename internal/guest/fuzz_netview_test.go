@@ -114,6 +114,7 @@ func FuzzNetViews(f *testing.F) {
 		`{"network":"filtered","rules":[{"num":1,"text":"allow name/https pypi.org:@https","words":"HTTPS to pypi.org"}],"groups":[{"name":"@https","kind":"ports","origin":"vmchamp","content":"443"}],"warnings":["w"]}`,
 		`{"target":"https://pypi.org","query":"q","allowed":false,"answers":[{"ask":"allow name/https pypi.org:@https","group":"@pypi","ask_group":"allow name/https @pypi:@https","above":2,"rule":{"num":2,"text":"deny x"}},{"carries":"b","allowed":true,"rule":{"num":1}}],"network":"open"}`,
 		`{"live":true,"targets":[{"target":"host:22","kinds":["tcp"],"count":1,"last":"2026-12-04T12:00:00Z"},{"target":"a.b","ask":"allow x","names":3,"denied_by":{"num":3,"text":"deny a.b"},"allowed_by":null}],"more":7}`,
+		`{"depends":true,"answers":[{"by_address":[{"allowed":true,"rule":{"num":1}},{"broken":"b"}],"unless":"u"},{"refused":"r","by_address":null}]}`,
 		`{"answers":[]}`,
 		`{"answers":null,"targets":null,"rules":null}`,
 	} {

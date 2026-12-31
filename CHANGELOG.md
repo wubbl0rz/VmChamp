@@ -70,6 +70,9 @@ section after the version it tags).
   the Applications folder too, without its shell command. More: guide/macos.md.
 - macOS: `ln` of a symlink in `/work` links the symlink, as on Linux.
 
+- `vmchamp filter test NAME` said `denied` though an `ip/` rule lets the name
+  through; it now decides as the machine network does, or says `depends`.
+
 ### Internal
 
 - Versions: golang.org/x/crypto 0.62.0, go-nfs-client 0.0.1 (refuses oversized
