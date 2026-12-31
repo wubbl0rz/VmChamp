@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/plan"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 func TestAptStatus(t *testing.T) {
@@ -61,6 +62,19 @@ func TestProgressLines(t *testing.T) {
 	err := p.fail(errors.New("running 'echo hi && apt-get install foo' failed with exit code 100"))
 	if want := "build step base packages failed with exit code 100 (whole output: /x/build.log)"; err.Error() != want {
 		t.Errorf("error %q, want %q", err, want)
+	}
+}
+
+// The spinner says that the image is being built, not only the step's name,
+// and no step claims a container of its own: one runs them all.
+func TestProgressSpinner(t *testing.T) {
+	var screen bytes.Buffer
+	sp := ui.NewSpinner(&screen)
+	defer sp.Stop()
+	p := newProgress(sp, false, nil, "")
+	p.start("RUN set -e; echo '" + plan.StepMarker + "ssh and boot'; umask 022")
+	if got := screen.String(); !strings.Contains(got, "building the image: ssh and boot") || strings.Contains(got, "container") {
+		t.Errorf("the screen says %q", got)
 	}
 }
 
