@@ -77,6 +77,7 @@ machine and of its ssh host (`NEW.vmchamp`). `--name NEW` names the copy; it
 goes with every form but `--save` (name it at `--from`). Without it a copy on
 this host is named like its directory, one on another host or from a file keeps
 its name. If the name is taken there, fork says so and changes nothing.
+Until its first start `-m` takes the copy by its directory, not by this name.
 
 ### Into a directory on this host
 
@@ -88,7 +89,7 @@ vmchamp start -m ~/src/myapp-fedora
 
 DIR is a path here, relative to the current directory; with a colon before the
 first slash it is a host (`./a:b` is a directory). It must not exist, nor lie in
-the project or around it. With `--no-dir` it must exist already (e.g. a `git
+the project, its home or around them. With `--no-dir` it must exist already (e.g. a `git
 worktree`) and only the rest is copied. A scratch machine has no directory:
 `vmchamp fork -m NAME --name NEW`.
 

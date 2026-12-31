@@ -15,8 +15,9 @@ Options:
   -h, --help  show this help
 
 Examples:
+  vmchamp skill
+  mkdir -p ~/.claude/skills/vmchamp
   vmchamp skill > ~/.claude/skills/vmchamp/SKILL.md
-  vmchamp skill --machine
 ```
 
 `vmchamp skill` prints the [Agent Skill](https://agentskills.io) `vmchamp` (a

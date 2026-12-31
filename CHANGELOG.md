@@ -8,72 +8,67 @@ section after the version it tags).
 
 ### New
 
-- `vmchamp auth add`, the first start with a login and bash in the machine
-  (typing `claude` or `codex`) say when the program itself is missing:
-  vmchamp hands over only the login. More: guide/auth.md.
-- `vmchamp-code` opens VSCodium when VS Code is not there (extension Open
-  Remote - SSH).
-- `vmchamp auth claude status` and `codex status` show the last events of the
-  login per machine; `vmchamp auth` names a machine whose bridge does not run
-  or that has a login of its own, with the command.
 - `vmchamp fork DIR` copies a project into a directory on this host, `--name
   NEW` names the copy (also over ssh and `--from`). More: guide/fork.md.
 - A kernel update in a vm (`apt upgrade`, …) takes effect at the next stop and
   start; one that does not boot is given up for the old one. More: guide/start.md.
 - `vmchamp logs --console --previous` shows the console of a vm before its last
   start: the kernel's last words after a crash. More: guide/logs.md.
+- `vmchamp auth claude status` and `codex status` show the last events of the
+  login per machine; `vmchamp auth` names a machine whose bridge does not run
+  or that has a login of its own, with the command.
+- `vmchamp auth add`, the first start with a login and bash in the machine
+  (typing `claude` or `codex`) say when the program itself is missing:
+  vmchamp hands over only the login. More: guide/auth.md.
+- `vmchamp-code` opens VSCodium when VS Code is not there (extension Open
+  Remote - SSH).
 
 ### Changed
 
+- Every machine is made anew once, vm and container, at its next stop and start
+  (start asks): `/work` and the home stay, the rest of its disk is lost.
 - A machine's network process (netd) runs confined: the part that handles the
   machine's traffic reads no files of yours, starts no program and reaches
-  no ssh agent, D-Bus or Docker socket. Takes effect at the next start.
+  no ssh agent, D-Bus or Docker socket.
 - A vm whose network process (netd) dies gets it back by itself within
-  seconds, as containers do, without stop and start (Linux; vms started anew).
+  seconds, as containers do, without stop and start (Linux).
 
 ### Fixed
 
-- An image build says `building the image: STEP`, no longer `starting its
-  container` at each step: one container runs them all.
-- A script that runs `vmchamp start` no longer hangs on a lock or a pipe that the
-  machine's helpers kept open until it stopped.
-- A walk over a big directory (`du`, `find`) in a vm no longer ends in "Too many
-  open files in system" for the whole share; `vmchamp status` says it if it does.
-- Claude Code asked for a login although `vmchamp auth` had one: `auth add` and
-  `setup auth=…` now hand it over before they return, and a start replaces any older token. What
-  else can be the reason: guide/auth.md.
-- A Claude sign-in that Anthropic ended was shown as `not logged in`;
-  `vmchamp auth claude login` did nothing when only the token had expired.
-- A renewal cut off by the end of a machine could lose the Claude login; a
-  bridge that started while the engine was busy never handed a login on.
-- A half-written credentials file in a machine is replaced; one that its user
-  may not write is said as that. Container machines are made anew once (start
-  asks).
-- A vm that was paused while it uploaded (e.g. the host's disk was full) could
-  lose its network until stop and start.
-- The login machine on an engine that is not running (OrbStack quit, Docker
-  Desktop on) was called `not made yet`, and `refresh` asked for a new login:
-  `vmchamp auth` now names the engine and how to start it.
-- `vmchamp auth` no longer fails when no container engine runs.
-- `vmchamp rm --leftovers` said `no leftovers` in a directory whose old log
-  `vmchamp self status` had just called one.
-- Tab after `vmchamp-forward` sometimes left out a port that something listens on.
-- `vmchamp fork` wrote the empty parts of sparse files (disk images in a home)
-  out in full, so the copy could take far more room than the original.
-- macOS: the feature `nix` works. In a vm its setup failed without a word; in
-  a container `ncurses`, `gcc` and others did not install. A container with
-  `nix` is rebuilt once for it (start asks); the store starts empty (`devbox
-  global install`). More: guide/macos.md.
-- macOS: `vmchamp-code`, `-zed`, `-cursor` and `-jetbrains` find the app in
-  the Applications folder too, without its shell command. More: guide/macos.md.
-- macOS: root in a vm machine can no longer tell through a symlink in a shared
-  folder whether a file exists on the Mac: shares follow no links any more
-  (the files themselves were closed to it). Restart the machine to apply.
-- macOS: `ln` of a symlink in `/work` links the symlink, as on Linux.
 - Security (Linux, since beta.4): a GPU machine (setting `gpu`) could write out
   of bounds in its QEMU on the host; virglrenderer gets upstream's fixes.
 - Security (since beta.4): a machine could write past the memory of the VNC
   desktop viewer on the host; libvncclient gets upstream's fixes.
+- Security (macOS): root in a vm machine could tell through a symlink in a shared
+  folder whether a file exists on the Mac (not read it); shares follow no links any more.
+- Claude Code asked for a login although `vmchamp auth` had one: `auth add`,
+  `setup auth=…` and every start now hand over the current one. More: guide/auth.md.
+- A Claude sign-in that Anthropic ended was shown as `not logged in`;
+  `vmchamp auth claude login` did nothing when only the token had expired.
+- A renewal cut off by the end of a machine could lose the Claude login; a
+  bridge that started while the engine was busy never handed a login on.
+- A half-written Claude credentials file in a machine is replaced; one that its
+  user may not write is said as that.
+- `vmchamp auth` names an engine that is not running and how to start it; it
+  failed, or called the login machine there `not made yet`.
+- A walk over a big directory (`du`, `find`) in a vm no longer ends in "Too many
+  open files in system" for the whole share; `vmchamp status` says it if it does.
+- A vm that was paused while it uploaded (e.g. the host's disk was full) could
+  lose its network until stop and start.
+- A script that runs `vmchamp start` no longer hangs on a lock or a pipe that the
+  machine's helpers kept open until it stopped.
+- `vmchamp fork` wrote the empty parts of sparse files (disk images in a home)
+  out in full, so the copy could take far more room than the original.
+- `vmchamp rm --leftovers` said `no leftovers` in a directory whose old log
+  `vmchamp self status` had just called one.
+- Tab after `vmchamp-forward` sometimes left out a port that something listens on.
+- An image build says `building the image: STEP`, no longer `starting its
+  container` at each step: one container runs them all.
+- macOS: the feature `nix` works, in a vm and in a container; the store starts
+  empty (`devbox global install`). More: guide/macos.md.
+- macOS: `vmchamp-code`, `-zed`, `-cursor` and `-jetbrains` find the app in
+  the Applications folder too, without its shell command. More: guide/macos.md.
+- macOS: `ln` of a symlink in `/work` links the symlink, as on Linux.
 
 ### Internal
 
@@ -81,10 +76,8 @@ section after the version it tags).
   lengths), the release's Debian image of 2026-12-18.
 - `tools/upkeep.sh` lists upstream's commits to virglrenderer and libvncclient
   since the last review; release.sh refuses a bundle without a patch we have.
-
-### Internal
-
 - Shorter comments; flaky tests TestClipServe, TestStatusFast and TestNoTun fixed.
+- The check of the package repos runs without gpg-agent.
 
 ## v0.1.0-beta.5 — 2026-12-27
 

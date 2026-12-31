@@ -204,7 +204,7 @@ names it). An error names the file, the line and the key.
 | `ssh_keys` | list of strings | with `auth = ["ssh"]`: the keys of `vmchamp auth ssh add` the machine may use, `"NAME"` or `"NAME:confirm"` (asks before each use); written only when set; read at each use, no new machine |
 | `devices` | list of strings | host USB devices, as `["0fcf:1009:A1B2"]` (vendor:product:serial); see [devices](#devices) |
 | `gpu` | string | vm only, Linux hosts: `off` (default) or `native`: the host's AMD GPU; see [gpu](#gpu); written only when `native` |
-| `gpu_memory` | number | with `gpu = "native"`: the most GPU memory (VRAM and GTT) the machine may take, in MiB; default (no line): a quarter of the host's memory |
+| `gpu_memory` | number | with `gpu = "native"`: the most GPU memory (VRAM and GTT) the machine may take, in MiB, at least 512; default (no line): a quarter of the host's memory. Each GPU machine has its own |
 | `git_name`, `git_email` | string | the git identity taken over; `""`: none |
 
 Under `# managed by vmchamp` at the end, vmchamp keeps what it records itself;
@@ -247,8 +247,9 @@ The next start applies most of them.
   at once (`auth`: `ssh` is in the ssh entry from the next `vmchamp start`; the first
   devices of a vm need a restart: its USB controller; of a container a new
   machine).
-- A new machine for another backend, engine, Linux, sudo, clone, features, a
-  container's mounts, or a smaller disk. For another Linux, backend or sudo,
+- A new machine for another backend, engine, Linux, arch, sudo, clone, features,
+  a container's mounts, a smaller disk, a changed `run_layer`, or another
+  timezone or locale of the host. For another Linux, backend or sudo,
   setup offers to recreate a running machine right away; for another engine
   it asks to move the machine; for the rest it prints the command that
   applies them.
@@ -297,11 +298,12 @@ Refused: backend container, `gpu native`, `nested`, Linuxes without an arm64 ima
 ### Backend container
 
 A container on the host's engine, for hosts without VMs. It shares the host's
-kernel, takes the host's memory minus 2 GiB, and has no disk size or nested.
+kernel, takes the host's memory minus 2 GiB (a quarter less on a host under
+8 GiB), and has no disk size or nested.
 
 - Supported: rootful Docker and rootless Podman with cgroup v2. Refused:
-  rootful Podman, rootless Docker, userns-remap, cgroup v1, remote engines
-  (tcp, Docker Desktop, Colima).
+  rootful Podman, rootless Docker, userns-remap, cgroup v1, engines
+  on another host, over TLS or in a VM of their own (Docker Desktop, Colima).
 - On a Mac that is different: there Colima, OrbStack and Docker Desktop are
   accepted (Docker Desktop is not tested). The engine runs in one Linux VM,
   and all container machines share its kernel; with vm each has its own.
@@ -384,7 +386,7 @@ shows in vmchamp's viewer ([start --desktop](start.md#the-desktop-of-a-gpu-machi
 
 - **Host:** an AMD render node (`/dev/dri/renderD*`, driver `amdgpu`) your
   user may open (group `render`). Without such a node `setup` refuses
-  `gpu=native` and names what is missing, as `backend=vm` without KVM.
+  `gpu=native`; without access to it `start` does. Both name what is missing.
   `vmchamp status` shows the setting with its GPU memory budget. With Landlock (Linux 5.13+, active in
   `/sys/kernel/security/lsm`) QEMU runs confined: it writes only its own
   disk and runtime files, reads its base, and opens `/dev/kvm` and that one
@@ -408,8 +410,8 @@ machine.
 ### clone
 
 For git repos only. `/work` becomes a repo of the machine itself, kept in its
-home, so the machine cannot plant git hooks that the host would run. start
-adds the remote `vmchamp` and pushes the current branch's commits. Get the work
+home, so the machine cannot plant git hooks that the host would run. The first
+start adds the remote `vmchamp` and pushes the current branch's commits. Get the work
 of the machine with [`vmchamp pull`](pull.md); send yours with
 `git push vmchamp`. `vmchamp rm` pulls first.
 
@@ -475,9 +477,9 @@ docker, and its sudoers at every start. Everything else `run_layer` sets up
 stays as it is.
 
 In the machine the script is `/etc/vmchamp/custom.sh` (read-only);
-`vmchamp-info` shows it. The whole file, `run_layer` too, is readable there
+`vmchamp-info` names it and says how `run_user` went. The whole file, `run_layer` too, is readable there
 by everything in the machine: put no secrets in it. `vmchamp status` has a
-line `custom`, and `vmchamp logs --custom` shows the output of both
+line `custom` when there is one, and `vmchamp logs --custom` shows the output of both
 functions.
 
 ### Mirrors

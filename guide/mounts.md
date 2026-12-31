@@ -33,7 +33,8 @@ Examples:
 
 - A machine sees `/work` (the project) and its own home. `vmchamp mounts add
   DIR` gives the project machine one more host directory; `--global` gives
-  it to every machine (`mounts` in the vmchamp config, [self](self.md)). A path
+  it to every machine (`mounts` in the vmchamp config, [self](self.md)). A
+  project needs its settings first (`vmchamp setup`), `--global` does not. A path
   in both counts once, as the project has it.
 - **Live:** the machine sees the directory as it is on the host. A change on
   the host shows at once, nothing is copied.
@@ -87,7 +88,8 @@ also warned of at every start, since it may have changed since. `vmchamp
 mounts` shows the warning beside the mount.
 
 Refused is only what cannot work: the project directory or one in it (it is
-`/work` already), a file, and the mounts one in another above. A mount is
+`/work` already), a file, a path with a space, comma, colon, quote or
+backslash, and the mounts one in another above. A mount is
 made of the real path vmchamp found, opened without following a symlink.
 That real path is recorded when you add the mount (or at its first start):
 if it leads elsewhere later (a machine that writes a dir on its way put a

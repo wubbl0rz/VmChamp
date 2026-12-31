@@ -52,6 +52,7 @@ the foreground and asks for your password itself. Without a question
 | file | written by | goes |
 |---|---|---|
 | `/etc/udev/rules.d/70-vmchamp-usb.rules` | `vmchamp setup`, the USB access rule of a picked device you have no access to ([devices](setup.md#devices)) | by `vmchamp self repair`: the rules no project uses; the file once it holds none |
+| `/Library/PrivilegedHelperTools/vmchamp-usbd` and its launchd file in `/Library/LaunchDaemons` (Mac) | the [USB helper](macos.md#usb-devices) | by `vmchamp self repair` |
 
 `vmchamp self status` shows them; `self uninstall` says how to remove
 them.
@@ -117,7 +118,7 @@ whether there is one.
   build takes any release.
 - The new binary is written beside the old one and renamed over it: all or
   nothing.
-- It refuses a vmchamp installed by a package manager (apt, dnf, rpm, pacman,
+- It refuses a vmchamp installed by a package manager (apt, dnf, zypper, rpm, pacman,
   Homebrew, Nix) and names the command that updates it there, e.g.
   `sudo apt update && sudo apt install vmchamp` or
   `sudo dnf upgrade --refresh vmchamp`; the AUR's vmchamp-bin with
@@ -268,11 +269,11 @@ Set up the parts of vmchamp itself again.
 - The login machine of `vmchamp auth` (`vmchamp-auth`): a question of
   its own, no by default, that names the logins in it (`remove the login
   machine vmchamp-auth and the logins in it (claude, codex)?`); with yes
-  its machine, home and settings go. `vmchamp auth claude login` (or
+  its machine, home and settings go. `--yes` removes it too. `vmchamp auth claude login` (or
   `codex login`) makes it anew.
 - The builder vm of an earlier vmchamp (`vmchamp-builder-vm`, now
-  `vmchamp-builder`), which `vmchamp self status` warns about: listed
-  with its size and removed after asking, with the rest below.
+  `vmchamp-builder`), which `vmchamp self status` warns about: a question of
+  its own with its size, yes by default.
 - After asking (`--yes` skips the question): removes the builder vm, build
   containers left by killed builds, older base images of this setup that
   no machine or container is on (with their features layers; the bases
@@ -284,15 +285,15 @@ Set up the parts of vmchamp itself again.
   `~/.ssh/vmchamp/setup-<hash>/` and its `Include` line in
   `~/.ssh/config`; both go, and no other line of the file. A setup with
   only its config dir deleted, or one that may only look gone (a drive
-  not mounted), keeps them. Without a terminal, that question fails
-  unless `--yes`.
+  not mounted), keeps them. Without a terminal repair fails before it removes
+  anything, unless `--yes`.
 - USB access rules no saved project picks any more (in
   `/etc/udev/rules.d/70-vmchamp-usb.rules`): a question of their own,
   `no project uses 1 USB device any more: let sudo remove its rule?`;
   with yes `sudo` rewrites the file (removes it once it holds none) and
   has udev apply it. `--yes` skips the question; `sudo` may still ask
   for your password. Other users' rules stay.
-- Never touches machines, projects, their settings or homes.
+- Never touches your projects, their machines, settings or homes.
 
 ## vmchamp self uninstall
 
@@ -326,7 +327,9 @@ entries of another setup always stay.
 - It refuses while a machine runs; `--stop` stops and removes them too.
 - It stops the vmchamp ssh agent of this setup: no key of `vmchamp auth ssh`
   stays loaded.
+- It removes the shell completion that `vmchamp completion --install` set up.
 - `--keep-homes` keeps the machine homes. Push a cloned repo first.
 - It leaves the vmchamp binary, the containers and images of other setups, an
-  AppArmor profile in `/etc` and the USB devices' udev rule (other users
-  may have entries there); it prints how to remove them.
+  AppArmor profile in `/etc`, the USB devices' udev rule (other users
+  may have entries there) and the USB helper of a Mac; it prints how to
+  remove them.

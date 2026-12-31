@@ -45,7 +45,7 @@ Features name Linuxes by family: `debian`, `ubuntu`, `fedora`, `rhel`
   `debian-oldstable`, `ubuntu24` and `ubuntu22`, which have none).
 - The host's timezone and locale where the distro has them, else UTC and C.UTF-8.
 - The helpers of vmchamp: `vmchamp-info`, `vmchamp-open`, `vmchamp-copy`,
-  `vmchamp-forward` and `vmchamp-notify`; see
+  `vmchamp-forward`, `vmchamp-notify` and `vmchamp-confirm`; see
   [start](start.md#helpers-in-the-machine).
 
 Everything else comes from [features](features.md) or the distro's package
@@ -62,6 +62,7 @@ manager.
 - `alma8` as a vm gets no kernel updates: its kernel package wants 1.7 GB of
   firmware. The others do: [start](start.md#kernel-updates-in-a-vm).
 - `alma10`: no feature `desktop` (no X server, not even in EPEL).
+- The feature `desktop-gpu` is for `cachyos` as a vm only.
 - The container backend shares the host's kernel and needs cgroup v2: a host
   with cgroup v1 is refused (boot it with
   `systemd.unified_cgroup_hierarchy=1`, or take the vm backend).
@@ -76,5 +77,5 @@ vmchamp setup distro=alma9
 
 Or in the form, the rows `linux` and its version. Another Linux is a new
 machine: `/work` and the home stay (they live on the host), everything else
-in the machine is lost, Docker's data too. A running machine is offered to
-be made anew right away; a stopped one is replaced at its next start, after asking.
+in the machine is lost, Docker's data too. The form offers to make a running
+machine anew right away; a stopped one is replaced at its next start, after asking.
