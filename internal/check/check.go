@@ -57,6 +57,12 @@ type Env struct {
 	// MachinesErr is the error of listing them.
 	Machines    []engine.Machine
 	MachinesErr error
+	// Silent names an engine that did not answer and may hold the machine of
+	// the project with this settings file ("": it has none), "" if there is
+	// none. nil: all answered.
+	Silent func(settings string) string
+	// Kept are the gone projects FindLeftovers left out for that.
+	Kept []KeptLeftover
 	// Machine is the project's machine (ForProject), nil if it has none.
 	Machine *engine.Machine
 	// Verbose is --verbose: checks that cost time (qemu -version)

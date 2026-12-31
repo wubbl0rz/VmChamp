@@ -256,3 +256,54 @@ func TestNetdCopies(t *testing.T) {
 		t.Error("the copies stay")
 	}
 }
+
+// A rule the user took away does not live on in the caged netd's copy when
+// that cannot be renewed; if it cannot be removed either, that netd ends.
+func TestNetdCopiesStale(t *testing.T) {
+	conf, run := t.TempDir(), t.TempDir()
+	os.MkdirAll(filepath.Join(conf, "projects"), 0o700)
+	rules := filepath.Join(conf, "projects", "p.rules")
+	write := func(s string) {
+		if err := os.WriteFile(rules, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("allow github.com\n")
+	f, err := newNetdCopies(filepath.Join(run, "netd-files"), rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log, back bytes.Buffer
+	killed := false
+	k := &netdKeeper{files: f, deny: io.Discard, log: func(s string) { log.WriteString(s + "\n") }, ready: make(chan struct{}), kill: func() { killed = true }}
+	sync := func() {
+		back.Reset()
+		k.serve(io.NopCloser(bytes.NewReader([]byte{netdMsgSync, 0, 0, 0, 0})), &back)
+	}
+
+	// The new copy cannot be written (its temporary name is a dir): as ENOSPC.
+	tmp := f.rules() + "~"
+	os.MkdirAll(filepath.Join(tmp, "x"), 0o700)
+	write("# nothing\n")
+	sync()
+	if b, err := os.ReadFile(f.rules()); err == nil || back.Len() != 1 || killed || !strings.Contains(log.String(), "nothing is allowed") {
+		t.Fatalf("the old copy: %q, answered %q, killed %v, log %q", b, back.String(), killed, log.String())
+	}
+	os.RemoveAll(tmp)
+	sync()
+	if b, _ := os.ReadFile(f.rules()); string(b) != "# nothing\n" {
+		t.Fatalf("not renewed once it could be: %q", b)
+	}
+
+	if os.Getuid() == 0 {
+		t.Skip("root writes everywhere")
+	}
+	dir := filepath.Dir(f.rules())
+	os.Chmod(dir, 0o500)
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	write("deny github.com\n")
+	sync()
+	if !killed || back.Len() != 0 {
+		t.Fatalf("killed %v, answered %q", killed, back.String())
+	}
+}

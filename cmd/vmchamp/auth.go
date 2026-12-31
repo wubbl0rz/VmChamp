@@ -296,7 +296,8 @@ func claudeHand(ctx context.Context, target claudeRun, vm string, t claudeauth.T
 // claudeMachineRun is the claudeRun of p's machine; running is false when
 // it does not run or is not there.
 var claudeMachineRun = func(ctx context.Context, p *project.Project) (run claudeRun, running bool, err error) {
-	m, err := findVM(ctx, p, savedBackend(p), io.Discard)
+	// ownVM: a login goes into no other project's machine of the name.
+	m, err := ownVM(ctx, p, io.Discard)
 	if err != nil || m == nil || !m.Running() {
 		return nil, false, err
 	}

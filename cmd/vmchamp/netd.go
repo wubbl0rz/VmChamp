@@ -223,6 +223,8 @@ type netdKeeper struct {
 	undo   []func()
 	ready  chan struct{}
 	onceUp sync.Once
+	kill   func() // ends the caged netd at once
+	stale  string // why the copies cannot be renewed, said once
 }
 
 // netdWireFD is the caged netd's end of the wire to the keeper.
@@ -331,6 +333,7 @@ func (k *netdKeeper) start(ctx context.Context, p engine.ConfineProfile, args []
 			return
 		}
 		read := make(chan struct{})
+		k.kill = func() { cmd.Process.Kill() }
 		go func() { k.serve(wireR, back); close(read) }()
 		done := make(chan struct{})
 		stop := context.AfterFunc(ctx, func() {
@@ -380,7 +383,22 @@ func (k *netdKeeper) serve(r io.ReadCloser, back io.Writer) {
 			io.WriteString(k.deny, line+"\n")
 		case netdMsgSync:
 			if k.files != nil {
-				k.files.sync()
+				if err := k.files.sync(); err != nil {
+					// It would go on by rules the user changed: no network then.
+					k.log("the caged netd's copy of the rules cannot be renewed, ending it: " + err.Error())
+					if k.kill != nil {
+						k.kill()
+					}
+					return
+				}
+				why := ""
+				if k.files.stale != nil {
+					why = k.files.stale.Error()
+				}
+				if why != "" && why != k.stale {
+					k.log("the caged netd's copy of the rules cannot be renewed, nothing is allowed until it can: " + why)
+				}
+				k.stale = why
 			}
 			back.Write([]byte{netdMsgSync})
 		case netdMsgRecord, netdMsgClear:

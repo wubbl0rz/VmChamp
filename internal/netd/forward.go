@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"slices"
@@ -293,6 +294,9 @@ func (n *Net) control(ctx context.Context, c net.Conn) {
 	}
 }
 
+// controlMax caps an answer: the record of blocks, whole, takes some MiB.
+const controlMax = 32 << 20
+
 // Control sends one command to the control socket at path and returns
 // the lines before "ok".
 func Control(ctx context.Context, path, cmd string) ([]string, error) {
@@ -311,7 +315,9 @@ func Control(ctx context.Context, path, cmd string) ([]string, error) {
 		return nil, err
 	}
 	var lines []string
-	sc := bufio.NewScanner(c)
+	// The netd answering may be a machine's by now: no answer without end.
+	in := &io.LimitedReader{R: c, N: controlMax}
+	sc := bufio.NewScanner(in)
 	for sc.Scan() {
 		l := sc.Text()
 		if l == "ok" {
@@ -324,6 +330,9 @@ func Control(ctx context.Context, path, cmd string) ([]string, error) {
 	}
 	if err := sc.Err(); err != nil {
 		return nil, err
+	}
+	if in.N <= 0 {
+		return nil, errors.New("netd: its answer has no end")
 	}
 	return nil, errors.New("netd: no answer")
 }

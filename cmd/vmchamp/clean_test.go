@@ -77,7 +77,7 @@ func TestRemoveLeftoversUnsure(t *testing.T) {
 				Unsure: "/mnt/usb is empty, a mount point without its drive?"},
 		}
 		var out strings.Builder
-		err := removeLeftovers(context.Background(), ls, tc.yes, tc.interactive, bufio.NewReader(strings.NewReader(tc.answer)), &out)
+		err := removeLeftovers(context.Background(), ls, tc.yes, tc.interactive, bufio.NewReader(strings.NewReader(tc.answer)), &out, nil)
 		if !tc.yes && !tc.interactive {
 			if err == nil || !strings.Contains(err.Error(), "b (/mnt/usb is empty, a mount point without its drive?)") || !strings.Contains(err.Error(), "pass --yes") {
 				t.Errorf("no terminal: %v", err)

@@ -181,10 +181,10 @@ func selfSections(ctx context.Context, verbose bool) (sections []check.Section, 
 		}
 	}
 	mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
-	ms, msErr, _ := installedMachines(mctx)
+	le := leftoverEnv(mctx, home, e.Project)
 	cancel()
-	e.Machines, e.MachinesErr = ms, msErr
-	return runSections(e, check.Sections, sectionTimeout), ms, nil
+	e.Machines, e.MachinesErr, e.Silent = le.Machines, le.MachinesErr, le.Silent
+	return runSections(e, check.Sections, sectionTimeout), e.Machines, nil
 }
 
 // hereProject is the current directory's project and settings, nil if none saved.

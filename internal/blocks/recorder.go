@@ -30,6 +30,12 @@ func Load(path string) (*State, error) {
 	if err := json.Unmarshal(b, &s); err != nil {
 		return nil, err
 	}
+	for i := range s.Targets {
+		s.Targets[i].Untrusted()
+	}
+	for i := range s.Events {
+		s.Events[i].Untrusted()
+	}
 	s.reindex()
 	return &s, nil
 }

@@ -169,6 +169,21 @@ func TestConfineHelper(t *testing.T) {
 		fmt.Printf("exec: %v\n", unix.Exec("/proc/self/exe", []string{"x"}, nil))
 		fmt.Printf("exec in a child: %v\n", unwrapOp(exec.Command(os.Args[0]).Run()))
 		fmt.Printf("kill the parent: %v\n", unix.Kill(os.Getppid(), 0))
+		key := filepath.Join(dir, ".ssh/id")
+		fmt.Printf("chmod: %v\n", unwrapOp(os.Chmod(key, 0o666)))
+		fmt.Printf("chmod its dir: %v\n", unwrapOp(os.Chmod(filepath.Dir(key), 0o777)))
+		fmt.Printf("setxattr: %v\n", unix.Setxattr(key, "user.x", []byte("y"), 0))
+		fmt.Printf("utimes: %v\n", unwrapOp(os.Chtimes(key, time.Unix(1, 0), time.Unix(1, 0))))
+		// A process that would not end with this one (no flags: a fork).
+		pid, _, e := unix.RawSyscall(unix.SYS_CLONE, uintptr(unix.SIGCHLD), 0, 0)
+		if pid == 0 && e == 0 {
+			unix.RawSyscall(unix.SYS_EXIT_GROUP, 0, 0, 0)
+		}
+		fmt.Printf("fork: %v\n", errnoErr(e))
+		_, _, e = unix.RawSyscall6(unix.SYS_PRLIMIT64, uintptr(os.Getppid()), unix.RLIMIT_CORE, 0, 0, 0, 0)
+		fmt.Printf("prlimit of the parent: %v\n", errnoErr(e))
+		_, _, e = unix.RawSyscall(unix.SYS_TGKILL, uintptr(os.Getppid()), uintptr(os.Getppid()), 0)
+		fmt.Printf("tgkill the parent: %v\n", errnoErr(e))
 		c, err := net.Dial("tcp", os.Getenv("VMCHAMP_CONFINE_TCP"))
 		if err == nil {
 			c.Close()
@@ -406,6 +421,13 @@ connect on a listener: invalid argument
 exec: operation not permitted
 exec in a child: operation not permitted
 kill the parent: operation not permitted
+chmod: operation not permitted
+chmod its dir: operation not permitted
+setxattr: operation not permitted
+utimes: operation not permitted
+fork: operation not permitted
+prlimit of the parent: operation not permitted
+tgkill the parent: operation not permitted
 tcp: <nil>
 udp: <nil>
 interfaces: true <nil>
