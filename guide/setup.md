@@ -282,7 +282,7 @@ and macOS 15 ([macOS](install.md#macos)).
 Experimental, for testing arm64 builds: `vmchamp setup arch=arm64` makes the
 vm an arm64 machine on an amd64 Linux host. QEMU emulates it (TCG), so it
 needs no KVM for arm64 and changes nothing on the host, but it is slow:
-about 20–30x slower for CPU work, up to ~70x where the host has hardware
+about 20-30x slower for CPU work, up to ~70x where the host has hardware
 (crypto) and for many small steps (measured on an AMD host: a shell loop 22x,
 `openssl speed sha256` 20x on big blocks, 86x on small ones, aes-128-gcm
 44–67x), and the first start builds the base for a long time. Idle it

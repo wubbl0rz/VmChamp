@@ -268,7 +268,7 @@ Without an argument, in a terminal, it opens the filter view on the rules.
 Usage: vmchamp filter test [options] TARGET
 
 Show which rule decides a connection to TARGET: a URL, NAME:PORT or
-ADDRESS:PORT. Exit 0 if allowed, 1 if denied, 2 on errors.
+ADDRESS:PORT. Exit 0 allowed, 1 denied, 2 error or depends on the address.
 
 Options:
   --udp                   test a udp connection, not tcp
@@ -293,12 +293,18 @@ that would.
 | `ADDRESS:PORT` | by address |
 | `host:PORT` | the host (`@host`) |
 
-A name is not looked up, so rules for networks and address groups
-(`@internet`, `@lan`) do not count for it: test the address for those.
+A name is not looked up. Where rules for networks and address groups
+(`@internet`, `@lan`) make the answer differ by the address it resolves to,
+`filter test` says `depends`, with each rule and what it decides: then test the
+address. `allowed` holds for every address on the internet; if the name
+resolves to an address of the host, or to a private one that no `ip/` rule
+allows, the machine gets no answer for it. The addresses of the host itself
+are always denied: only `@host` reaches it.
 
 `--udp` tests udp. No machine needs to run. For a file with errors it answers
 for the file as it is and says what the machine uses meanwhile. Exit status: 0
-allowed (any answer), 1 denied, 2 target, project or rules unreadable.
+allowed (any answer), 1 denied, 2 it depends on the address, or the target,
+project or rules are unreadable.
 
 ## vmchamp filter groups
 

@@ -129,9 +129,9 @@ vmchamp setup arch=arm64 distro=debian
 vmchamp start
 ```
 
-- Emulated, for testing arm64 builds: about 20 to 30 times slower than
-  your CPU. The first start takes around ten minutes. vm only; nothing
-  is installed on the host.
+- Emulated, for testing arm64 builds: about 20-30x slower than your CPU.
+  The first start takes around ten minutes. vm only; nothing is
+  installed on the host.
 
 ### 📦 Take a project with you (experimental)
 

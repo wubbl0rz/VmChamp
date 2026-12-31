@@ -229,8 +229,9 @@ func loadTarget(ctx context.Context, fl *flag.FlagSet) (*project.Project, string
 }
 
 // target is the project arg (-m) names. An invalid machine name (with /
-// or ., or "") is a directory; else the machine of that name, else a directory
-// of that name, else a scratch machine with settings but no machine yet.
+// or ., or "") is a directory; else the machine of that name, else the project
+// whose saved settings have it (no machine yet), else a directory of that
+// name, else a scratch machine with settings but no machine yet.
 //
 // The login machine and the builder vm are vmchamp's own: target refuses
 // them, and a project with a reserved name (project.Reserved,
@@ -346,7 +347,17 @@ func findTarget(ctx context.Context, arg string) (*project.Project, error) {
 		}
 		return findProject(dir)
 	}
-	if fi, err := os.Stat(arg); err == nil && fi.IsDir() {
+	dir := isDir(arg)
+	if dir {
+		// Of two projects saved under one name, the one in this directory.
+		if p, err := findProject(arg); err == nil && p.Name == arg && hasSettings(p) {
+			return p, nil
+		}
+	}
+	if p := projectNamed(arg); p != nil {
+		return p, nil
+	}
+	if dir {
 		return findProject(arg)
 	}
 	if path, err := sp.SettingsFile(); err == nil {

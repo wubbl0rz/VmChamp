@@ -68,6 +68,10 @@ func forMachine(v any) {
 		clean(v.Warnings)
 		for i := range v.Answers {
 			v.Answers[i].Broken = bridge.ForMachine(v.Answers[i].Broken)
+			for j := range v.Answers[i].ByAddress {
+				o := &v.Answers[i].ByAddress[j]
+				o.Broken = bridge.ForMachine(o.Broken)
+			}
 		}
 	}
 }
@@ -175,8 +179,8 @@ func netTestView(ctx context.Context, p *project.Project, target string, udp boo
 		return nil, err
 	}
 	lan := netd.HostNetworks()
-	e, alts, allowed := testAnswers(rs, q, lan)
-	v := &guest.NetTest{Target: target, Query: queryWords(q), Allowed: allowed, Network: projectNetwork(p)}
+	e, alts, allowed, depends := testAnswers(rs, q, lan)
+	v := &guest.NetTest{Target: target, Query: queryWords(q), Allowed: allowed, Depends: depends, Network: projectNetwork(p)}
 	if len(alts) == 0 {
 		v.Answers = []guest.NetAnswer{netTestAnswer(rs, q, e)}
 	} else {
@@ -194,40 +198,54 @@ func netTestView(ctx context.Context, p *project.Project, target string, udp boo
 		v.Warnings = append(v.Warnings, "this is the answer of the rules file as it is now, without its lines with errors")
 	}
 	v.Warnings = append(v.Warnings, ruleWarnings(ctx, p, rs, errs)...)
-	if e.Rule != nil {
-		// The deciding rule's group hides one of vmchamp's, as filter test says.
-		v.Warnings = append(v.Warnings, hiddenWarnings(rs, e.Rule.Num)...)
+	for _, o := range e.Outcomes() {
+		if o.Rule != nil {
+			// The deciding rule's group hides one of vmchamp's, as filter test says.
+			v.Warnings = append(v.Warnings, hiddenWarnings(rs, o.Rule.Num)...)
+		}
 	}
 	v.Warnings = append(v.Warnings, hiddenTakes(rs, lan, append(alts, q)...)...)
 	return v, nil
 }
 
 func netTestAnswer(rs *egress.Rules, q egress.Query, e egress.Explanation) guest.NetAnswer {
-	a := guest.NetAnswer{Allowed: e.Allowed, Broken: ""}
+	a := guest.NetAnswer{NetOutcome: netOutcome(rs, e.Outcome)}
 	for _, x := range e.Excluded {
 		a.Excluded = append(a.Excluded, fmt.Sprintf("%s (%s) would take it by %s, but exclude %s takes it out", x.Rule.Label(), x.Rule.Text, entryWords(x.Rule, x.Entry), x.Exclude))
 	}
-	if e.Rule != nil {
-		a.Rule = netRule(rs, *e.Rule)
-		if e.Broken {
-			a.Broken = e.Rule.Broken()
-		}
-		if e.Entry != "" {
-			a.Entry = entryWords(*e.Rule, e.Entry)
-		}
+	for _, o := range e.ByAddr {
+		a.ByAddress = append(a.ByAddress, netOutcome(rs, o))
 	}
 	if e.Allowed {
+		if q.Name != "" {
+			a.Unless = unlessPrivate
+		}
 		return a
 	}
+	if e.Refused != "" {
+		a.Refused = hostRefusedWords
+	}
 	a.NoDNS = q.Name != "" && !e.Resolves
-	if sug := testSuggestion(q); sug != "" {
+	if sug := testSuggestion(q, e); sug != "" {
 		a.Ask = sug
 		a.Group, a.AskGroup = groupSuggestion(rs, q.Name, sug)
-		if e.Rule != nil {
-			a.Above = e.Rule.Num
-		}
+		a.Above = firstDeny(e)
 	}
 	return a
+}
+
+func netOutcome(rs *egress.Rules, o egress.Outcome) guest.NetOutcome {
+	n := guest.NetOutcome{Allowed: o.Allowed}
+	if o.Rule != nil {
+		n.Rule = netRule(rs, *o.Rule)
+		if o.Broken {
+			n.Broken = o.Rule.Broken()
+		}
+		if o.Entry != "" {
+			n.Entry = entryWords(*o.Rule, o.Entry)
+		}
+	}
+	return n
 }
 
 // netBlockedView is p's block record as the filter view lists it: still

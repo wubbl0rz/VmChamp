@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -137,5 +138,16 @@ func TestArchRow(t *testing.T) {
 	r.Move(-1)
 	if s.Arch != "" || !r.Hidden() {
 		t.Errorf("back: %q", s.Arch)
+	}
+}
+
+// The guide says the same number as the form and status.
+func TestEmulatedSlowerInGuide(t *testing.T) {
+	b, err := os.ReadFile("../../guide/setup.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), EmulatedSlower) {
+		t.Errorf("guide/setup.md does not say %q", EmulatedSlower)
 	}
 }
