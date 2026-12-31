@@ -245,7 +245,17 @@ func vmMainStory(t *testing.T, m *machine, deadline time.Time, host bool) {
 		st.step("bridge-hung", func(t *testing.T) { bridgeHung(t, m) })
 	}
 	st.step("stop-start", func(t *testing.T) {
+		// A program that takes the power button for itself, as Plasma does.
+		m.sh(t, "sudo systemd-run --unit=e2e-inhibit systemd-inhibit --what=handle-power-key:shutdown --mode=block sleep 600")
+		waitUntil(t, 10*time.Second, "the inhibitor", func() (bool, string) {
+			out, _ := m.ssh(t, sshTimeout, "systemd-inhibit --list")
+			return strings.Contains(out, "handle-power-key"), out
+		})
+		t0 := time.Now()
 		out := m.must(t, cmdTimeout, "stop")
+		if d := time.Since(t0); d > 40*time.Second {
+			t.Errorf("stop with an inhibitor took %v:\n%s", d, indent(out))
+		}
 		if st := m.statusJSON(t); st.State != "stopped" {
 			t.Errorf("after stop the machine is %q:\n%s", st.State, indent(out))
 		}
@@ -292,7 +302,18 @@ func vmMainStory(t *testing.T, m *machine, deadline time.Time, host bool) {
 		// Last: the new machine has no sudo, which the checks above need.
 		st.step("outdated-replace", func(t *testing.T) { outdatedReplace(t, m) })
 	}
-	st.step("rm", func(t *testing.T) { rmAndCheck(t, m) })
+	st.step("rm", func(t *testing.T) { rmKeepsWork(t, m) })
+}
+
+// rmKeepsWork: rm ends the vm without a shutdown, and what a program just
+// wrote into /work through a mapping is there all the same.
+func rmKeepsWork(t *testing.T, m *machine) {
+	m.sh(t, "nohup /work/probe mmap /work/e2e-mmap 600 > /tmp/mmap.log 2>&1 < /dev/null & for i in $(seq 50); do grep -q written /tmp/mmap.log && exit 0; sleep 0.1; done; cat /tmp/mmap.log; exit 1")
+	rmAndCheck(t, m)
+	b, err := os.ReadFile(filepath.Join(m.dir, "e2e-mmap"))
+	if err != nil || strings.Trim(string(b), "m") != "" || len(b) != 64<<10 {
+		t.Errorf("rm lost what was written through mmap: %d bytes, %v", len(b), err)
+	}
 }
 
 // vmHostSteps: killed qemu, logs and the console log's cap (host side).

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -370,24 +369,4 @@ func consoleRebooted(b []byte) bool {
 	b = bytes.TrimSpace(b)
 	last := b[bytes.LastIndexByte(b, '\n')+1:]
 	return bytes.Contains(last, []byte("reboot: Restarting system"))
-}
-
-// fileTail is the last up to n bytes of a file.
-func fileTail(path string, n int64) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	off := max(0, fi.Size()-n)
-	b := make([]byte, fi.Size()-off)
-	m, err := f.ReadAt(b, off)
-	if errors.Is(err, io.EOF) { // cut meanwhile
-		err = nil
-	}
-	return b[:m], err
 }

@@ -499,6 +499,19 @@ var containerMasks = []string{
 	"dev-hugepages.mount", "sys-fs-fuse-connections.mount",
 }
 
+// stopTimeouts have a vm's shutdown end within engine.vmStopTimeout (60 s)
+// when something in it ignores SIGTERM: systemd then kills that alone, instead
+// of the host the whole machine. The distros' 90 s (user@.service: 60 to 120 s)
+// are longer, and login sessions, the user manager and the network end one
+// after the other. A service, dockerd with its containers too, has the most; a
+// unit that sets its own TimeoutStopSec keeps it.
+var stopTimeouts = []string{
+	writeLines("/etc/systemd/system.conf.d/10-vmchamp.conf", []string{"# Installed by vmchamp: within the host's 60 s.", "[Manager]", "DefaultTimeoutStopSec=45s"}),
+	writeLines("/etc/systemd/user.conf.d/10-vmchamp.conf", []string{"# Installed by vmchamp: before user@.service's end.", "[Manager]", "DefaultTimeoutStopSec=15s"}),
+	writeLines("/etc/systemd/system/user@.service.d/10-vmchamp.conf", []string{"# Installed by vmchamp: within the host's 60 s.", "[Service]", "TimeoutStopSec=20s"}),
+	writeLines("/etc/systemd/system/session-.scope.d/10-vmchamp.conf", []string{"# Installed by vmchamp: they end before user@.service.", "[Scope]", "TimeoutStopSec=10s"}),
+}
+
 // vmStep turns the base into a VM's: d's kernel step, then guest network and VM units.
 func vmStep(d *Distro, u, arch string) string {
 	unit := func(name string, lines []string) string {
@@ -511,6 +524,8 @@ func vmStep(d *Distro, u, arch string) string {
 		"mkdir -p /opt/vmchamp " + GuestBinDir,
 	}
 	script = append(script, d.guestNet...)
+	script = append(script, "mkdir -p /etc/systemd/system.conf.d /etc/systemd/user.conf.d /etc/systemd/system/user@.service.d /etc/systemd/system/session-.scope.d")
+	script = append(script, stopTimeouts...)
 	if d.SELinux {
 		script = append(script, `printf '%s\n' `+quoteAll(selinuxConfig)+` > /etc/selinux/config`,
 			// The policy silently denies systemd's module_request, so the

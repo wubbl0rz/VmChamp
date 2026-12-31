@@ -18,9 +18,12 @@ Examples:
   vmchamp stop -m myapp
 ```
 
-- A vm gets the power button and shuts down cleanly; after 60 seconds vmchamp
-  ends QEMU (libkrun on a Mac). A container gets systemd's shutdown signal; after 30 seconds the
-  engine kills it.
+- A vm shuts down cleanly: vmchamp asks its systemd over ssh (the power button
+  only when that fails), so no program in it can refuse, as a desktop does for
+  unsaved files. A program that ignores the request to end is killed after 15
+  to 45 seconds; a unit with its own `TimeoutStopSec` keeps that. After 60 seconds
+  vmchamp ends the vm and names what it still waited for.
+- A container gets systemd's shutdown signal; after 30 seconds the engine kills it.
 - Every program in the machine ends: ssh sessions, editor servers, builds,
   containers. Unsaved work is lost. Forwarded ports close, a network mode
   until stop ends (the next start has the saved one), and `vmchamp-open`,

@@ -5,7 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -338,5 +340,34 @@ func TestGuestBinUnits(t *testing.T) {
 	}
 	if got := strings.Join(hostnameDropIn, "\n"); got != "[Unit]\nConditionVirtualization=!vm" {
 		t.Errorf("hostname drop-in:\n%s", got)
+	}
+}
+
+// What ignores SIGTERM in a vm is killed by the machine's own systemd before
+// vmchamp stop gives up and kills the machine (after 60 s, engine's
+// vmStopTimeout); a container has the engine's own rules.
+func TestStopTimeouts(t *testing.T) {
+	p := &project.Project{Dir: "/p", Name: "p", User: "champ", UID: 1000, GID: 1000}
+	for _, d := range slices.Concat(Distros, MoreDistros) {
+		for _, vm := range []bool{false, true} {
+			df, _ := BaseDockerfile(p, d, Host{Timezone: "Europe/Berlin", Locale: "de_DE.UTF-8"}, vm)
+			for _, l := range stopTimeouts {
+				if strings.Contains(df, l) != vm {
+					t.Errorf("%s (vm %v): %q there: %v", d.Name, vm, l, !vm)
+				}
+			}
+		}
+	}
+	sec := func(l string) int {
+		m := regexp.MustCompile(`StopSec=(\d+)s'`).FindStringSubmatch(l)
+		if m == nil {
+			t.Fatalf("no time in %q", l)
+		}
+		n, _ := strconv.Atoi(m[1])
+		return n
+	}
+	system, userUnit, userManager, session := sec(stopTimeouts[0]), sec(stopTimeouts[1]), sec(stopTimeouts[2]), sec(stopTimeouts[3])
+	if userUnit >= userManager || max(system, session+userManager) > 50 {
+		t.Errorf("services %d, user units %d, user manager %d, sessions %d", system, userUnit, userManager, session)
 	}
 }

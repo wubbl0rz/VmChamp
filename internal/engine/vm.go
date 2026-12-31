@@ -795,12 +795,7 @@ func dialVMVsock(ctx context.Context, name string) (net.Conn, error) {
 }
 
 func (VMBackend) Stop(ctx context.Context, log io.Writer, name string) error {
-	run, err := vmRuntimeDir(name)
-	if err != nil {
-		return err
-	}
-	forgetTarget(name)
-	if err := vmStop(ctx, run, vmStopTimeout); err != nil {
+	if err := stopVM(ctx, log, name); err != nil {
 		return err
 	}
 	// Only space: the machine did stop.
@@ -822,15 +817,64 @@ func (VMBackend) Stop(ctx context.Context, log io.Writer, name string) error {
 	return nil
 }
 
-func (b VMBackend) Down(ctx context.Context, log io.Writer, name string) error {
+// stopVM shuts the vm name down cleanly, if it runs, and warns when it had to
+// end it.
+func stopVM(ctx context.Context, log io.Writer, name string) error {
+	run, err := vmRuntimeDir(name)
+	if err != nil {
+		return err
+	}
 	dir, err := vmDir(name)
 	if err != nil {
 		return err
 	}
-	if err := b.Stop(ctx, log, name); err != nil {
+	var ask func(context.Context) error
+	if t := stopTarget(dir); t != nil {
+		ask = func(ctx context.Context) error { return guestPoweroff(ctx, t) }
+	}
+	cut, err := vmPowerOff(ctx, run, vmStopTimeout, ask)
+	forgetTarget(name)
+	if err != nil {
+		return err
+	}
+	if cut {
+		ui.WarnTo(log, "%s", cutText(name, vmStopTimeout, stopJobs(filepath.Join(dir, vmConsoleFile))))
+	}
+	return nil
+}
+
+func (VMBackend) Down(ctx context.Context, log io.Writer, name string) error {
+	dir, err := vmDir(name)
+	if err != nil {
+		return err
+	}
+	if err := stopVM(ctx, log, name); err != nil {
 		return err
 	}
 	return os.RemoveAll(dir)
+}
+
+// Discard is Down of a machine whose disk nobody needs any more: its guest is
+// not shut down, it only writes out what it holds for the host's directories
+// (guestSync), and the vm ends at once. One that cannot be asked, or does not
+// manage it, is stopped as Down does.
+func (b VMBackend) Discard(ctx context.Context, log io.Writer, name string) error {
+	run, err := vmRuntimeDir(name)
+	if err != nil {
+		return err
+	}
+	dir, err := vmDir(name)
+	if err != nil {
+		return err
+	}
+	if t := stopTarget(dir); t != nil {
+		if _, ok := vmAlive(run); ok && vmRunState(ctx, run) == "running" && guestSync(ctx, t) == nil {
+			if _, err := vmPowerOff(ctx, run, 0, nil); err != nil {
+				return err
+			}
+		}
+	}
+	return b.Down(ctx, log, name)
 }
 
 // vmTargets caches Exec's ssh clients per machine.

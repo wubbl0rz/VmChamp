@@ -15,6 +15,7 @@
 //	probe chmods <dir>                (every mode change on every file type; one line each)
 //	probe keyring                     (KEYCTL_GET_KEYRING_ID, read-only)
 //	probe alg                         (socket(AF_ALG), closed again)
+//	probe mmap <file> <seconds>       (64 KiB of "m" written through a mapping, never synced; prints, then holds it)
 //	probe serve <seconds> <port>...   (answers "port <port>\n" on 127.0.0.1; prints once all listen)
 package main
 
@@ -32,7 +33,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: probe kvm | keyring | alg | tcp <host:port> [timeout] | vsock-connect <cid> <port> | vsock-listen <port> <seconds> | dns <server> <name> [tcp] [ptr|aaaa|ns|soa|txt] | udp <host:port> | ping <ipv4> | serve <seconds> <port>...")
+		fail("usage: probe kvm | keyring | alg | tcp <host:port> [timeout] | vsock-connect <cid> <port> | vsock-listen <port> <seconds> | dns <server> <name> [tcp] [ptr|aaaa|ns|soa|txt] | udp <host:port> | ping <ipv4> | mmap <file> <seconds> | serve <seconds> <port>...")
 	}
 	switch a := os.Args[2:]; os.Args[1] {
 	case "kvm":
@@ -55,6 +56,11 @@ func main() {
 		}
 		c.Close()
 		fmt.Printf("tcp %s: connected\n", a[0])
+	case "mmap":
+		if len(a) != 2 {
+			fail("mmap <file> <seconds>")
+		}
+		mmapWrite(a[0], time.Duration(num(a[1]))*time.Second)
 	case "vsock-connect":
 		if len(a) != 2 {
 			fail("vsock-connect <cid> <port>")
@@ -509,4 +515,25 @@ func chmods(dir string) {
 	var st unix.Stat_t
 	try("stat f", unix.Stat(f, &st))
 	fmt.Printf("f mode %o\n", st.Mode&0o7777)
+}
+
+// mmapWrite leaves dirty pages of file, which only the kernel writes back.
+func mmapWrite(file string, hold time.Duration) {
+	const size = 64 << 10
+	f, err := os.Create(file)
+	if err != nil {
+		fail("mmap: %v", err)
+	}
+	if err := f.Truncate(size); err != nil {
+		fail("mmap: %v", err)
+	}
+	m, err := unix.Mmap(int(f.Fd()), 0, size, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
+	if err != nil {
+		fail("mmap: %v", err)
+	}
+	for i := range m {
+		m[i] = 'm'
+	}
+	fmt.Println("mmap: written")
+	time.Sleep(hold)
 }

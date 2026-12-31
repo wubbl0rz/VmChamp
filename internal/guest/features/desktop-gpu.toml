@@ -109,15 +109,16 @@ cat > /etc/xdg/kscreenlockerrc <<'END'
 Autolock=false
 LockOnResume=false
 END
-# The power button (vmchamp stop) shuts down: Plasma's PowerDevil takes
-# the button from logind and would only show the logout screen, so the
-# stop waited for its timeout and killed the machine. In vmchamp's own
-# config dir, first in the session's XDG_CONFIG_DIRS (after the user's
-# own config dir, which wins).
+# The power button shuts down: Plasma's PowerDevil takes the button from
+# logind and would only show the logout screen. vmchamp stop asks systemd
+# and presses the button only when it cannot: through it, Plasma logs out
+# first and waits for every window that asks something, without end. In
+# vmchamp's own config dir, first in the session's XDG_CONFIG_DIRS (after
+# the user's own config dir, which wins).
 mkdir -p /etc/vmchamp/xdg /etc/xdg/plasma-workspace/env
 cat > /etc/vmchamp/xdg/powerdevilrc <<'END'
-# Installed by the vmchamp feature desktop-gpu: the power button (vmchamp
-# stop) shuts down. The user's own powerdevilrc wins.
+# Installed by the vmchamp feature desktop-gpu: the power button
+# shuts down. The user's own powerdevilrc wins.
 [AC][SuspendAndShutdown]
 PowerButtonAction=8
 
