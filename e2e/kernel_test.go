@@ -13,6 +13,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
+// 1: the kernel story's fallback on every distro, not only the host's (~7 minutes each)
+const envFallback = "VMCHAMP_LIVE_KERNEL_FALLBACK"
+
 // kernelStory: another kernel installed in a vm runs after stop and start,
 // with its modules; on fallback also a kernel that does not boot, which must
 // not keep the machine from starting.
