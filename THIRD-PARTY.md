@@ -127,7 +127,7 @@ distfiles.
 
 | Library | Alpine package | Linked into | License |
 |---|---|---|---|
-| musl | musl 1.2.6-r7 (3.25) | qemu | MIT |
+| musl | musl 1.2.6-r9 (3.25) | qemu | MIT |
 | PCRE2 | pcre2 10.49-r0 (3.25) | qemu | BSD-3-Clause |
 | zlib | zlib 1.4-r0 (3.25) | qemu | Zlib |
 | libffi (for GObject) | libffi 3.8.3-r0 (3.25) | qemu | MIT |
