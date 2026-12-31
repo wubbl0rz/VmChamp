@@ -22,6 +22,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/bridge"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
@@ -121,6 +122,7 @@ func runBridge(ctx context.Context, args []string) error {
 		go watchNetd(ctx, b, p, netdWatch, say)
 	}
 	if m != nil {
+		go watchKernel(ctx, b, p, say)
 		// The setting devices, live; no notices (the log and status say it).
 		dctx, cancel := context.WithCancel(ctx)
 		ddone := make(chan struct{})
@@ -694,6 +696,7 @@ func startAgain(p *project.Project, logPath string) error {
 	cmd.Dir = cmp.Or(p.Dir, "/")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = null, logf.File(), logf.File()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	hostproc.InheritNothing()
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -859,6 +862,7 @@ func spawnBridge(p *project.Project, logPath string) (exited <-chan struct{}, er
 	cmd.Dir = cmp.Or(p.Dir, "/")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = null, logf.File(), logf.File()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	hostproc.InheritNothing()
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}

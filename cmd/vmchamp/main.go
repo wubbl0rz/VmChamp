@@ -512,6 +512,7 @@ func stopProject(ctx context.Context, p *project.Project) error {
 	}
 	task.Phase("stopping")
 	stopBridge(task, p)
+	stopKernel(ctx, task, m)
 	if err := engine.BackendOf(m).Stop(ctx, task.Log(), p.VM()); err != nil {
 		return err
 	}

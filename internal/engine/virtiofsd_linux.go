@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 )
 
 // usernsSysctlFile is usernsSysctl's file; a var for tests.
@@ -102,6 +104,7 @@ func probeVirtiofsdNow(ctx context.Context, bin string) error {
 	cmd.ExtraFiles = []*os.File{ln}
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	hostproc.InheritNothing()
 	if err := cmd.Start(); err != nil {
 		return err
 	}

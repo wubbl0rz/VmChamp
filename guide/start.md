@@ -269,6 +269,31 @@ login machine `auth`.
 
 `poweroff` in the machine stops it; `reboot` restarts it.
 
+### Kernel updates in a vm
+
+A newer kernel comes with the machine's own updates (`apt upgrade`,
+`dnf upgrade`, `pacman -Syu`). It runs after `vmchamp stop` and
+`vmchamp start`; a `reboot` inside keeps the old one. While it waits,
+`vmchamp status` shows both:
+
+```text
+    kernel     6.12.122+deb13-amd64 · 6.12.123+deb13-amd64 after stop and start
+```
+
+- vmchamp takes the newest installed kernel within two minutes of the
+  update, or at `vmchamp stop`. A `poweroff` inside right after it is too
+  early: that kernel waits one start longer.
+- With a kernel that crashes or gets to no login within 2 minutes, the same
+  start boots the last one that worked and says so. One that only took too long
+  (a busy host?) gets one more try at the next start; then it is given up, and
+  `vmchamp status` says it. The next kernel update is tried again, and the
+  same one after `sudo /opt/vmchamp/vm-kernel --again` in the machine.
+- `vmchamp start --recreate` and any other new machine begin with the kernel
+  of their base.
+- To stay on a kernel, tell the package manager: `apt-mark hold`,
+  `excludepkgs=` in `dnf.conf`, `IgnorePkg` in `pacman.conf`.
+- `alma8` keeps the kernel of its base until its machine is made anew.
+
 `ssh -X NAME.vmchamp` forwards X11 untrusted; `ssh -Y NAME.vmchamp` trusted
 (anything in the machine can then read your keystrokes). vmchamp never forwards X11 by itself.
 

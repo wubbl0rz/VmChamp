@@ -63,17 +63,18 @@ func TestVMBase(t *testing.T) {
 		kernel := strings.Split(vm, "\n")[0]
 		switch {
 		case strings.Contains(kernel, "initramfs-tools"):
-			if !strings.Contains(kernel, "MODULES=list") || !strings.Contains(kernel, "apt-mark hold") {
+			if !strings.Contains(kernel, "MODULES=list") || strings.Contains(kernel, "apt-mark hold") {
 				t.Errorf("%s: initramfs-tools step: %s", d.Name, kernel)
 			}
 		case strings.Contains(kernel, "dracut"):
-			conf := strings.Index(kernel, "/etc/dracut.conf.d/vmchamp.conf")
-			if conf < 0 || conf > strings.Index(kernel, " install ") || !strings.Contains(kernel, `hostonly="no"`) || !strings.Contains(kernel, "add_drivers+=") {
+			plugin := strings.Index(kernel, kernelInstallPlugin)
+			held := strings.Contains(kernel, "excludepkgs=kernel,")
+			if plugin < 0 || plugin > strings.Index(kernel, " install ") || held != d.KernelHeld || held != (d.Name == "alma8") {
 				t.Errorf("%s: dracut step: %s", d.Name, kernel)
 			}
 		case strings.Contains(kernel, "mkinitcpio"):
 			pkg := map[string]string{"arch": "linux", "cachyos": "linux-cachyos"}[d.Name]
-			if pkg == "" || !strings.Contains(kernel, " -Syu --needed "+pkg+" mkinitcpio ") || !strings.Contains(kernel, "IgnorePkg = "+pkg+"' ") {
+			if pkg == "" || !strings.Contains(kernel, " -Syu --needed "+pkg+" mkinitcpio ") || strings.Contains(kernel, "IgnorePkg") {
 				t.Errorf("%s: mkinitcpio step: %s", d.Name, kernel)
 			}
 		default:
@@ -98,13 +99,13 @@ func TestVMBase(t *testing.T) {
 	}
 }
 
-// Every kernel step leaves VMKernel and VMInitrd.
+// Every kernel step makes VMKernel and VMInitrd with VMKernelPath.
 func TestKernelSteps(t *testing.T) {
 	for _, d := range slices.Concat(Distros, MoreDistros) {
 		for _, arch := range Arches {
 			k := d.kernel(arch)
-			if !strings.Contains(k, " "+VMKernel+";") || !strings.Contains(k, VMInitrd) {
-				t.Errorf("%s/%s: no %s and %s: %s", d.Name, arch, VMKernel, VMInitrd, k)
+			if !strings.Contains(k, VMKernelPath+" --build;") {
+				t.Errorf("%s/%s: no %s: %s", d.Name, arch, VMKernelPath, k)
 			}
 		}
 	}

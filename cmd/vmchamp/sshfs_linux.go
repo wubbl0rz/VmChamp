@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
@@ -60,6 +61,7 @@ func runSSHFS(argv []string) error {
 	defer log.Close()
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdout, cmd.Stderr = log, log
+	hostproc.InheritNothing()
 	if err := cmd.Run(); err != nil {
 		b, _ := os.ReadFile(log.Name())
 		if msg := sshfsSaid(string(b)); msg != "" {

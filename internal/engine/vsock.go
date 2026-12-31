@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 )
 
 // vsock reaches a VM without a NIC (network closed). The device is
@@ -176,6 +178,7 @@ func startVsockd(ctx context.Context, run string) error {
 	cmd := exec.Command(exe, "internal", "vsockd", "--run", run, "--bin", t.vsockd)
 	cmd.Stdout, cmd.Stderr = lf, lf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	hostproc.InheritNothing()
 	if err := cmd.Start(); err != nil {
 		return err
 	}

@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
-
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
@@ -110,6 +110,9 @@ type vmState struct {
 	Subnet string `json:"subnet,omitempty"`
 	// noFlush makes the root disk ignore flushes for this boot only (a layer's VM, BuildVMLayer).
 	noFlush bool
+	// kernel and initrd are this boot's (vmBootKernel), "" those the machine
+	// was made with.
+	kernel, initrd string
 }
 
 // vmMount is a host dir mounted in the guest by virtiofs.
@@ -403,7 +406,8 @@ func removeUnbooted(dir, name string) {
 	os.RemoveAll(dir)
 }
 
-// Boot starts the stopped machine m.
+// Boot starts the stopped machine m, with a kernel taken from it if one waits
+// (vmBootKernel).
 func (VMBackend) Boot(ctx context.Context, log io.Writer, m *Machine) error {
 	dir, err := vmDir(m.Name)
 	if err != nil {
@@ -428,7 +432,7 @@ func (VMBackend) Boot(ctx context.Context, log io.Writer, m *Machine) error {
 	if st != "stopped" && st != "running" {
 		return vmResume(ctx, s.Name, run, st)
 	}
-	return vmBoot(ctx, dir, s)
+	return vmBootKernel(ctx, log, dir, s)
 }
 
 // vmShutdownWait is how long Boot waits for a qemu whose guest has powered
@@ -569,14 +573,17 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 	if err != nil {
 		return err
 	}
+	if err := keepConsole(spec.ConsoleLog); err != nil {
+		return fmt.Errorf("vm %s: keeping its last console log: %w", s.Name, err)
+	}
 	pid, err := vmStart(ctx, spec)
 	if err != nil {
-		return err
+		return kernelFailure{err}
 	}
 	t := vmTarget(s, rootKey)
 	defer t.Close()
 	if err := waitLogin(ctx, s.Name, pid, t, vmLoginTimeout, run, filepath.Join(dir, vmConsoleFile)); err != nil {
-		return err
+		return kernelFailure{err}
 	}
 	ok = true
 	return nil
@@ -608,7 +615,7 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 	root.NoFlush = s.noFlush
 	spec := VMSpec{
 		Name: s.Name, CPUs: s.CPUs, MemMiB: s.MemMiB, Nested: s.Nested,
-		Kernel: filepath.Join(dir, vmKernelFile), Initrd: filepath.Join(dir, vmInitrdFile),
+		Kernel: cmp.Or(s.kernel, filepath.Join(dir, vmKernelFile)), Initrd: cmp.Or(s.initrd, filepath.Join(dir, vmInitrdFile)),
 		// The ssh host key vmchamp pins (writeHostKeyDisk), for vmchamp-boot.
 		Disks:      []VMDisk{root, hostKeyDisk(run)},
 		RuntimeDir: run,
@@ -712,6 +719,7 @@ func startNetdSock(ctx context.Context, run string, args []string, sock string, 
 	cmd.Stdout, cmd.Stderr = lf, lf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.ExtraFiles = files
+	hostproc.InheritNothing()
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -753,8 +761,13 @@ func waitLogin(ctx context.Context, name string, pid int, t *SSHTarget, timeout 
 	case bootCtx.Err() != nil:
 		return fmt.Errorf("%s: %s exited while it booted%s%s", name, hyper.name(), logTail(filepath.Join(run, hyper.errFile())), logTail(console))
 	}
-	return fmt.Errorf("%s: %w%s", name, err, logTail(console))
+	return lateLogin{fmt.Errorf("%s: %w%s", name, err, logTail(console))}
 }
+
+// lateLogin: the vm runs, but no login came in time.
+type lateLogin struct{ error }
+
+func (e lateLogin) Unwrap() error { return e.error }
 
 // vmTarget is s's sshd as root with RootKey, via netd's forward or vsock:
 // vmchamp never relies on the user's sudo, which a machine may lack.

@@ -14,6 +14,7 @@ Options:
   --custom                run_layer and run_user of the custom setup
   --bridge                host requests and network refusals
   --console               the machine console (vm) or output (container)
+  --previous              with --console: the vm boot before the last start
   --builder               the builder vm's console and network helper
   --bootstrap             the last builder bootstrap and its network helper
   -f, --follow            keep printing new lines
@@ -43,6 +44,19 @@ Examples:
 | `bootstrap-net` | the network helper of the last bootstrap (`--bootstrap` shows it too) |
 
 The logs of the machine itself (journalctl) are in the machine.
+
+`--console --previous` shows the serial console of a vm as it was before the
+last `vmchamp start`: after a crash, the last words of the kernel are still
+there once the machine runs again. vmchamp keeps one such log per vm (up to
+16 MiB, readable only by you) until the next start; `vmchamp rm` removes it.
+Without one it is an error (exit 1).
+
+- A reboot inside the machine is no new start on Linux: the boots before and
+  after it are both in `--console`. On macOS it starts the vm anew, so the
+  boot before it is in `--previous`.
+- A container has no previous log: `--console` shows its earlier boots too,
+  until the container is made anew.
+
 `--auth` shows the logs above of the login machine of `vmchamp auth`
 (`vmchamp-auth`), which no `-m` reaches.
 

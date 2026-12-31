@@ -25,6 +25,10 @@ type Distro struct {
 	// pages64K: its arm64 kernel has only 64K pages (VMError).
 	pages64K bool
 
+	// KernelHeld: a vm keeps the kernel of its base, package updates leave
+	// it out.
+	KernelHeld bool
+
 	// install is the base packages step's body, without its step marker.
 	install func(pkgs []string) string
 	// packages are the distro's names for the rest of common, plus its own.
@@ -47,7 +51,7 @@ type Distro struct {
 	// (BaseDockerfile); "" where iptables needs nothing.
 	iptablesNft string
 	// kernel is the VM base's kernel step (vmStep) for a GOARCH: kernel,
-	// virtio initramfs, guest network packages, kernel held.
+	// virtio initramfs, guest network packages.
 	kernel func(arch string) string
 	// guestNet configures the VM's network: DHCP on eth0.
 	guestNet []string
@@ -276,7 +280,7 @@ func fedora(name, title, from string) *Distro {
 		iptablesNft: "/usr/bin/iptables-nft",
 		locale:      langpack(title),
 		localeConf:  `printf 'LANG=C.UTF-8\n' > /etc/locale.conf`,
-		kernel:      dracut(append(slices.Clone(selinuxPackages), "systemd-networkd", "systemd-resolved")...),
+		kernel:      dracut(false, append(slices.Clone(selinuxPackages), "systemd-networkd", "systemd-resolved")...),
 		guestNet:    networkd,
 		SELinux:     true,
 		repoPins:    fedoraPins,
@@ -469,7 +473,10 @@ func alma(v string, oldSSH bool, iptablesNft string) *Distro {
 		Name: "alma" + v, Title: "AlmaLinux " + v, From: "docker.io/library/almalinux:" + v,
 		Arches:   []string{"amd64", "arm64"},
 		pages64K: v == "8",
-		packages: append(slices.Clone(elPackages), "fastfetch"),
+		// Its kernel-core needs linux-firmware (1.7 GB), so an update without
+		// it is refused.
+		KernelHeld: v == "8",
+		packages:   append(slices.Clone(elPackages), "fastfetch"),
 		install: func(pkgs []string) string {
 			// The image may have curl-minimal, which curl replaces.
 			return elInstall("dnf --setopt=install_weak_deps=False --allowerasing", "dnf -y install epel-release", pkgs)
@@ -478,7 +485,7 @@ func alma(v string, oldSSH bool, iptablesNft string) *Distro {
 		sshUnit: "sshd.service", oldSSH: oldSSH, iptablesNft: iptablesNft,
 		locale:     langpack("AlmaLinux " + v),
 		localeConf: `printf 'LANG=C.UTF-8\n' > /etc/locale.conf`,
-		kernel:     dracut(append(slices.Clone(selinuxPackages), "NetworkManager")...),
+		kernel:     dracut(v == "8", append(slices.Clone(selinuxPackages), "NetworkManager")...),
 		guestNet:   networkManager,
 		SELinux:    true,
 		repoPins:   append([]string{almaPins}, epelPins...),

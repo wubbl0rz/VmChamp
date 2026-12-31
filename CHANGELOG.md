@@ -18,6 +18,10 @@ section after the version it tags).
   or that has a login of its own, with the command.
 - `vmchamp fork DIR` copies a project into a directory on this host, `--name
   NEW` names the copy (also over ssh and `--from`). More: guide/fork.md.
+- A kernel update in a vm (`apt upgrade`, …) takes effect at the next stop and
+  start; one that does not boot is given up for the old one. More: guide/start.md.
+- `vmchamp logs --console --previous` shows the console of a vm before its last
+  start: the kernel's last words after a crash. More: guide/logs.md.
 
 ### Changed
 
@@ -29,6 +33,8 @@ section after the version it tags).
 
 ### Fixed
 
+- A script that runs `vmchamp start` no longer hangs on a lock or a pipe that the
+  machine's helpers kept open until it stopped.
 - A walk over a big directory (`du`, `find`) in a vm no longer ends in "Too many
   open files in system" for the whole share; `vmchamp status` says it if it does.
 - Claude Code asked for a login although `vmchamp auth` had one: `auth add` and
