@@ -1,6 +1,7 @@
 # vmchamp unattended
 
-Get JSON for scripts, CI and AI agents: these commands never ask and change nothing.
+Get JSON for scripts, CI and AI agents: these commands never ask, and only `desktop`
+changes something.
 
 ## Usage
 
@@ -81,7 +82,8 @@ The project machine, seen from the host.
 - `ssh`: `aliases` (`NAME.vmchamp`, `open.NAME.vmchamp`; in another setup
   `NAME.ID.vmchamp`, `open.NAME.ID.vmchamp`), `user`, `port` (the
   forward on 127.0.0.1, if any), `config` (the entry)
-- `paths`: its files on the host
+- `paths`: where its files are on the host, there or not yet: `settings`, `home`,
+  `rules`, `bridge_log`, `build_log`, `cache`, `machine`, `runtime`
 - `disk` (only with a machine): `used_bytes` (a vm its own layer on the
   base disk, a container its writable layer), `size_bytes` (a vm disk's
   size), `home_bytes` (the home on the host); a part that could not be
@@ -132,7 +134,8 @@ Examples:
 
 Exit status: 0 if every machine was listed. If an engine does not answer, its
 containers are missing, `error` names `engine`, `message` and `hint`, and it
-exits 1 after the JSON. Other errors: 1, stderr, no JSON.
+exits 1 after the JSON (not for the default engine while no project uses
+containers). Other errors: 1, stderr, no JSON.
 
 ## vmchamp unattended blocked
 
@@ -158,13 +161,16 @@ Examples:
 What network mode filtered refused, as the blocked pane of `vmchamp filter`
 shows it.
 
-- `targets`: `target`, `kinds`, `count`, first and last seen; `suggest` (the
+- `name`, `network`
+- `targets`: `target`, `kinds`, `count`, `first`, `last`; `suggest` (the
   rule line that would allow it); `rule` and `rule_text` if a deny rule refused
-  it; `group` and `group_suggest` for a name in a group; `hidden`
-- `offers`: `allow *.domain` for names of one domain
+  it; `allowed_by` and `allowed_text` if a rule allows it by now; `group` and `group_suggest` for a name in a group; `hidden`
+- `offers`: `allow *.domain` for `names` of one domain
 - `live`: true from the running machine, else from the record on the host
 - `file`
-- with `--events`: each refusal, the last 10000
+- `events`: `[]`, with `--events` the last single refusals (10000 while the
+  machine runs, else 2000): `time`, `kind`, `name`, `addr`, `port`, `carries`,
+  `rule`, `rule_text`
 
 Suggest a rule to the person; `vmchamp filter add` is theirs to run.
 
@@ -197,8 +203,8 @@ The groups the project rules may use: `name`, `rules_file`, `global_file`,
 - `used_by` (rules with `num` and `text`), `used_by_projects`
 
 With `@GROUP` arguments only those groups. A name group then has `live`:
-`running`, `error`, `hold_for_seconds`, `names` (with `entry` and `addresses`,
-each with `answered` and `open_until`) and `not_asked`.
+`running`, `error`, `hold_for_seconds`, `names` (with `name`, `entry`, `more` and
+`addresses`, each with `address`, `answered` and `open_until`) and `not_asked`.
 
 ## vmchamp unattended filter
 
@@ -275,7 +281,8 @@ Starts the desktop in the running machine (it must have the feature
 it to a new VNC socket on the host and prints one JSON line once the forward
 is up. It then holds the forward until it gets SIGTERM or SIGINT, and removes
 the socket. It never opens a viewer and never asks. The desktop keeps running
-in the machine after it ends; `--stop` stops it.
+in the machine after it ends; `--stop` stops it. A machine with the feature
+`desktop-gpu` is refused: only `vmchamp start -d --desktop` shows its screen.
 
 - `machine`: the machine name
 - `running`: the desktop runs (false after `--stop`)

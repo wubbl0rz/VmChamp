@@ -112,23 +112,24 @@ Do that for this one file only. Do not turn Gatekeeper off.
 
 ### Build it
 
-Building needs Xcode or its command line tools (`xcode-select --install`)
-and [Go](https://go.dev/dl/); it fetches the version in `go.mod` itself if
+Building needs Xcode or its command line tools (`xcode-select --install`),
+`xz` (`brew install xz`) and [Go](https://go.dev/dl/); it fetches the version in `go.mod` itself if
 yours is older.
 
 ```bash
 git clone https://github.com/wubbl0rz/VmChamp.git && cd VmChamp
 ./build.sh
+mkdir -p ~/.local/bin
 install -m755 build/vmchamp ~/.local/bin/vmchamp
 ```
 
-- **The vm helper** (`vmchamp-krun`, with libkrun) comes from the latest
-  release, checked against the sum in git. A changed helper no release has
-  yet is built with `VMASSETS_BUILD=1 ./build.sh`, which needs
+- **The vm helper** (`vmchamp-krun`, with libkrun) comes from a
+  release, checked against the sum in git. One that no release has yet
+  is built with `VMASSETS_BUILD=1 ./build.sh`, which needs
   [Rust](https://rustup.rs) in exactly the version `RUST_VERSION` in
   `tools/vmassets-darwin/build.sh` names. The result must be the recorded
   one, byte for byte; with other Xcode or Go versions than recorded it
-  stops and shows the difference, and `VMASSETS_UPDATE=1` records yours.
+  stops and shows the difference, and `VMASSETS_UPDATE=1` beside `VMASSETS_BUILD=1` records yours.
 - **`built without the vm backend's helper`:** this vmchamp has no VMs, only
   containers.
 

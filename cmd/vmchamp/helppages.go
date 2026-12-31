@@ -648,8 +648,9 @@ host to use vmchamp. It matches this vmchamp.`,
 			{"--machine", "print vmchamp-machine, the skill for agents in a machine"},
 		},
 		examples: []string{
+			"vmchamp skill",
+			"mkdir -p ~/.claude/skills/vmchamp",
 			"vmchamp skill > ~/.claude/skills/vmchamp/SKILL.md",
-			"vmchamp skill --machine",
 		},
 	},
 	"completion": {

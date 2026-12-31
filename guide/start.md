@@ -65,9 +65,11 @@ and takes the proposal for the rest; `--yes` alone takes the whole proposal:
 as they are. `network=…-until-stop` is for a running machine only.
 Without a terminal one of the two is needed, else start fails naming both.
 Once a machine has settings, `KEY=VALUE` and `--from` on start are errors:
-`vmchamp setup` with the same changes them. It then builds the base image, shared by
-all projects with the same Linux, timezone and locale, plus a cached layer for
-the features and one for the custom setup of the project. A mirror slower than 200 KB/s for 20 seconds gets a warning.
+`vmchamp setup` with the same changes them.
+
+The first start then builds the base image, shared by all projects with the same
+Linux, timezone and locale, plus a cached layer for the features and one for the
+custom setup of the project. A mirror slower than 200 KB/s for 20 seconds gets a warning.
 
 ### Outdated machines
 
@@ -267,6 +269,9 @@ container is named `vmchamp-ID-NAME` there (ID: the 12 characters after
 setup, so each setup can have a machine of the same name, e.g. its own
 login machine `auth`.
 
+`ssh -X NAME.vmchamp` forwards X11 untrusted; `ssh -Y NAME.vmchamp` trusted
+(anything in the machine can then read your keystrokes). vmchamp never forwards X11 by itself.
+
 `poweroff` in the machine stops it; `reboot` restarts it.
 
 ### Kernel updates in a vm
@@ -293,9 +298,6 @@ A newer kernel comes with the machine's own updates (`apt upgrade`,
 - To stay on a kernel, tell the package manager: `apt-mark hold`,
   `excludepkgs=` in `dnf.conf`, `IgnorePkg` in `pacman.conf`.
 - `alma8` keeps the kernel of its base until its machine is made anew.
-
-`ssh -X NAME.vmchamp` forwards X11 untrusted; `ssh -Y NAME.vmchamp` trusted
-(anything in the machine can then read your keystrokes). vmchamp never forwards X11 by itself.
 
 ### Helpers in the machine
 

@@ -48,8 +48,8 @@ Fields of `--json` worth knowing:
 ## Helpers
 
 - `vmchamp-open [path]`: opens path (default `.`) in an editor on the
-  host. `vmchamp-code`, `vmchamp-zed`, `vmchamp-cursor`,
-  `vmchamp-jetbrains` pick that editor.
+  host. `vmchamp-code` (VS Code, else VSCodium), `vmchamp-zed`,
+  `vmchamp-cursor`, `vmchamp-jetbrains` pick that editor.
 - `... | vmchamp-copy`: puts stdin (UTF-8 text, at most 1 MiB) into the
   host's clipboard, without the line ends at its end. Needs a desktop
   session on the host; the user sees a notification each time and may
@@ -353,7 +353,9 @@ In both, tell the user what you need; do not work around it.
   `/login` or `claude auth logout` here, nor edit that file: a login of
   the machine itself makes vmchamp leave it alone. When Claude Code says
   its login expired, ask the user to run `vmchamp auth claude refresh` on
-  the host (`vmchamp auth claude login` once the sign-in ended).
+  the host (`vmchamp auth claude login` once the sign-in ended). Only the
+  login comes from the host: where `claude` (or `codex`) itself is missing,
+  it is installed in here, e.g. `mise use -g claude-code`.
 - Codex's login may come from the host too (`vmchamp auth codex` there):
   vmchamp then writes `~/.codex/auth.json` (an access token, no refresh
   token; Codex here cannot renew it, the host does, about once a day). Do
