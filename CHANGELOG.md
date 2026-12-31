@@ -72,6 +72,8 @@ section after the version it tags).
 
 - `vmchamp filter test NAME` said `denied` though an `ip/` rule lets the name
   through; it now decides as the machine network does, or says `depends`.
+- `-m NAME` finds a project with saved settings before its first start too, such
+  as a fresh copy of `vmchamp fork --name`; Tab offers it.
 
 ### Internal
 

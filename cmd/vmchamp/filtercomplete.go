@@ -166,9 +166,10 @@ func writeCands(w io.Writer, cs []cand, cur string) {
 }
 
 // machineCands are the machine names as ls lists them, described by state,
-// project directory (or scratch) and vm/container.
+// project directory (or scratch) and vm/container, and the names -m finds by
+// their saved settings alone.
 func machineCands(ctx context.Context, scratch bool) []cand {
-	ms, err, _ := installedMachines(ctx)
+	ms, err, cerr := installedMachines(ctx)
 	if err != nil {
 		return nil
 	}
@@ -180,6 +181,19 @@ func machineCands(ctx context.Context, scratch bool) []cand {
 			continue
 		}
 		cs = append(cs, cand{name, m.State + " · " + tildeHome(owner(&m), home) + " · " + m.Caps().Noun})
+	}
+	state := "no machine yet"
+	if cerr != nil {
+		state = "settings saved" // its machine may be on an engine that does not answer
+	}
+	for _, n := range savedNames() {
+		isScratch := n.owner == "scratch"
+		if !isScratch && (scratch || !n.ofProject() || !isDir(n.owner)) || project.Reserved(n.name) ||
+			slices.ContainsFunc(ms, func(m engine.Machine) bool { return project.NameOf(m.Name) == n.name }) ||
+			slices.ContainsFunc(cs, func(c cand) bool { return c.word == n.name }) {
+			continue
+		}
+		cs = append(cs, cand{n.name, state + " · " + tildeHome(n.owner, home)})
 	}
 	slices.SortFunc(cs, func(a, b cand) int { return strings.Compare(a.word, b.word) })
 	return cs

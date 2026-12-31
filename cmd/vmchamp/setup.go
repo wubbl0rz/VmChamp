@@ -821,6 +821,11 @@ func nameTaken(p *project.Project, ms []engine.Machine) func(name string) string
 // (project directory or "scratch").
 type savedName struct{ path, name, owner string }
 
+// ofProject tells whether n is the settings of the project directory it names.
+func (n savedName) ofProject() bool {
+	return filepath.IsAbs(n.owner) && project.At(n.owner).Key() == strings.TrimSuffix(filepath.Base(n.path), project.SettingsExt)
+}
+
 func savedNames() []savedName {
 	dir, err := project.SettingsDir()
 	if err != nil {

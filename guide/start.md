@@ -35,8 +35,9 @@ A project is a directory: the current one, or the one `-m` names (also
 `--machine`), as every command that works on a machine takes it: `vmchamp
 start -m app`, `vmchamp stop -m ~/src/app`. vmchamp does not search parent
 directories. A word with `/` or `.` is a directory. Any other word is first a
-machine name (`vmchamp ls`), then a directory, then a scratch machine. Write
-`./name` for a directory that has the name of a machine. Other words never name
+machine name (`vmchamp ls`), then the name in the saved settings of a project
+that has no machine yet, then a directory, then a scratch machine. Write
+`./name` for a directory that has the name of another project. Other words never name
 the machine: `vmchamp start app` is refused with the `-m` line to use.
 
 ### Your user
