@@ -122,6 +122,7 @@ func runBridge(ctx context.Context, args []string) error {
 		go watchNetd(ctx, b, p, netdWatch, say)
 	}
 	if m != nil {
+		go watchKernel(ctx, b, p, say)
 		// The setting devices, live; no notices (the log and status say it).
 		dctx, cancel := context.WithCancel(ctx)
 		ddone := make(chan struct{})

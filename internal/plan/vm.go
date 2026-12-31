@@ -50,45 +50,47 @@ var vmModules = []string{
 	"virtiofs", "vsock", "vmw_vsock_virtio_transport", "ext4",
 }
 
-// newestKernel sets $v to the installed kernel's version (uname -r in the build is the host's).
-const newestKernel = `v=$(ls /lib/modules | sort -V | tail -n 1)`
-
 // initramfsTools is the Debian family's kernel step, with only vmModules in the initramfs.
 func initramfsTools(image func(arch string) string, net ...string) func(string) string {
 	return func(arch string) string {
 		pkgs := append([]string{image(arch), "initramfs-tools", "zstd", "kmod", "e2fsprogs"}, net...)
 		return strings.Join([]string{
-			"mkdir -p /etc/initramfs-tools/conf.d " + path.Dir(VMKernel),
+			"mkdir -p /etc/initramfs-tools/conf.d",
 			`printf '%s\n' ` + quoteAll(vmModules) + ` > /etc/initramfs-tools/modules`,
 			`echo MODULES=list > /etc/initramfs-tools/conf.d/vmchamp`,
 			phaseMark("apt update"), aptGet + " update",
 			phaseMark("install"), aptGet + " install -y --no-install-recommends " + strings.Join(pkgs, " "),
-			newestKernel,
-			// Usually the package's hook made it already.
-			`[ -e "/boot/initrd.img-$v" ] || update-initramfs -c -k "$v"`,
-			`cp "/boot/vmlinuz-$v" ` + VMKernel,
-			`cp "/boot/initrd.img-$v" ` + VMInitrd,
-			`apt-mark hold $(dpkg-query -W -f '${Package}\n' | grep -E '^linux-(image|modules)-')`,
+			vmKernelInstall(initramfsToolsKernel),
 			// apt's lists stay (user F55): apt search/install work at once.
 			phaseMark("clean up"), aptCleanUp,
 		}, "; ")
 	}
 }
 
-// dracutConf is dracut's config for the VM, written by dracutDrivers.
-const dracutConf = `/etc/dracut.conf.d/vmchamp.conf`
-
-func dracutDrivers(mods string) string {
-	return `printf '%s\n' 'hostonly="no"' "add_drivers+=\" ` + mods + ` \"" > ` + dracutConf
+var initramfsToolsKernel = vmKernelTool{
+	images: "/boot/vmlinuz-*", version: `v=${f#/boot/vmlinuz-}`,
+	ready: []string{
+		"# dpkg runs several times in one apt: the last one has it configured.",
+		`p=$(dpkg-query -S "$src" 2>/dev/null | head -n 1); p=${p%%:*}`,
+		`if [ -n "$p" ] && [ "$(dpkg-query -W -f '${db:Status-Status}' "$p" 2>/dev/null)" != installed ]; then exit 0; fi`,
+	},
+	initrd: []string{
+		"# Usually the package's hook made it already.",
+		`[ -s "/boot/initrd.img-$v" ] || update-initramfs -c -k "$v"`,
+		`cp "/boot/initrd.img-$v" "$out"`,
+	},
 }
 
-// dracutModules sets $m to the vmModules kernel $v has: dracut silently drops
-// all add_drivers after a missing one (EL9 has no virtio_mmio).
-var dracutModules = `m=; for d in ` + strings.Join(vmModules, " ") + `; do if modinfo -k "$v" "$d" >/dev/null 2>&1; then m="$m $d"; else echo "vmchamp: kernel $v has no $d" >&2; fi; done`
+// dracutConf is dracut's config for the VM.
+const dracutConf = `/etc/dracut.conf.d/vmchamp.conf`
 
-// dracut is the Fedora/EL kernel step; the config goes first so the kernel
-// package's own initramfs is generic too.
-func dracut(extra ...string) func(string) string {
+// kernelInstallPlugin ends kernel-install (exit 77) before its own plugins
+// make an initramfs and boot loader entries nothing here reads.
+const kernelInstallPlugin = "/etc/kernel/install.d/00-vmchamp.install"
+
+// dracut is the Fedora/EL kernel step. hold: the machine keeps its kernel
+// (Distro.KernelHeld).
+func dracut(hold bool, extra ...string) func(string) string {
 	pkgs := append([]string{"kernel-core", "dracut", "e2fsprogs", "kmod"}, extra...)
 	return func(arch string) string {
 		pkgs := pkgs
@@ -97,49 +99,79 @@ func dracut(extra ...string) func(string) string {
 			// (USB/IP), is not in kernel-core.
 			pkgs = append(slices.Clone(pkgs), "kernel-modules-extra")
 		}
+		exclude := "linux-firmware*"
+		if hold {
+			exclude = "kernel,kernel-core,kernel-modules,kernel-modules-core," + exclude
+		}
 		return strings.Join([]string{
 			// See elInstall.
 			"ulimit -n 1024",
-			"mkdir -p " + path.Dir(dracutConf) + " " + path.Dir(VMKernel),
-			dracutDrivers(strings.Join(vmModules, " ")),
+			"mkdir -p " + path.Dir(dracutConf) + " " + path.Dir(kernelInstallPlugin),
+			writeLines(kernelInstallPlugin, []string{"#!/bin/sh", "# vmchamp (installed by vmchamp): " + VMKernelPath + " makes the initramfs", "exit 77"}),
+			"chmod 755 " + kernelInstallPlugin,
 			phaseMark("install"), "dnf -y --setopt=install_weak_deps=False install " + strings.Join(pkgs, " "),
-			newestKernel,
-			dracutModules,
-			dracutDrivers("$m"),
-			phaseMark("initramfs"), `dracut -f ` + VMInitrd + ` "$v"`,
-			`cp "/lib/modules/$v/vmlinuz" ` + VMKernel,
-			// kernel-install's copies for a boot loader (/boot/<machine-id>/$v).
-			`rm -rf /boot/initramfs-*.img /boot/loader; for d in /boot/*/; do if [ -e "$d$v" ]; then rm -rf "$d"; fi; done`,
-			// EL's kernel pulls in linux-firmware (EL8: 1.7 GB); a VM needs none.
+			phaseMark("initramfs"), vmKernelInstall(dracutKernel),
+			// EL8's kernel pulls in linux-firmware (1.7 GB); a VM needs none.
 			`fw=$(rpm -qa 'linux-firmware*'); [ -z "$fw" ] || rpm -e --nodeps $fw`,
-			dnfHold,
+			// Not kernel-headers: glibc-devel needs it.
+			`[ -e /etc/dnf/dnf.conf ] || printf '[main]\n' > /etc/dnf/dnf.conf`,
+			`sed -i '/^\[main\]/a excludepkgs=` + exclude + `' /etc/dnf/dnf.conf`,
 			phaseMark("clean up"), "dnf clean all",
 		}, "; ")
 	}
 }
 
-// dnfHold pins the kernel and keeps linux-firmware out (not kernel-headers: glibc-devel needs it).
-const dnfHold = `{ [ -e /etc/dnf/dnf.conf ] || printf '[main]\n' > /etc/dnf/dnf.conf; }; ` +
-	`sed -i '/^\[main\]/a excludepkgs=kernel,kernel-core,kernel-modules,kernel-modules-core,linux-firmware*' /etc/dnf/dnf.conf`
+var dracutKernel = vmKernelTool{
+	images: "/usr/lib/modules/*/vmlinuz", version: moduleVersion,
+	ready: []string{
+		"# rpm records a package once its files are there: a start may come in the",
+		"# middle of an update. (EL8 has no kernel-modules-core.)",
+		`rpm -qf "$src" >/dev/null 2>&1 || exit 0`,
+		`if rpm -q kernel-modules-core >/dev/null 2>&1 && ! rpm -q --whatprovides kernel-modules-core-uname-r --qf '[%{PROVIDENAME} %{PROVIDEVERSION}\n]' 2>/dev/null | grep -qxF "kernel-modules-core-uname-r $v"; then exit 0; fi`,
+	},
+	initrd: []string{
+		`depmod -a "$v"`,
+		"# dracut silently drops all add_drivers after a missing one (EL9 has no",
+		"# virtio_mmio).",
+		`m=; for i in ` + strings.Join(vmModules, " ") + `; do if modinfo -k "$v" "$i" >/dev/null 2>&1; then m="$m $i"; else say "kernel $v has no $i"; fi; done`,
+		`printf '%s\n' 'hostonly="no"' "add_drivers+=\" $m \"" > ` + dracutConf,
+		`ulimit -n 1024`,
+		`dracut -f "$out" "$v"`,
+	},
+}
 
-// mkinitcpio is the Arch family's kernel step: no autodetect (the build's
-// hardware is not the VM's), no kms (no GPU).
+// The mkinitcpio package's hook, turned off by a file of the same name in
+// pacman's own hook dir: it would make an image for a boot loader.
+const mkinitcpioHook = "/etc/pacman.d/hooks/90-mkinitcpio-install.hook"
+
+// pacmanKernelHook keeps the running kernel's modules (vmKernelTool.keepModules).
+var pacmanKernelHook = []string{
+	"# vmchamp (installed by vmchamp): keeps the modules of the running kernel",
+	"[Trigger]", "Operation = Upgrade", "Operation = Remove", "Type = Path", "Target = usr/lib/modules/*/vmlinuz",
+	"", "[Action]", "Description = vmchamp: keep the modules of the running kernel",
+	"When = PreTransaction", "Exec = " + VMKernelPath + " --pre",
+}
+
+// mkinitcpio is the Arch family's kernel step.
 func mkinitcpio(pkg string) func(string) string {
 	return func(string) string {
 		pacman := "pacman --disable-sandbox --noconfirm"
 		return strings.Join([]string{
-			"mkdir -p /etc/mkinitcpio.conf.d " + path.Dir(VMKernel),
+			"mkdir -p /etc/mkinitcpio.conf.d " + path.Dir(mkinitcpioHook),
 			`printf 'MODULES=(%s)\n' ` + shq.Quote(strings.Join(vmModules, " ")) + ` > /etc/mkinitcpio.conf.d/vmchamp.conf`,
+			"ln -sf /dev/null " + mkinitcpioHook,
 			phaseMark("install"), pacman + " -Syu --needed " + pkg + " mkinitcpio e2fsprogs",
-			newestKernel,
-			phaseMark("initramfs"), `mkinitcpio -k "$v" -S autodetect,kms -g ` + VMInitrd,
-			`cp "/lib/modules/$v/vmlinuz" ` + VMKernel,
-			// The package hook's images, for a boot loader.
-			"rm -f /boot/initramfs-*.img",
-			`sed -i '/^\[options\]/a IgnorePkg = ` + pkg + `' /etc/pacman.conf`,
+			phaseMark("initramfs"), vmKernelInstall(mkinitcpioKernel),
+			writeLines("/etc/pacman.d/hooks/vmchamp-kernel-pre.hook", pacmanKernelHook),
 			phaseMark("clean up"), "rm -rf /var/cache/pacman/pkg/*",
 		}, "; ")
 	}
+}
+
+// No autodetect (the build's hardware is not the VM's), no kms (no GPU).
+var mkinitcpioKernel = vmKernelTool{
+	images: "/usr/lib/modules/*/vmlinuz", version: moduleVersion, keepModules: true,
+	initrd: []string{`mkinitcpio -k "$v" -S autodetect,kms -g "$out"`},
 }
 
 // The guest networks (Distro.guestNet): DHCP on the virtio NIC only, so

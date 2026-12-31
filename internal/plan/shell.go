@@ -105,6 +105,8 @@ func repairScript(d *Distro) string {
 		`		setcap "cap_set${id}=ep" "$f" || echo "vmchamp repair: $f has neither the setuid bit nor file capabilities: rootless Podman fails" >&2`,
 		`	fi`,
 		"done",
+		"# A vm: its newest kernel, for the host's next start of it.",
+		`if [ -z "${1-}" ] && [ -x `+VMKernelPath+` ]; then `+VMKernelPath+`; fi`,
 		"exit 0",
 	)
 	return strings.Join(l, "\n") + "\n"
@@ -232,4 +234,4 @@ func shellStep(d *Distro) string {
 }
 
 // repairSetup runs RepairFile at every start.
-var repairSetup = ifRepair("")
+var repairSetup = ifRepair("--start")

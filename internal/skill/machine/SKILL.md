@@ -334,6 +334,8 @@ In both, tell the user what you need; do not work around it.
 - `sudo reboot` in the machine: the host starts it again (it rebuilds
   and replaces nothing); after `sudo poweroff` it stays off until the
   user runs `vmchamp start` on the host.
+- A vm runs a new kernel from its updates only after the user's
+  `vmchamp stop` and `vmchamp start` on the host, not after a reboot.
 - Logs of this machine: `journalctl` (`journalctl -b -p warning`,
   `systemctl --failed`); `vmchamp logs` is the host's.
 - Packages: with sudo, the distro's package manager (`sudo apt-get

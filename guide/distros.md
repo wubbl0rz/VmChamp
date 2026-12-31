@@ -59,6 +59,8 @@ manager.
   Apple Silicon does not have.
 - `alma8`: the feature `podman` works neither beside `docker` nor in a
   container machine; take `alma9` or newer.
+- `alma8` as a vm gets no kernel updates: its kernel package wants 1.7 GB of
+  firmware. The others do: [start](start.md#kernel-updates-in-a-vm).
 - `alma10`: no feature `desktop` (no X server, not even in EPEL).
 - The container backend shares the host's kernel and needs cgroup v2: a host
   with cgroup v1 is refused (boot it with

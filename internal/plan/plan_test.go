@@ -65,7 +65,7 @@ func TestBaseDockerfile(t *testing.T) {
 		t.Errorf("does not parse: %v\n%s", err, df)
 	}
 	// The vm step's apt-get clean deletes the package cache too: it is made again.
-	if vm, _ := BaseDockerfile(p, Debian, Host{}, true); !strings.Contains(vm, VMKernel) ||
+	if vm, _ := BaseDockerfile(p, Debian, Host{}, true); !strings.Contains(vm, VMKernelPath) ||
 		strings.Count(vm, "apt-get clean && apt-cache gencaches >/dev/null") != 2 {
 		t.Errorf("the vm base does not make apt's package cache again after each apt-get clean:\n%s", vm)
 	}
@@ -217,7 +217,7 @@ func TestMachineHash(t *testing.T) {
 // Pins every base's instructions: a change fails until someone decides
 // whether to bump MachineRev, then updates baseGolden.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 42, "238596c8ef90407a"
+	const rev, baseGolden = 43, "bf3aa27ec9049a23"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
@@ -321,7 +321,7 @@ func (m *setupMachine) run(mc Machine) {
 	if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
 		m.t.Fatalf("setup: %v %s", err, out)
 	}
-	if !strings.Contains(m.read("log"), "repair \n") {
+	if !strings.Contains(m.read("log"), "repair --start\n") {
 		m.t.Fatal("setup did not run the repair script")
 	}
 }

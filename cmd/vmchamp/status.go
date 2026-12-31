@@ -382,6 +382,7 @@ func (r *statusReport) facts(out io.Writer) {
 	}
 	kv("usage", u)
 	kv("disk", disk.line())
+	kv("kernel", kernelLine(engine.KernelOf(m), r.running, r.verbose))
 	if s != nil {
 		kv("features", r.setting("features"))
 		kv("mounts", mountsLine(s))
@@ -452,6 +453,9 @@ func (r *statusReport) sections() []check.Section {
 			Status: check.Warn, Label: p.Name,
 			Detail: "started by another vmchamp version: it gets the login of " + strings.Join(tools, ", ") + " after a restart", Hint: restartCmd(hereOpt(p)),
 		}}})
+	}
+	if items := kernelItems(engine.KernelOf(m)); items != nil {
+		sections = append(sections, check.Section{Title: "machine", Items: items})
 	}
 	if len(r.netItems) > 0 {
 		sections = append(sections, check.Section{Title: r.netTitle, Items: r.netItems})
