@@ -33,6 +33,8 @@ section after the version it tags).
 
 ### Fixed
 
+- An image build says `building the image: STEP`, no longer `starting its
+  container` at each step: one container runs them all.
 - A script that runs `vmchamp start` no longer hangs on a lock or a pipe that the
   machine's helpers kept open until it stopped.
 - A walk over a big directory (`du`, `find`) in a vm no longer ends in "Too many

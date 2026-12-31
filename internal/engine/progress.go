@@ -88,10 +88,11 @@ func (p *progress) start(instruction string) {
 // show puts the step on the spinner or a line. No "[2/7]": step times vary widely.
 func (p *progress) show() {
 	if p.live {
-		p.sp.Set(p.title)
+		p.sp.Set("building the image: " + p.title)
 		if p.phase == "" && p.tail == nil {
-			// The engine makes and starts the step's container first.
-			p.sp.Output("starting its container")
+			// Until the engine has the step's shell running in the build
+			// container, one for all steps.
+			p.sp.Output("starting")
 		}
 		return
 	}
@@ -148,7 +149,7 @@ func (p *progress) line(l string, stderr bool) {
 			p.show()
 		}
 		if p.live {
-			// The container runs; shown until the step prints more.
+			// Shown until the step prints more.
 			p.sp.Output("running")
 		}
 		return
