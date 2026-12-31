@@ -77,7 +77,7 @@ machine and of its ssh host (`NEW.vmchamp`). `--name NEW` names the copy; it
 goes with every form but `--save` (name it at `--from`). Without it a copy on
 this host is named like its directory, one on another host or from a file keeps
 its name. If the name is taken there, fork says so and changes nothing.
-Until its first start `-m` takes the copy by its directory, not by this name.
+`-m NEW` takes the copy by this name at once, also before its first start.
 
 ### Into a directory on this host
 

@@ -58,25 +58,36 @@ type NetTest struct {
 	Target   string      `json:"target"`
 	Query    string      `json:"query"` // the connection in words
 	Allowed  bool        `json:"allowed"`
+	Depends  bool        `json:"depends,omitempty"` // an answer depends on the address (NetAnswer.ByAddress)
 	Answers  []NetAnswer `json:"answers"`
 	Warnings []string    `json:"warnings,omitempty"`
 	Network  string      `json:"network,omitempty"`
 }
 
-// NetAnswer is one answer: allowed or denied, by which rule (nil: none
-// allows it), and if denied the rule to ask for.
+// NetOutcome is what the rules decide: allowed or denied, by which rule (nil:
+// none allows it).
+type NetOutcome struct {
+	Allowed bool     `json:"allowed"`
+	Rule    *NetRule `json:"rule,omitempty"`
+	Entry   string   `json:"entry,omitempty"`  // the group entry that took it
+	Broken  string   `json:"broken,omitempty"` // the deciding rule's group cannot be used
+}
+
+// NetAnswer is one answer, and if not allowed the rule to ask for.
 type NetAnswer struct {
-	Carries  string   `json:"carries,omitempty"` // "as HTTPS (...)" if the answers differ by it
-	Allowed  bool     `json:"allowed"`
-	Rule     *NetRule `json:"rule,omitempty"`
-	Entry    string   `json:"entry,omitempty"`    // the group entry that took it
-	Excluded []string `json:"excluded,omitempty"` // rules an exclude kept from taking it
-	Broken   string   `json:"broken,omitempty"`   // the deciding rule's group cannot be used
-	NoDNS    bool     `json:"no_dns,omitempty"`   // netd's DNS does not answer for the name
-	Ask      string   `json:"ask,omitempty"`      // the rule that would allow it
-	Group    string   `json:"group,omitempty"`    // a group the name is in
-	AskGroup string   `json:"ask_group,omitempty"`
-	Above    int      `json:"above,omitempty"` // add the rule above this deny rule
+	Carries string `json:"carries,omitempty"` // "as HTTPS (...)" if the answers differ by it
+	NetOutcome
+	// ByAddress: the answer depends on the address the name resolves to:
+	// the outcomes there are, the one without a rule last.
+	ByAddress []NetOutcome `json:"by_address,omitempty"`
+	Unless    string       `json:"unless,omitempty"`   // allowed, but not then
+	Refused   string       `json:"refused,omitempty"`  // denied whatever the rules say: why
+	Excluded  []string     `json:"excluded,omitempty"` // rules an exclude kept from taking it
+	NoDNS     bool         `json:"no_dns,omitempty"`   // netd's DNS does not answer for the name
+	Ask       string       `json:"ask,omitempty"`      // the rule that would allow it
+	Group     string       `json:"group,omitempty"`    // a group the name is in
+	AskGroup  string       `json:"ask_group,omitempty"`
+	Above     int          `json:"above,omitempty"` // add the rule above this deny rule
 }
 
 // NetBlocked is what netd refused recently, by the record on the host.
@@ -234,7 +245,11 @@ func InfoFilter(w, ew io.Writer, args []string) int {
 			return fail(err)
 		}
 		code := 0
-		if !t.Allowed {
+		switch {
+		case t.Allowed:
+		case t.Depends:
+			code = 2 // on the address, which nobody looked up
+		default:
 			code = 1
 		}
 		if asJSON {
@@ -275,7 +290,7 @@ host: they change only there (vmchamp filter).
   filter test     which rule decides a connection to <target> (a URL,
                   a name, name:port, address:port, host:port; --udp),
                   and the rule to ask for when denied; exit 0 allowed,
-                  1 denied, 2 not known
+                  1 denied, 2 not known or depends on the address
   filter blocked  what was refused lately, with the rule to ask for
   filter ask      ask the user for a rule: vmchamp-info filter ask --help
   -v              test, blocked: also each rule as the command to paste
@@ -358,24 +373,44 @@ func writeNetAnswer(b *strings.Builder, a NetAnswer, in string) {
 		fmt.Fprintf(b, "%s%s\n", in, x)
 	}
 	switch {
-	case a.Rule == nil:
-		fmt.Fprintf(b, "%sdenied: no rule allows it\n", head)
-	case a.Allowed:
-		fmt.Fprintf(b, "%sallowed by rule %d: %s · %s\n", head, a.Rule.Num, a.Rule.Text, a.Rule.Words)
+	case a.Refused != "":
+		fmt.Fprintf(b, "%sdenied: %s\n", head, a.Refused)
+	case len(a.ByAddress) > 0:
+		fmt.Fprintf(b, "%sdepends on the address the name resolves to, which is not looked up:\n", head)
+		for _, o := range a.ByAddress {
+			writeNetOutcome(b, o, in, " at any other address")
+		}
 	default:
-		fmt.Fprintf(b, "%sdenied by rule %d: %s · %s\n", head, a.Rule.Num, a.Rule.Text, a.Rule.Words)
+		writeNetOutcome(b, a.NetOutcome, head, "")
 	}
-	if a.Broken != "" {
-		fmt.Fprintf(b, "%sits group cannot be used (%s): as a deny it takes everything on its ports\n", in, a.Broken)
-	}
-	if a.Entry != "" {
-		fmt.Fprintf(b, "%sby %s\n", in, a.Entry)
+	if a.Unless != "" {
+		fmt.Fprintf(b, "%s%s\n", in, a.Unless)
 	}
 	if a.NoDNS {
 		fmt.Fprintf(b, "%sthe machine DNS does not resolve that name either: no allow rule mentions it\n", in)
 	}
 	if a.Ask != "" {
 		fmt.Fprintf(b, "%sask for: %s%s\n", in, a.Ask, askNotes(a.Group, a.AskGroup, a.Above))
+	}
+}
+
+// writeNetOutcome writes o indented by head, its details by two more; where
+// goes with a denial by no rule.
+func writeNetOutcome(b *strings.Builder, o NetOutcome, head, where string) {
+	in := head + "  "
+	switch {
+	case o.Rule == nil:
+		fmt.Fprintf(b, "%sdenied%s: no rule allows it\n", head, where)
+	case o.Allowed:
+		fmt.Fprintf(b, "%sallowed by rule %d: %s · %s\n", head, o.Rule.Num, o.Rule.Text, o.Rule.Words)
+	default:
+		fmt.Fprintf(b, "%sdenied by rule %d: %s · %s\n", head, o.Rule.Num, o.Rule.Text, o.Rule.Words)
+	}
+	if o.Broken != "" {
+		fmt.Fprintf(b, "%sits group cannot be used (%s): as a deny it takes everything on its ports\n", in, o.Broken)
+	}
+	if o.Entry != "" {
+		fmt.Fprintf(b, "%sby %s\n", in, o.Entry)
 	}
 }
 

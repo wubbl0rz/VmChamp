@@ -95,7 +95,7 @@ Without an argument, in a terminal, pick one in the filter view.`,
 	"filter test": {
 		usage: []string{"filter test [options] TARGET"},
 		about: `Show which rule decides a connection to TARGET: a URL, NAME:PORT or
-ADDRESS:PORT. Exit 0 if allowed, 1 if denied, 2 on errors.`,
+ADDRESS:PORT. Exit 0 allowed, 1 denied, 2 error or depends on the address.`,
 		opts: [][2]string{
 			{"--udp", "test a udp connection, not tcp"},
 			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},

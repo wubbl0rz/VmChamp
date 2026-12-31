@@ -96,14 +96,23 @@ func moveSource(ctx context.Context, arg string) (*project.Project, error) {
 	return withSavedName(project.At(dir))
 }
 
-// savedProject is the project whose saved settings carry name, or nil; move
-// and fork accept a project without a machine by name too.
+// savedProject is projectNamed on the engine its settings record; move and
+// fork look a name up here first.
 func savedProject(name string) *project.Project {
+	p := projectNamed(name)
+	if p != nil {
+		useSavedEngine(p)
+	}
+	return p
+}
+
+// projectNamed is the project whose saved settings carry name, with or
+// without a machine, or nil.
+func projectNamed(name string) *project.Project {
 	for _, n := range savedNames() {
-		if n.name == name && filepath.IsAbs(n.owner) && project.At(n.owner).Key() == strings.TrimSuffix(filepath.Base(n.path), project.SettingsExt) {
+		if n.name == name && n.ofProject() {
 			p := project.At(n.owner)
 			p.Name = n.name
-			useSavedEngine(p)
 			return p
 		}
 	}
@@ -305,8 +314,7 @@ func goneProjects(dir string) []goneProject {
 	var out []goneProject
 	for _, n := range savedNames() {
 		old := n.owner
-		if !filepath.IsAbs(old) || old == dir ||
-			project.At(old).Key() != strings.TrimSuffix(filepath.Base(n.path), project.SettingsExt) {
+		if !n.ofProject() || old == dir {
 			continue
 		}
 		if _, err := os.Lstat(old); !errors.Is(err, fs.ErrNotExist) {

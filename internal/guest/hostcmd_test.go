@@ -30,7 +30,7 @@ vmchamp filter add -m myapp "allow name/https @pypi:@https"
 	}
 	// Allowed: nothing to paste; without -v: no command.
 	b.Reset()
-	WriteNetTest(&b, &NetTest{Target: "x", Allowed: true, Answers: []NetAnswer{{Allowed: true, Rule: &NetRule{Num: 1}}}}, true)
+	WriteNetTest(&b, &NetTest{Target: "x", Allowed: true, Answers: []NetAnswer{{NetOutcome: NetOutcome{Allowed: true, Rule: &NetRule{Num: 1}}}}}, true)
 	if strings.Contains(b.String(), "vmchamp filter add") {
 		t.Errorf("allowed:\n%s", b.String())
 	}

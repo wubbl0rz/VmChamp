@@ -196,20 +196,20 @@ func TestFilterTest(t *testing.T) {
 	os.MkdirAll(filepath.Dir(path), 0o755)
 	writeGlobalGroups(t, "group @office\n  include 10.10.0.0/16\n  exclude 10.10.5.0/24\n")
 	os.WriteFile(path, []byte("allow ip/tcp @office:@allports\nallow name/http @debian:@http\nallow ip/tcp github.com:@ssh\nallow name/https httpbin.org:8443\n"), 0o600)
-	run := func(arg string, allow bool, want ...string) {
+	run := func(arg string, wantCode int, want ...string) {
 		t.Helper()
 		q, err := testQuery(arg, false)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var out strings.Builder
-		allowed, err := filterTest(context.Background(), p, &out, arg, q)
+		code, err := filterTest(context.Background(), p, &out, arg, q)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Exit 0 if any shown answer allows it, else 1.
-		if allowed != allow {
-			t.Errorf("%s: allowed %t, want %t:\n%s", arg, allowed, allow, out.String())
+		// 0 if any shown answer allows it, 2 if one depends, else 1.
+		if code != wantCode {
+			t.Errorf("%s: exit %d, want %d:\n%s", arg, code, wantCode, out.String())
 		}
 		for _, w := range want {
 			if !strings.Contains(out.String(), w) {
@@ -217,14 +217,32 @@ func TestFilterTest(t *testing.T) {
 			}
 		}
 	}
-	run("10.10.6.1:22", true, "allowed by rule 1 (line 1): allow ip/tcp @office:@allports", "by @office's entry 10.10.0.0/16")
-	run("10.10.5.1:22", false, "rule 1 (allow ip/tcp @office:@allports) would take it by @office's entry 10.10.0.0/16, but exclude 10.10.5.0/24 takes it out",
+	run("10.10.6.1:22", 0, "allowed by rule 1 (line 1): allow ip/tcp @office:@allports", "by @office's entry 10.10.0.0/16")
+	run("10.10.5.1:22", 1, "rule 1 (allow ip/tcp @office:@allports) would take it by @office's entry 10.10.0.0/16, but exclude 10.10.5.0/24 takes it out",
 		"denied: no rule allows it", "to allow it: vmchamp filter add allow ip/tcp 10.10.5.1/32:@ssh")
-	run("http://deb.debian.org/x", true, "allowed by rule 2", "by @debian's entry deb.debian.org")
-	run("https://deb.debian.org", false, "denied", "vmchamp filter add allow name/https deb.debian.org:@https", "to allow it: vmchamp filter add allow name/https deb.debian.org:@https", "deb.debian.org is in @debian: vmchamp filter add allow name/https @debian:@https")
-	run("github.com:22", true, "github.com:22: tcp to github.com:22, no name to check (as ssh or a database; for HTTPS: https://github.com:22)", "allowed by rule 3", "the addresses netd hands out for github.com")
-	run("httpbin.org:9999", false, "denied: no rule allows it")
-	run("httpbin.org:8443", true, "the answer depends on what it carries", "  as HTTPS (TLS server name httpbin.org):\n    allowed by rule 4", "  without a name (ssh, a database …):\n    denied: no rule allows it")
+	run("http://deb.debian.org/x", 0, "allowed by rule 2", "by @debian's entry deb.debian.org")
+	run("https://deb.debian.org", 2, "allowed by rule 1", "denied at any other address", "to allow it at every address: vmchamp filter add allow name/https deb.debian.org:@https", "deb.debian.org is in @debian: vmchamp filter add allow name/https @debian:@https")
+	run("github.com:22", 0, "github.com:22: tcp to github.com:22, no name to check (as ssh or a database; for HTTPS: https://github.com:22)", "allowed by rule 3", "the addresses netd hands out for github.com")
+	run("httpbin.org:9999", 2, "allowed by rule 1", "denied at any other address: no rule allows it")
+	run("https://nothing.example", 1, "denied: no rule allows it", "the machine cannot look up nothing.example either", "to allow it: vmchamp filter add allow name/https nothing.example:@https")
+	run("httpbin.org:8443", 0, "the answer depends on what it carries", "  as HTTPS (TLS server name httpbin.org):\n    allowed by rule 4", "  without a name (ssh, a database …):\n    depends on the address", "\n      denied at any other address: no rule allows it")
+
+	// Rules for addresses: a name goes by those it may resolve to.
+	os.WriteFile(path, []byte("deny ip/tcp 9.9.9.0/24:@allports\nallow ip/tcp @internet:@allports\nallow ip/tcp 127.0.0.0/8:@allports\n"), 0o600)
+	run("https://example.org", 2, "example.org:443\ndepends on the address example.org resolves to, which is not looked up:\n  denied by rule 1 (line 1): deny ip/tcp 9.9.9.0/24:@allports",
+		"\n  allowed by rule 2 (line 2): allow ip/tcp @internet:@allports", "for one address: vmchamp filter test ADDRESS:443",
+		"to allow it at every address: vmchamp filter add --at 1 allow name/https example.org:@https")
+	os.WriteFile(path, []byte("allow ip/tcp @internet:@allports\n"), 0o600)
+	run("https://example.org", 0, "\nallowed by rule 1 (line 1): allow ip/tcp @internet:@allports", "not if it resolves to an address of the host, or to a private one no ip/ rule allows")
+	run("example.org:22", 0, "allowed by rule 1")
+	os.WriteFile(path, []byte("allow name/http example.org:@http\nallow ip/tcp 9.9.9.0/24:@allports\n"), 0o600)
+	run("https://example.org", 2, "\n  allowed by rule 2", "\n  denied at any other address: no rule allows it", "to allow it at every address: vmchamp filter add allow name/https example.org:@https")
+	// An address of the host: only @host reaches it.
+	as := egress.HostAddrs()
+	if i := slices.IndexFunc(as, func(a netip.Addr) bool { return a.Is4() && !a.IsLoopback() }); i >= 0 {
+		os.WriteFile(path, []byte("allow ip/tcp 0.0.0.0/0:@allports\n"), 0o600)
+		run(as[i].String()+":22", 1, "denied: an address of the host", "to allow it: vmchamp filter add allow ip/tcp @host:@ssh")
+	}
 }
 
 // The blocked record names the group a host is in, with its rule.

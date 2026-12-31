@@ -78,10 +78,14 @@ func nestedEmulatedWhy(a string) string {
 	return "no nested: an emulated " + a + " vm has no KVM inside (take nested off)"
 }
 
+// EmulatedSlower is how much slower an emulated machine is at CPU work, as
+// measured on an AMD host (guide/setup.md says it too).
+const EmulatedSlower = "20-30x slower"
+
 // archNote is the form's note of the arch row.
 func (s *Settings) archNote() string {
 	if s.Emulated() {
-		return "emulated, ~40x slower: for testing builds"
+		return "emulated, " + EmulatedSlower + ": for testing builds"
 	}
 	return "the host's"
 }

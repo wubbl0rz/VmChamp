@@ -199,19 +199,25 @@ func (p *internet) refuse(a netip.Addr) string {
 // hostAddr is why a is refused as one of the host's addresses ("": it
 // is not).
 func (p *internet) hostAddr(a netip.Addr) string {
+	host, err := p.list()
+	if err != nil {
+		return fmt.Sprintf("unchecked, the host's addresses cannot be listed: %v", err)
+	}
+	if slices.Contains(host, a) {
+		return "an address of this host"
+	}
+	return ""
+}
+
+// list is the host's addresses, read at most once per hostEvery.
+func (p *internet) list() ([]netip.Addr, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if now := time.Now(); p.at.IsZero() || now.Sub(p.at) >= hostEvery {
 		p.at = now
 		p.host, p.err = p.addrs()
 	}
-	if p.err != nil {
-		return fmt.Sprintf("unchecked, the host's addresses cannot be listed: %v", p.err)
-	}
-	if slices.Contains(p.host, a) {
-		return "an address of this host"
-	}
-	return ""
+	return p.host, p.err
 }
 
 func (p *internet) VetAddr(ap netip.AddrPort, proto string) error {
