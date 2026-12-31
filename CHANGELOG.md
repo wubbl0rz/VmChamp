@@ -37,6 +37,8 @@ section after the version it tags).
 
 - `vmchamp stop` of a vm with a desktop (Plasma) could take 60 seconds and end
   it hard; a vm now shuts down whatever runs in it. More: guide/stop.md.
+- `vmchamp rm` of a running vm no longer waits for its shutdown; what was written
+  to `/work` and the mounts stays.
 - Security (Linux, since beta.4): a GPU machine (setting `gpu`) could write out
   of bounds in its QEMU on the host; virglrenderer gets upstream's fixes.
 - Security (since beta.4): a machine could write past the memory of the VNC

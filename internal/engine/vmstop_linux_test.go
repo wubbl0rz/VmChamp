@@ -108,6 +108,8 @@ func TestStopJobs(t *testing.T) {
 		{"one", job("", "User Manager for UID 1000") + job("", "User Manager for UID 1000"), []string{"User Manager for UID 1000"}},
 		{"now only the last", job("(1 of 2) ", "Docker") + job("(2 of 2) ", "User Manager for UID 1000") + job("", "Docker"), []string{"Docker"}},
 		{"two", job("(1 of 2) ", "Docker") + job("(2 of 2) ", "PostgreSQL (main)"), []string{"PostgreSQL (main)", "Docker"}},
+		{"systemd 257", "\r\x1b[K[ \x1b[0;31m*\x1b[0;1;31m*\x1b[0m\x1b[0;31m*  \x1b[0m] Job stubborn.service/stop running (1min 1s / 1min 29s)", []string{"stubborn.service"}},
+		{"systemd 257, two", "\r[*] (1 of 2) Job a.service/stop running (8s / 45s)\r[*] (2 of 2) Job user@1000.service/stop running (9s / 20s)", []string{"user@1000.service", "a.service"}},
 		{"a machine's escapes", job("", "x\x1b]0;hi\x07y"), []string{"xy"}},
 	} {
 		f := filepath.Join(t.TempDir(), "console.log")

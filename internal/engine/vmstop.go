@@ -145,10 +145,11 @@ func guestSync(ctx context.Context, t *SSHTarget) error {
 	return SSHRun(ctx, t, SSHRunOptions{ExecOptions: ExecOptions{Command: []string{"sh", "-c", syncScript}, Stdout: io.Discard, Stderr: io.Discard}})
 }
 
-// stopJobRE is systemd's line on the console while it waits for a unit to end,
-// "[ *** ] (1 of 2) A stop job is running for NAME (20s / 1min 30s)": with
-// several it shows one after the other.
-var stopJobRE = regexp.MustCompile(`(?:\(\d+ of (\d+)\) )?A stop job is running for ([^\r\n]+?) \(\d`)
+// stopJobRE is systemd's line on the console while it waits for a unit to end:
+// "[ *** ] (1 of 2) Job NAME.service/stop running (20s / 1min 30s)", in older
+// ones "A stop job is running for DESCRIPTION (20s / 1min 30s)". With several
+// it shows one after the other.
+var stopJobRE = regexp.MustCompile(`(?:\(\d+ of (\d+)\) )?(?:A stop job is running for ([^\r\n]+?)|Job ([^\s/]+)/stop running) \(\d`)
 
 // stopJobs are the units the console log file path says systemd waited for
 // last, as the machine wrote them.
@@ -164,7 +165,7 @@ func stopJobs(path string) []string {
 			n, _ = strconv.Atoi(m[1])
 			n = min(max(n, 1), 3)
 		}
-		if job := ui.Clean(m[2]); job != "" && !slices.Contains(jobs, job) {
+		if job := ui.Clean(m[2] + m[3]); job != "" && !slices.Contains(jobs, job) {
 			jobs = append(jobs, job)
 		}
 		if len(jobs) == n {

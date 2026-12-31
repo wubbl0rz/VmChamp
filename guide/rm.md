@@ -34,6 +34,9 @@ with `vmchamp mounts open` are closed first. The base image stays: other
 projects share it. With several names, rm first checks them all; if one is
 unknown, it removes nothing.
 
+A running vm is not shut down first: it writes out what it holds for `/work` and
+the mounts, then ends at once. Programs in it get no chance to save.
+
 ### When it asks
 
 rm asks when there is a machine or a home, when the name is not the project
