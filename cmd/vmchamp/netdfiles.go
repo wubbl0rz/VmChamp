@@ -31,6 +31,8 @@ type netdCopies struct {
 	dir, conf string
 	real      string // the rules file
 	seen      map[string]*netdCopy
+	stale     error // of the last sync: a copy that could not be renewed
+	failed    error // of the last sync: one that could not be removed either
 }
 
 // netdCopy is what is known of an original and its copy.
@@ -54,7 +56,9 @@ func newNetdCopies(dir, rules string) (*netdCopies, error) {
 			return nil, err
 		}
 	}
-	f.sync()
+	if err := f.sync(); err != nil {
+		return nil, err
+	}
 	f.copy(blocks.Path(rules))
 	return f, nil
 }
@@ -72,8 +76,21 @@ func (f *netdCopies) at(path string) string {
 // realPaths is the log line s with the originals' paths.
 func (f *netdCopies) realPaths(s string) string { return strings.ReplaceAll(s, f.dir, f.conf) }
 
-// sync brings the copies up to date.
-func (f *netdCopies) sync() {
+// sync brings the copies up to date. When one cannot be renewed (a full disk;
+// stale says why), the copy of the rules goes, so that no old rule and no rule
+// of an old group lives on: without it nothing is allowed. An error: it could
+// not even be removed.
+func (f *netdCopies) sync() error {
+	f.stale, f.failed = nil, nil
+	f.syncAll()
+	if c := f.seen[f.real]; f.stale != nil && c != nil && c.state != "gone" {
+		*c = netdCopy{}
+		f.drop(f.rules(), c)
+	}
+	return f.failed
+}
+
+func (f *netdCopies) syncAll() {
 	f.copy(f.real)
 	f.copy(project.GroupsFileOfRules(f.real))
 	f.features(project.FeaturesDirOfRules(f.real))
@@ -119,8 +136,8 @@ func (f *netdCopies) copy(path string) {
 	fi, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		if c.state != "gone" {
-			os.Remove(to)
 			*c = netdCopy{state: "gone"}
+			f.drop(to, c)
 		}
 		return
 	}
@@ -159,7 +176,18 @@ func (f *netdCopies) copy(path string) {
 		err = os.Rename(tmp, to)
 	}
 	if err != nil {
-		c.state = "" // again at the next look
+		f.stale = err
+		os.Remove(tmp)
+		*c = netdCopy{} // again at the next look
+		f.drop(to, c)
+	}
+}
+
+// drop removes the copy to of c.
+func (f *netdCopies) drop(to string, c *netdCopy) {
+	if err := os.Remove(to); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		c.state = ""
+		f.failed = err
 	}
 }
 

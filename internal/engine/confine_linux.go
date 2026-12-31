@@ -294,21 +294,47 @@ func seccompDeny(p ConfineProfile) error {
 
 // noExecDenied are the calls NoExec takes from a program that runs already:
 // Confine's own filter cannot, its exec comes after it. The signals: Landlock
-// below ABI 6 does not limit them (the Go runtime uses tgkill on itself).
-var noExecDenied = []uint32{
+// below ABI 6 does not limit them. What changes a file's mode, owner, times
+// or attributes: Landlock limits none of it, so ~/.ssh could be opened to
+// everyone. noExecArchDenied are those only some archs have.
+var noExecDenied = append([]uint32{
 	unix.SYS_EXECVE, unix.SYS_EXECVEAT,
 	unix.SYS_KILL, unix.SYS_TKILL, unix.SYS_PIDFD_SEND_SIGNAL, unix.SYS_RT_SIGQUEUEINFO, unix.SYS_RT_TGSIGQUEUEINFO,
-}
+	unix.SYS_FCHMOD, unix.SYS_FCHMODAT, unix.SYS_FCHMODAT2, unix.SYS_FCHOWN, unix.SYS_FCHOWNAT, unix.SYS_UTIMENSAT,
+	unix.SYS_SETXATTR, unix.SYS_LSETXATTR, unix.SYS_FSETXATTR, unix.SYS_SETXATTRAT,
+	unix.SYS_REMOVEXATTR, unix.SYS_LREMOVEXATTR, unix.SYS_FREMOVEXATTR, unix.SYS_REMOVEXATTRAT, unix.SYS_FILE_SETATTR,
+}, noExecArchDenied...)
 
-// NoExec takes exec and signals to other processes from this process, all
-// its threads, for good (a second seccomp filter; Confine set no_new_privs).
-func NoExec() error {
+// noExecFilter is NoExec's filter for the process pid: tgkill only at itself
+// (the Go runtime's), prlimit64 only of itself, clone only of threads (a
+// forked process would outlive the one its keeper ends).
+func noExecFilter(pid uint32) []unix.SockFilter {
 	f := []unix.SockFilter{{Code: bpfLdAbs, K: seccompNr}}
+	for _, c := range []struct {
+		nr   uint32
+		test unix.SockFilter // of args[0]; Jt: allowed
+	}{
+		{unix.SYS_TGKILL, unix.SockFilter{Code: bpfJeq, K: pid, Jt: 1}},
+		{unix.SYS_CLONE, unix.SockFilter{Code: bpfJset, K: unix.CLONE_THREAD, Jt: 1}},
+		{unix.SYS_PRLIMIT64, unix.SockFilter{Code: bpfJeq, K: 0, Jt: 1}},
+	} {
+		f = append(f, unix.SockFilter{Code: bpfJeq, K: c.nr, Jf: 4},
+			unix.SockFilter{Code: bpfLdAbs, K: seccompA0}, c.test,
+			unix.SockFilter{Code: bpfRet, K: unix.SECCOMP_RET_ERRNO | uint32(unix.EPERM)},
+			unix.SockFilter{Code: bpfRet, K: unix.SECCOMP_RET_ALLOW})
+	}
 	for i, nr := range noExecDenied {
 		f = append(f, unix.SockFilter{Code: bpfJeq, K: nr, Jt: uint8(len(noExecDenied) - i)})
 	}
-	f = append(f, unix.SockFilter{Code: bpfRet, K: unix.SECCOMP_RET_ALLOW},
+	return append(f, unix.SockFilter{Code: bpfRet, K: unix.SECCOMP_RET_ALLOW},
 		unix.SockFilter{Code: bpfRet, K: unix.SECCOMP_RET_ERRNO | uint32(unix.EPERM)})
+}
+
+// NoExec takes exec, new processes, signals to other processes and changes to
+// files' modes from this process, all its threads, for good (a second seccomp
+// filter; Confine set no_new_privs).
+func NoExec() error {
+	f := noExecFilter(uint32(os.Getpid()))
 	prog := unix.SockFprog{Len: uint16(len(f)), Filter: &f[0]}
 	r, _, e := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, unix.SECCOMP_FILTER_FLAG_TSYNC, uintptr(unsafe.Pointer(&prog)))
 	if e != 0 {

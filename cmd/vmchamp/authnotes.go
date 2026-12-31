@@ -32,7 +32,7 @@ const claudeNotes, codexNotes loginNotes = "claude", "codex"
 func (n loginNotes) marksDir() (string, error) { return claudeNoteFile(string(n) + "-machines") }
 
 func (n loginNotes) markFile(vm string) (string, error) {
-	if vm == "" || vm != filepath.Base(vm) || strings.HasPrefix(vm, ".") {
+	if vm == "" || vm != filepath.Base(vm) || vm == "/" || strings.HasPrefix(vm, ".") {
 		return "", fmt.Errorf("no machine name: %q", vm)
 	}
 	dir, err := n.marksDir()

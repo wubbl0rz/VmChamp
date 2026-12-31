@@ -258,7 +258,7 @@ func FuzzAuthNotes(f *testing.F) {
 	} {
 		f.Add([]byte(s), "vmchamp-x")
 	}
-	for _, vm := range []string{"", ".", "..", "../x", "a/b", "/abs", ".hidden", "a\x00b", "vmchamp-x\n"} {
+	for _, vm := range []string{"", ".", "..", "../x", "a/b", "/", "/abs", ".hidden", "a\x00b", "vmchamp-x\n"} {
 		f.Add([]byte(`{"got":"2026-12-14T10:11:12Z","own":true}`), vm)
 	}
 	oldColor := ui.SetColor(false)
