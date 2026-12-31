@@ -500,3 +500,70 @@ func TestForkDirMountsLeft(t *testing.T) {
 		t.Errorf("start of the copy: %v %v", ms, err)
 	}
 }
+
+// A copy with a name of its own is found by it before its first start: by
+// target, so by every command's -m, and by Tab; a machine of that name wins,
+// a directory of that name does not.
+func TestForkNamedTarget(t *testing.T) {
+	e, _ := localFork(t, "")
+	ctx := t.Context()
+	if out, err := runFork(t, "--yes", "-m", "app", "--name", "two", "copy"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	dir := filepath.Join(e.home, "src/copy")
+	is := func(what, arg, want string) {
+		t.Helper()
+		if p, err := target(ctx, arg); err != nil || p.Dir != want || want == dir && p.Name != "two" {
+			t.Errorf("%s: target(%q) = %+v, %v; want %s", what, arg, p, err, want)
+		}
+	}
+	is("by name", "two", dir)
+	is("by directory", "./copy", dir)
+	// Its exit code is the engine's here: there is none.
+	if out, stderr, _ := runMain(t, "status", "-m", "two"); !strings.HasPrefix(out, "two  ") {
+		t.Errorf("status -m two:\n%s%s", out, stderr)
+	}
+	words := func(scratch bool, cur string) string {
+		var b strings.Builder
+		machinesComplete(ctx, &b, []string{"-m", cur}, scratch)
+		return b.String()
+	}
+	if got := words(false, "tw"); got != "two\tno machine yet · ~/src/copy\n" && got != "two\tsettings saved · ~/src/copy\n" {
+		t.Errorf("Tab after -m tw: %q", got)
+	}
+	if got := words(true, "tw"); got != "" {
+		t.Errorf("Tab after scratch -m tw: %q", got)
+	}
+	// A directory of that name in the current one.
+	other := filepath.Join(e.home, "src/two")
+	if err := os.Mkdir(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	is("a directory too", "two", dir)
+	is("the directory", "./two", other)
+	// The directory's own project saved under the same name.
+	saveAs(t, &project.Project{Dir: other, Name: "two"})
+	is("two projects of one name", "two", other)
+	// Its directory is gone: Tab does not offer it, rm still finds it.
+	if err := os.RemoveAll(other); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := words(false, "tw"); strings.Contains(got, "two") {
+		t.Errorf("Tab offers a project without its directory: %q", got)
+	}
+	if p, err := target(ctx, "two"); err != nil || p.Name != "two" {
+		t.Errorf("without its directory: %+v, %v", p, err)
+	}
+}
+
+// The machine of a name wins over the saved settings of another project.
+func TestTargetMachineWins(t *testing.T) {
+	e := fakeProject(t)
+	saveAs(t, &project.Project{Dir: "/x/other", Name: e.p.Name})
+	if p, err := target(e.ctx, e.p.Name); err != nil || p.Dir != e.p.Dir {
+		t.Errorf("target = %+v, %v; want the machine's project %s", p, err, e.p.Dir)
+	}
+}

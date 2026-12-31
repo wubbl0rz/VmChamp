@@ -526,7 +526,7 @@ func (rs *Rules) SharedHosts() []SharedHost {
 }
 
 // Query is what Explain is asked about: a connection by Proto ("tcp", "udp",
-// "icmp") to Name (its addresses taken as handed out by netd's DNS; "": none)
+// "icmp") to Name (at any address netd's DNS may hand out for it; "": none)
 // or Addr (invalid: none; 127.0.0.1: @host) at Port, carrying Name as Carries
 // (WhatTLS, WhatHTTP; "": no name, as ssh).
 type Query struct {
@@ -545,8 +545,8 @@ type Exclusion struct {
 	Exclude string // the exclude that took it out again
 }
 
-// Explanation is what the rules say of a Query.
-type Explanation struct {
+// Outcome is what the rules decide for a connection.
+type Outcome struct {
 	Allowed bool
 	// Rule is the line that decides (nil: none matched, denied); Entry
 	// the entry of its group that took the target ("": no group, or
@@ -556,15 +556,62 @@ type Explanation struct {
 	// Broken: Rule is a deny with a broken group (Rule.Broken), which
 	// takes everything.
 	Broken bool
+}
+
+// Explanation is what the rules say of a Query.
+type Explanation struct {
+	Outcome
 	// Excluded are the rules above Rule an exclude kept from matching.
 	Excluded []Exclusion
 	// Resolves: netd's DNS answers for Name (Rules.Resolves); a name it
 	// does not answer is not reached by name at all.
 	Resolves bool
+	// ByAddr: the answer depends on the address Name resolves to, which
+	// Explain does not look up: the outcomes there are, by rule, the one
+	// without a rule last. Allowed is false then and Rule nil. Allowed for
+	// a Name holds for the addresses on the internet: Filter.Answer leaves
+	// out the host's, and private ones that no ip/ rule allows.
+	ByAddr []Outcome
+	// Refused is why netd refuses the connection whatever the rules say:
+	// Addr is one of the host's own ("": it does not).
+	Refused string
 }
 
+// Depends tells whether the answer depends on the address the name
+// resolves to (ByAddr).
+func (e Explanation) Depends() bool { return len(e.ByAddr) > 0 }
+
+// Outcomes are ByAddr, or the one there is.
+func (e Explanation) Outcomes() []Outcome {
+	if e.Depends() {
+		return e.ByAddr
+	}
+	return []Outcome{e.Outcome}
+}
+
+// Same tells whether o gives the same answer as e, by the same rules.
+func (e Explanation) Same(o Explanation) bool {
+	return slices.EqualFunc(e.Outcomes(), o.Outcomes(), func(a, b Outcome) bool {
+		return a.Allowed == b.Allowed && a.ref() == b.ref()
+	})
+}
+
+// ref is the number of o's rule, 0 for none.
+func (o Outcome) ref() int {
+	if o.Rule == nil {
+		return 0
+	}
+	return o.Rule.Num
+}
+
+// explainHost are the host's addresses for Explain, as Filter has them; a
+// var for tests.
+var explainHost = &internet{addrs: hostAddrs}
+
 // Explain says which rule decides q and why, with lan the host's
-// networks (@lan): the core of vmchamp filter test.
+// networks (@lan): the core of vmchamp filter test. It says what Filter
+// does, so allowed for a name only if netd lets q through at every address on
+// the internet its DNS may hand out for it; no name is looked up.
 func (rs *Rules) Explain(q Query, lan []netip.Prefix) Explanation {
 	var e Explanation
 	fl := flow{proto: protoOf(q.Proto), addr: q.Addr.Unmap(), port: q.Port, peeked: true}
@@ -578,12 +625,144 @@ func (rs *Rules) Explain(q Query, lan []netip.Prefix) Explanation {
 			fl.carried, fl.name = HTTP, n
 		}
 	}
-	v, st := walk(rs, fl, func() []netip.Prefix { return lan }, func(*Rule) {}, func(s step) {
-		e.Excluded = append(e.Excluded, Exclusion{*s.rule, s.entry, s.excl})
+	if fl.addr.IsValid() && !fl.addr.IsLoopback() {
+		if e.Refused = explainHost.hostAddr(fl.addr); e.Refused != "" {
+			return e
+		}
+	}
+	lanOf := func() []netip.Prefix { return lan }
+	at := func(a netip.Addr) (o Outcome, ex []Exclusion) {
+		fl.addr = a
+		v, st := walk(rs, fl, lanOf, func(*Rule) {}, func(s step) {
+			ex = append(ex, Exclusion{*s.rule, s.entry, s.excl})
+		})
+		return Outcome{Allowed: v == vAllow, Rule: st.rule, Entry: st.entry, Broken: st.rule != nil && st.rule.tgt.broken()}, ex
+	}
+	if fl.addr.IsValid() || !e.Resolves {
+		e.Outcome, e.Excluded = at(fl.addr)
+		return e
+	}
+	// A name: every address its DNS answer may have, a range the rules
+	// treat alike at a time.
+	type outcome struct {
+		Outcome
+		ex   []Exclusion
+		size uint64 // addresses on the internet
+	}
+	var outs []outcome
+	var yes, no, special bool // on the internet: some allowed, some denied; elsewhere: some allowed
+	for _, r := range rs.answerRanges(fl, lan) {
+		o, ex := at(r.first)
+		i := slices.IndexFunc(outs, func(x outcome) bool { return x.ref() == o.ref() })
+		if i < 0 {
+			outs, i = append(outs, outcome{Outcome: o, ex: ex}), len(outs)
+		}
+		if r.special {
+			special = special || o.Allowed
+			continue
+		}
+		outs[i].size += r.size
+		yes, no = yes || o.Allowed, no || !o.Allowed
+	}
+	if len(outs) == 0 {
+		// The host's addresses cannot be listed: netd refuses all.
+		e.Refused = explainHost.hostAddr(numAddr(1 << 24))
+		return e
+	}
+	if !no || !yes && !special {
+		// One answer: by the rule that takes most addresses.
+		most := slices.MaxFunc(outs, func(a, b outcome) int { return cmp.Compare(a.size, b.size) })
+		e.Outcome, e.Excluded = most.Outcome, most.ex
+		return e
+	}
+	slices.SortFunc(outs, func(a, b outcome) int {
+		// 0 (no rule) wraps round to the last place.
+		return cmp.Compare(uint(a.ref())-1, uint(b.ref())-1)
 	})
-	e.Allowed, e.Rule, e.Entry = v == vAllow, st.rule, st.entry
-	e.Broken = st.rule != nil && st.rule.tgt.broken()
+	for _, o := range outs {
+		e.ByAddr = append(e.ByAddr, o.Outcome)
+	}
 	return e
+}
+
+// addrRange is a run of addresses, by its first; special: not on the
+// internet (Special).
+type addrRange struct {
+	first   netip.Addr
+	size    uint64
+	special bool
+}
+
+// answerRanges are the addresses netd's DNS may hand out (Filter.Answer:
+// not the host's, nor Special ones no ip/ allow opens), in ranges in which
+// every rule that applies to fl takes all addresses or none; a single one if
+// no rule for fl goes by the address.
+func (rs *Rules) answerRanges(fl flow, lan []netip.Prefix) []addrRange {
+	all := rs.active()
+	byAddr := slices.ContainsFunc(all, func(r Rule) bool {
+		return r.Kind == KindIP && r.tgt.isAddr() && !r.tgt.isHost() && r.applies(fl.proto, fl.port)
+	})
+	cuts := []uint64{0, 1 << 32}
+	cut := func(ps ...netip.Prefix) {
+		for _, p := range ps {
+			if p.Addr().Is4() {
+				first := uint64(addrNum(p.Masked().Addr()))
+				cuts = append(cuts, first, first+1<<(32-p.Bits()))
+			}
+		}
+	}
+	for _, s := range internetExcludes {
+		cut(netip.MustParsePrefix(s))
+	}
+	cut(reserved...)
+	cut(documentation...)
+	for i := range all {
+		r := &all[i]
+		if !byAddr || r.Kind != KindIP || !r.tgt.isAddr() || r.tgt.broken() || r.tgt.isHost() {
+			continue
+		}
+		// Of a rule for other flows only what it opens for answers counts.
+		if !r.Allow && !r.applies(fl.proto, fl.port) {
+			continue
+		}
+		if r.tgt.dynamic() {
+			cut(lan...)
+			continue
+		}
+		in, ex := r.tgt.nets()
+		cut(in...)
+		cut(ex...)
+	}
+	host, _ := explainHost.list()
+	for _, a := range host {
+		if a.Is4() {
+			cut(netip.PrefixFrom(a, 32))
+		}
+	}
+	slices.Sort(cuts)
+	cuts = slices.Compact(cuts)
+	var out []addrRange
+	for i, c := range cuts[:len(cuts)-1] {
+		a := numAddr(uint32(c))
+		special := Special(a) != ""
+		if a.IsLoopback() || explainHost.hostAddr(a) != "" || special && !(byAddr && rs.Opens(a, lan)) {
+			continue
+		}
+		out = append(out, addrRange{a, cuts[i+1] - c, special})
+		if !byAddr {
+			break
+		}
+	}
+	return out
+}
+
+func addrNum(a netip.Addr) uint32 {
+	b := a.As4()
+	return uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])
+}
+
+func numAddr(v uint32) netip.Addr {
+	return netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)})
 }
 
 // SuggestionQuery is the flow a suggested rule (Suggest) would allow, to ask

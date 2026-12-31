@@ -179,7 +179,7 @@ func TestNetViewForMachine(t *testing.T) {
 	}
 	p := home + "/.config/vmchamp/features/x"
 	rules := &guest.NetRules{Warnings: []string{"your features (" + p + ") has errors"}}
-	test := &guest.NetTest{Warnings: []string{p + ":3: bad"}, Answers: []guest.NetAnswer{{Broken: "its group cannot be read: open " + p + ": denied"}}}
+	test := &guest.NetTest{Warnings: []string{p + ":3: bad"}, Answers: []guest.NetAnswer{{NetOutcome: guest.NetOutcome{Broken: "its group cannot be read: open " + p + ": denied"}}}}
 	blocked := &guest.NetBlocked{Warnings: []string{"in " + p}}
 	for _, v := range []any{rules, test, blocked} {
 		forMachine(v)

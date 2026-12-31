@@ -190,7 +190,8 @@ rules):
 
 `filter test` takes a URL, a name, `name:port`, `address:port` or
 `host:port` (`--udp` for udp); it exits 0 if allowed, 1 if denied, 2 if
-it cannot tell (not connected to the host: the user runs `vmchamp start`). When denied
+it cannot tell (not connected to the host: the user runs `vmchamp start`; or
+it depends on the address the name resolves to, and it says so). When denied
 it says `ask for: <rule>` and, if the name is in a group, the group's
 rule. With `-v`, `filter test` and `filter blocked` also print each rule
 as the host command, alone on its line, to hand the user to paste (it

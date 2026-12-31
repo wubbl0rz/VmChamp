@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
+	"slices"
 	"strings"
 )
 
@@ -43,14 +44,15 @@ func (rs *Rules) HiddenTakes(q Query, lan []netip.Prefix) []HiddenTake {
 	}
 	var out []HiddenTake
 	for _, h := range hs {
-		a := rs.unhidden(h).Explain(q, lan)
-		if a.Rule == nil || a.Broken || (a.Rule.Target != h.Group.Name && a.Rule.Ports != h.Group.Name) {
-			continue
+		for _, a := range rs.unhidden(h).Explain(q, lan).Outcomes() {
+			if a.Rule == nil || a.Broken || (a.Rule.Target != h.Group.Name && a.Rule.Ports != h.Group.Name) {
+				continue
+			}
+			if slices.ContainsFunc(e.Outcomes(), func(o Outcome) bool { return o.ref() == a.ref() }) {
+				continue // the same rule decides: the user's group took it too
+			}
+			out = append(out, HiddenTake{Hidden: h, Rule: *a.Rule, Target: target})
 		}
-		if e.Rule != nil && e.Rule.Ref() == a.Rule.Ref() {
-			continue // the same rule decides: the user's group took it too
-		}
-		out = append(out, HiddenTake{Hidden: h, Rule: *a.Rule, Target: target})
 	}
 	return out
 }

@@ -128,8 +128,8 @@ func TestWriteNetTest(t *testing.T) {
 	r := &NetRule{Num: 1, Text: "allow name/https example.com:@https", Words: "HTTPS to example.com (name checked)"}
 	d := &NetRule{Num: 2, Text: "deny name/https *:@https", Words: "no HTTPS to any name (name checked)"}
 	WriteNetTest(&b, &NetTest{Target: "example.com:8443", Query: "tcp to example.com:8443", Answers: []NetAnswer{
-		{Carries: "as HTTPS (TLS server name example.com)", Allowed: true, Rule: r},
-		{Carries: "without a name (ssh, a database …)", Rule: d, Ask: "allow ip/tcp example.com:8443", Above: 2},
+		{Carries: "as HTTPS (TLS server name example.com)", NetOutcome: NetOutcome{Allowed: true, Rule: r}},
+		{Carries: "without a name (ssh, a database …)", NetOutcome: NetOutcome{Rule: d}, Ask: "allow ip/tcp example.com:8443", Above: 2},
 	}}, false)
 	want = `example.com:8443: tcp to example.com:8443, the answer depends on what it carries:
   as HTTPS (TLS server name example.com):
@@ -137,6 +137,27 @@ func TestWriteNetTest(t *testing.T) {
   without a name (ssh, a database …):
     denied by rule 2: deny name/https *:@https · no HTTPS to any name (name checked)
       ask for: allow ip/tcp example.com:8443 (above rule 2, which denies it)
+`
+	if b.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", b.String(), want)
+	}
+	// The answer depends on the address; a name that is allowed; the host.
+	b.Reset()
+	WriteNetTest(&b, &NetTest{Target: "x.org", Query: "HTTPS to x.org:443", Answers: []NetAnswer{
+		{ByAddress: []NetOutcome{{Allowed: true, Rule: r, Entry: "e"}, {}}, Ask: "allow name/https x.org:@https"}}}, false)
+	WriteNetTest(&b, &NetTest{Target: "x.org", Query: "q", Answers: []NetAnswer{{NetOutcome: NetOutcome{Allowed: true, Rule: r}, Unless: "not if x"}}}, false)
+	WriteNetTest(&b, &NetTest{Target: "10.0.0.1:22", Query: "q", Answers: []NetAnswer{{Refused: "an address of the host"}}}, false)
+	want = `x.org: HTTPS to x.org:443
+  depends on the address the name resolves to, which is not looked up:
+    allowed by rule 1: allow name/https example.com:@https · HTTPS to example.com (name checked)
+      by e
+    denied at any other address: no rule allows it
+    ask for: allow name/https x.org:@https
+x.org: q
+  allowed by rule 1: allow name/https example.com:@https · HTTPS to example.com (name checked)
+    not if x
+10.0.0.1:22: q
+  denied: an address of the host
 `
 	if b.String() != want {
 		t.Errorf("got:\n%s\nwant:\n%s", b.String(), want)
@@ -173,7 +194,7 @@ func TestWriteNetBlocked(t *testing.T) {
 
 // vmchamp-info filter's subcommands, what they ask and their exit codes.
 func TestInfoFilter(t *testing.T) {
-	allowed := &NetTest{Target: "example.com", Query: "q", Allowed: true, Answers: []NetAnswer{{Allowed: true, Rule: &NetRule{Num: 1, Text: "allow name/https example.com:@https"}}}}
+	allowed := &NetTest{Target: "example.com", Query: "q", Allowed: true, Answers: []NetAnswer{{NetOutcome: NetOutcome{Allowed: true, Rule: &NetRule{Num: 1, Text: "allow name/https example.com:@https"}}}}}
 	for _, c := range []struct {
 		args   []string
 		view   any
@@ -187,6 +208,7 @@ func TestInfoFilter(t *testing.T) {
 		{[]string{"--json"}, testRules, nil, 0, "rules", `"num": 4`, ""},
 		{[]string{"test", "example.com"}, allowed, nil, 0, "test tcp example.com", "allowed by rule 1", ""},
 		{[]string{"test", "--udp", "10.0.0.1:53"}, &NetTest{Answers: []NetAnswer{{}}}, nil, 1, "test udp 10.0.0.1:53", "denied", ""},
+		{[]string{"test", "x.org"}, &NetTest{Depends: true, Answers: []NetAnswer{{ByAddress: []NetOutcome{{Allowed: true, Rule: &NetRule{Num: 1}}, {}}}}}, nil, 2, "test tcp x.org", "depends on the address", ""},
 		{[]string{"test", "--json", "x.org"}, &NetTest{Answers: []NetAnswer{{}}}, nil, 1, "test tcp x.org", `"allowed": false`, ""},
 		{[]string{"test", "x.org"}, nil, errors.New("x.org: not a URL"), 2, "test tcp x.org", "", "not a URL"},
 		{[]string{"test"}, nil, nil, 2, "", "", "error: filter test wants one target, as in: vmchamp-info filter test https://pypi.org\n  vmchamp-info filter --help\n"},
