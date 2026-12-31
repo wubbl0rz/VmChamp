@@ -54,4 +54,12 @@ func TestArm64Emulated(t *testing.T) {
 	t0 = time.Now()
 	m.start(t, startTimeout)
 	t.Logf("second start %v", time.Since(t0).Round(time.Second))
+
+	// A kernel update: the host unpacks an arm64 one itself.
+	t0 = time.Now()
+	other := otherKernel(t, m, 30*time.Minute)
+	t.Logf("another kernel %v", time.Since(t0).Round(time.Second))
+	m.must(t, cmdTimeout, "stop")
+	wantKernel(t, m, other, m.start(t, startTimeout))
+	loadModule(t, m)
 }

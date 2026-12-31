@@ -29,7 +29,7 @@ func kernelStory(t *testing.T, d *plan.Distro, deadline time.Time, fallback bool
 		return
 	}
 	other := ""
-	if !st.step("other-kernel", func(t *testing.T) { other = otherKernel(t, m) }) || other == "" {
+	if !st.step("other-kernel", func(t *testing.T) { other = otherKernel(t, m, 10*time.Minute) }) || other == "" {
 		return
 	}
 	if !st.step("stop-start", func(t *testing.T) {
@@ -131,9 +131,9 @@ esac
 echo "KERNEL $(cut -d' ' -f2 /boot/vmchamp/id)"
 `
 
-func otherKernel(t *testing.T, m *machine) string {
+func otherKernel(t *testing.T, m *machine, timeout time.Duration) string {
 	running := strings.TrimSpace(m.sh(t, "uname -r"))
-	out := strings.TrimSpace(rootScript(t, m, 10*time.Minute, otherKernelScript))
+	out := strings.TrimSpace(rootScript(t, m, timeout, otherKernelScript))
 	last := out[strings.LastIndexByte(out, '\n')+1:]
 	if last == "NONE" {
 		t.Skipf("the archive has no other kernel than %s", running)
