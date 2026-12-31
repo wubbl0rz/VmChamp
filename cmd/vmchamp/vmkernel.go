@@ -19,7 +19,13 @@ import (
 
 // When the bridge looks for a newer kernel: soon after a start, which may
 // have made one the machine's package hook missed, then every kernelEvery.
-var kernelFirst, kernelEvery = 20 * time.Second, 2 * time.Minute
+// Each take holds the machine lock and writes up to 384 MiB, and the machine
+// says when there is one: after each the bridge waits twice as long, up to
+// kernelMost. A stop takes what is there by then (stopKernel).
+var kernelFirst, kernelEvery, kernelMost = 20 * time.Second, 2 * time.Minute, time.Hour
+
+// kernelStopWait bounds what a stop waits for the machine's newer kernel.
+var kernelStopWait = 30 * time.Second
 
 // watchKernel takes a newer kernel out of p's running machine for its next
 // start. The machine cannot ask for it, only have it there.
@@ -29,13 +35,17 @@ func watchKernel(ctx context.Context, b engine.Backend, p *project.Project, say 
 		return
 	}
 	last := "" // an error is said once
-	for wait := kernelFirst; ; wait = kernelEvery {
+	every := kernelEvery
+	for wait := kernelFirst; ; wait = every {
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
 		}
-		release, err := takeKernel(ctx, kt, p)
+		release, tried, err := takeKernel(ctx, kt, p)
+		if tried {
+			every = min(2*every, kernelMost)
+		}
 		switch {
 		case ctx.Err() != nil:
 			return
@@ -52,18 +62,19 @@ func watchKernel(ctx context.Context, b engine.Backend, p *project.Project, say 
 }
 
 // takeKernel asks without the machine lock and takes with it: a stop waits
-// for the transfer only.
-func takeKernel(ctx context.Context, kt engine.KernelTaker, p *project.Project) (string, error) {
+// for the transfer only. tried: it held the lock for it.
+func takeKernel(ctx context.Context, kt engine.KernelTaker, p *project.Project) (release string, tried bool, err error) {
 	news, err := kt.KernelNews(ctx, p.VM())
 	if err != nil || !news {
-		return "", err
+		return "", false, err
 	}
 	unlock, err := lockMachineBriefly(ctx, p)
 	if err != nil {
-		return "", nil // a start or stop, which wins
+		return "", false, nil // a start or stop, which wins
 	}
 	defer unlock()
-	return kt.TakeKernel(ctx, p.VM())
+	release, err = kt.TakeKernel(ctx, p.VM())
+	return release, true, err
 }
 
 // stopKernel takes a newer kernel out of m before it stops, for an update
@@ -73,9 +84,16 @@ func stopKernel(ctx context.Context, t *ui.Task, m *engine.Machine) {
 	if !ok || !m.Running() {
 		return
 	}
-	if _, err := kt.TakeKernel(ctx, m.Name); err != nil {
+	if err := takeBeforeStop(ctx, kt, m.Name); err != nil {
 		ui.Sub(t.Log(), "its newer kernel: %v", ui.Untrusted(err))
 	}
+}
+
+func takeBeforeStop(ctx context.Context, kt engine.KernelTaker, vm string) error {
+	ctx, cancel := context.WithTimeout(ctx, kernelStopWait)
+	defer cancel()
+	_, err := kt.TakeKernel(ctx, vm)
+	return err
 }
 
 // kernelStarted says what a boot of p's machine m made of the kernel that

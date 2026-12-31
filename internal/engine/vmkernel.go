@@ -539,7 +539,7 @@ func fileSum(path string) (string, error) {
 // checkKernel checks that the file path is a kernel of the release, in the
 // one format the hypervisor is to take it for. QEMU tries others by their
 // magic numbers (x86: PVH and multiboot, whose loaders read ELF headers and
-// have had bugs a guest could use; arm64: ELF and uImage): a kernel that says
+// have had bugs a guest could use; arm64: ELF, uImage, gzip and zboot): a kernel that says
 // it is a bzImage, or a plain Image, never gets there.
 func checkKernel(path, arch, release string) error {
 	got, err := readRelease(path, arch)
@@ -628,9 +628,14 @@ func bzRelease(b []byte, size int64) (string, error) {
 
 // imageRelease is the release in the plain arm64 Image b.
 func imageRelease(b []byte) (string, error) {
-	if len(b) < arm64ImageMagicAt+4 || string(b[arm64ImageMagicAt:][:4]) != arm64ImageMagic ||
-		bytes.HasPrefix(b, []byte("\x7fELF")) || bytes.HasPrefix(b, []byte("\x27\x05\x19\x56")) {
+	if len(b) < arm64ImageMagicAt+4 || string(b[arm64ImageMagicAt:][:4]) != arm64ImageMagic {
 		return "", errors.New("no plain arm64 kernel (Image)")
+	}
+	// ELF, uImage, gzip, zboot: QEMU looks for these first.
+	for _, m := range []string{"\x7fELF", "\x27\x05\x19\x56", "\x1f\x8b", zbootMagic} {
+		if bytes.HasPrefix(b, []byte(m)) {
+			return "", errors.New("no plain arm64 kernel (Image)")
+		}
 	}
 	const banner = "Linux version "
 	for rest := b; ; {

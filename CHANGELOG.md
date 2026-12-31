@@ -81,9 +81,6 @@ section after the version it tags).
   lengths), the release's Debian image of 2026-12-18.
 - `tools/upkeep.sh` lists upstream's commits to virglrenderer and libvncclient
   since the last review; release.sh refuses a bundle without a patch we have.
-
-### Internal
-
 - Shorter comments; flaky tests TestClipServe, TestStatusFast and TestNoTun fixed.
 
 ## v0.1.0-beta.5 — 2026-12-27
