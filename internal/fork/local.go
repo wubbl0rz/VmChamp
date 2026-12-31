@@ -12,10 +12,9 @@ const LocalHost = "this host"
 // errReceiverGone ends a write to a receive that ended.
 var errReceiverGone = errors.New("the receiving end is gone")
 
-// Local copies the project of m on this host: Send and Receive joined in
-// this process, so a copy beside the source has the checks, the journal and
-// the commit of one to another host. trees, onPlan and progress are Send's,
-// version and place are Receive's. A ctx that ends stops it, nothing changed.
+// Local copies the project of m on this host: Send and Receive joined in this
+// process, so it has the checks, the journal and the commit of a fork to
+// another host. A ctx that ends stops it, nothing changed.
 func Local(ctx context.Context, m *Manifest, trees map[string]string, version string, place func(*Manifest) (*Place, error), onPlan func(Reply), progress func(int64)) (Reply, error) {
 	toTarget, fromSource := io.Pipe()
 	toSource, fromTarget := io.Pipe()

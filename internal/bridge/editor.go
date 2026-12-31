@@ -31,12 +31,9 @@ type Editor struct {
 	argv func(prog, alias, path string) []string
 }
 
-// Args is the argv that opens path of the ssh host alias with prog (from
-// FindEditor): never through a shell. prog must be absolute, so that no
-// PATH lookup happens; alias a plain ssh alias ([A-Za-z0-9._-]+, not
-// starting with '-': editors hand it to ssh); path absolute (Parse has
-// checked it further). Every editor finds the alias in ~/.ssh/config,
-// through vmchamp's Include.
+// Args is the argv that opens path of the ssh host alias with prog: never
+// through a shell. prog must be absolute (no PATH lookup), alias a plain ssh
+// alias not starting with '-' (editors hand it to ssh), path absolute.
 func (e Editor) Args(prog, alias, path string) ([]string, error) {
 	if !filepath.IsAbs(prog) {
 		return nil, fmt.Errorf("editor %q is not an absolute path", prog)
@@ -55,11 +52,10 @@ func (e Editor) Args(prog, alias, path string) ([]string, error) {
 var Editors = []Editor{Zed, VSCode, Cursor, JetBrains}
 
 // Zed opens an ssh:// URL (zed-industries/zed, crates/cli/src/main.rs and
-// crates/zed/src/zed/open_listener.rs): the CLI passes it on unchanged,
-// without path:line:col parsing, and Zed opens url.path() percent-decoded
-// once, without query ('?') or fragment ('#'). So every byte of path but
-// '/' and the unreserved A-Za-z0-9-._~ is percent-encoded and arrives as
-// it was. Starting with "ssh://", it is never taken for an option.
+// crates/zed/src/zed/open_listener.rs): percent-decoded once, without query
+// or fragment. So every byte of path but '/' and the unreserved A-Za-z0-9-._~
+// is percent-encoded and arrives as it was. Starting with "ssh://", it is
+// never taken for an option.
 var Zed = Editor{
 	Name: "zed", Command: "vmchamp-zed",
 	Needs:    "zed or zeditor (Arch and others) on PATH, or ~/.local/bin/zed",
@@ -70,13 +66,11 @@ var Zed = Editor{
 	argv: func(prog, alias, path string) []string { return []string{prog, "ssh://" + alias + escapePath(path)} },
 }
 
-// VSCode opens a folder or file of an ssh host with Microsoft's Remote -
-// SSH extension: --remote ssh-remote+<alias> <path>. The path is an
-// argument of its own, absolute, so it never starts with '-'.
-//
-// Without VS Code it is VSCodium, the same program with the same command
-// line; its extension Open Remote - SSH (jeanp413.open-remote-ssh)
-// resolves the same ssh-remote+<alias>.
+// VSCode opens a folder or file of an ssh host with Microsoft's Remote - SSH
+// extension: --remote ssh-remote+<alias> <path>. The path is absolute, so it
+// never starts with '-'. VSCodium takes the same command line; its extension
+// Open Remote - SSH (jeanp413.open-remote-ssh) resolves the same
+// ssh-remote+<alias>.
 var VSCode = Editor{
 	Name: "vscode", Command: "vmchamp-code",
 	Needs:    "code or codium on PATH (a shell alias does not count), with the extension Remote - SSH (VSCodium: Open Remote - SSH)",
@@ -103,14 +97,13 @@ func remoteSSH(prog, alias, path string) []string {
 	return []string{prog, "--remote", "ssh-remote+" + alias, path}
 }
 
-// JetBrains hands the machine to the Toolbox App, which runs the remote
-// IDE in it and opens the project, through its universal link
+// JetBrains hands the machine to the Toolbox App through its universal link
 // (jetbrains.com/help/toolbox-app/gettings-started-with-ssh.html), opened
-// with xdg-open (open on a Mac). h is the alias, so the Toolbox takes user, port and key
-// from ~/.ssh/config.
+// with xdg-open (open on a Mac). h is the alias, so the Toolbox takes user,
+// port and key from ~/.ssh/config.
 //
-// shortcut: no ideHint, the Toolbox asks which IDE; and not tried against
-// a real Toolbox yet. Add a hint once vmchamp knows the project's IDE.
+// shortcut: no IDE hint, the Toolbox asks which one; and not tried against a
+// real Toolbox yet. Add a hint once vmchamp knows the project's IDE.
 var JetBrains = Editor{
 	Name: "jetbrains", Command: "vmchamp-jetbrains",
 	Needs:    "the JetBrains Toolbox App (jetbrains-toolbox on PATH or in ~/.local/share/JetBrains/Toolbox/bin) and xdg-open",

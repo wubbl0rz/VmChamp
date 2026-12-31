@@ -1,11 +1,11 @@
 package main
 
 // The caged netd's copies of the files it goes by: the project's rules, the
-// global groups, the user's features (their groups). It cannot read the
-// originals: beside them are other projects' settings and the ssh keys, and
-// Landlock opens dirs, not names. The keeper brings the copies up to date
-// each time the caged netd is about to look (netdMsgSync), so an edit still
-// counts from the next request on.
+// global groups, the user's features. It cannot read the originals: beside
+// them are other projects' settings and the ssh keys, and Landlock opens
+// dirs, not names. The keeper brings the copies up to date each time the
+// caged netd is about to look (netdMsgSync), so an edit counts from the next
+// request on.
 
 import (
 	"bytes"

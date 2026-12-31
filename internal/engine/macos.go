@@ -7,10 +7,9 @@ import (
 	"strings"
 )
 
-// On macOS every container engine runs in a VM of its own (Colima,
-// OrbStack, Docker Desktop) that shares the user's files, and vm machines
-// run on libkrun (hypervisor_darwin.go): the texts and defaults that differ
-// there, by hostOS so tests on Linux reach them too.
+// On macOS every container engine runs in a VM of its own that shares the
+// user's files, and vm machines run on libkrun: the texts and defaults that
+// differ there, by hostOS so tests on Linux reach them too.
 
 // OnMac tells whether vmchamp runs on macOS.
 func OnMac() bool { return hostOS == "darwin" }

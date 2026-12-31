@@ -85,9 +85,9 @@ func (src *baseSource) labels(hash, ref string) map[string]string {
 }
 
 // findBase finds the base for a new machine of p: for vm the newest recorded
-// base disk (any engine, no engine needed); else the engine's image, built if
-// missing. Before touching the engine it takes the base's lock and looks
-// again: a run that built it meanwhile recorded it.
+// base disk (no engine needed); else the engine's image, built if missing.
+// Before touching the engine it takes the base's lock and looks again:
+// another run may have built it meanwhile.
 func findBase(ctx context.Context, t *ui.Task, lock func() error, cli func() (*engineConn, error), p *project.Project, s *settings.Settings, ref string) (*baseSource, error) {
 	recorded := func() *baseSource {
 		if eng, b, ok := engine.NewestBase(ref); ok && vmBase(s) {
@@ -162,11 +162,11 @@ func fromText(b engine.Base, verbose bool) string {
 }
 
 // offerRebuild offers to rebuild ref's base image once it is older than
-// baseMaxAge. y builds it now and returns the new image's ID (machines of the
-// old one are then outdated, replaceReasons), n asks again next start, w
-// snoozes for baseMaxAge. --yes/--no answer it; without a terminal it is an
-// error naming them. Without a record of the base or with m running (a new
-// image would not reach it), it only hints at vmchamp self rebuild.
+// baseMaxAge. y builds it now and returns the new image's ID, n asks again
+// next start, w snoozes for baseMaxAge. --yes/--no answer it; without a
+// terminal it is an error naming them. Without a record of the base or with m
+// running (a new image would not reach it), it only hints at vmchamp self
+// rebuild.
 func offerRebuild(ctx context.Context, t *ui.Task, cli func() (*engineConn, error), p *project.Project, s *settings.Settings, ref string, m *engine.Machine, ans answer) (string, error) {
 	var (
 		eng string
@@ -339,10 +339,9 @@ func buildBase(ctx context.Context, t *ui.Task, c *engineConn, p *project.Projec
 	if old != nil && old.ID != img.ID {
 		engine.RemoveIfUntagged(ctx, cli, old.ID, log)
 	}
-	// The user's bases of older vmchamp versions of the same variant, of
-	// this setup only (another setup's current base may be one): a
-	// machine's image may still sit on one, which then only loses its tag.
-	// Other timezones or locales are other projects' (baseOwner).
+	// The user's bases of older vmchamp versions of the same variant, of this
+	// setup only (another setup's current base may be one). Other timezones
+	// or locales are other projects' (baseOwner).
 	variant := plan.BaseVariantLabel + "=" + plan.BaseVariant(s.Image())
 	engine.RemoveBaseTags(ctx, cli, ref, []string{plan.BaseUserLabel + "=" + plan.BaseUser(p), plan.BaseDistroLabel + "=" + d.Name, kind, variant}, log)
 	// Layers of the removed bases (those a container uses stay).

@@ -1,10 +1,9 @@
 package engine
 
 // qcow2 overlays written by vmchamp itself, as the embedded QEMU has no
-// qemu-img. A machine's disk is an empty overlay on the base disk or a
-// feature layer. Format: QEMU docs/interop/qcow2.txt v3, 64 KiB clusters,
-// 16-bit refcounts; header in cluster 0, refcount table in 1, its block in
-// 2, L1 in 3; QEMU allocates the rest.
+// qemu-img. Format: QEMU docs/interop/qcow2.txt v3, 64 KiB clusters, 16-bit
+// refcounts; header in cluster 0, refcount table in 1, its block in 2, L1 in
+// 3; QEMU allocates the rest.
 
 import (
 	"encoding/binary"

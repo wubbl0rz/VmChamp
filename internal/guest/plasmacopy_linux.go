@@ -16,14 +16,12 @@ import (
 // no watch xclip could wait on).
 const plasmaWatchPoll = 500 * time.Millisecond
 
-// plasmaWatch is vmchamp-plasma watch: each copy into the clipboard
-// (CLIPBOARD, never the selection, PRIMARY) of the session on the GPU
-// screen after its start, as a frame on w (WriteCopyFrame); the host's
-// viewer runs it (internal gpu-copy) while it shows the screen. The
-// clipboard as it was at the start is not sent. Wayland: wl-paste
-// --watch runs internal guest plasma copied for each copy, whose frames
-// come here; X: xclip, read every plasmaWatchPoll. Ends when the session
-// does, w is closed or the ssh that ran it ends.
+// plasmaWatch is vmchamp-plasma watch: each copy into the clipboard (never
+// the selection, PRIMARY) of the session on the GPU screen after its start,
+// as a frame on w (WriteCopyFrame). Wayland: wl-paste --watch runs internal
+// guest plasma copied for each copy, whose frames come here; X: xclip, read
+// every plasmaWatchPoll. Ends when the session does, w is closed or the ssh
+// that ran it ends.
 func plasmaWatch(ctx context.Context, w io.Writer) error {
 	// The ssh that ran it ended (its parent changed): w is gone, but a
 	// write would only tell at the next copy.

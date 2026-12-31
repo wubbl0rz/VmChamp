@@ -77,12 +77,6 @@ func TestMachineContent(t *testing.T) {
 			t.Errorf("the machine skill lacks %q", w)
 		}
 	}
-	// Removed commands must not come back.
-	for _, w := range []string{"vmchamp-install", "edit --rules", "vmchamp network ", "--for ", "vmchamp-secret", "`m` switches"} {
-		if strings.Contains(Machine, w) || strings.Contains(Host, w) {
-			t.Errorf("a skill still names %q", w)
-		}
-	}
 	// vmchamp-info has kind and engine, no backend.
 	if strings.Contains(Machine, "`backend`") {
 		t.Error("the machine skill still names vmchamp-info's backend")

@@ -9,10 +9,9 @@ import (
 )
 
 // kqueue watches the dirs a scan read and the files in them that matter;
-// links are not followed. A dir's vnode tells of names that come, go or
-// are renamed, not which, and not of a write into a file: so each file
-// has a watch too, and a change of any name in a dir kicks (Watch then
-// scans once, after Debounce).
+// links are not followed. A dir's vnode does not tell which name changed, nor
+// of a write into a file: so each file has a watch too, and any change in a
+// dir kicks (Watch then scans once, after Debounce).
 type kqueue struct {
 	fd int
 	ch chan struct{}

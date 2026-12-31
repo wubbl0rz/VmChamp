@@ -1,24 +1,22 @@
 package main
 
-// A running machine keeps the guest helper (plan.GuestBin, the vmchamp
-// that runs `vmchamp internal guest …` in it) it was started with: a vm
-// gets this vmchamp's binary at every start, a container when it is made.
-// After an upgrade the host's vmchamp is another one than the helper of a
-// machine that still runs, and may ask it for what it does not know (the
-// tool codexauth, 2026-12-15), or the other way round after a downgrade.
+// A running machine keeps the guest helper (plan.GuestBin) it was started
+// with: a vm gets this vmchamp's binary at every start, a container when it
+// is made. After an upgrade the host's vmchamp may ask a running machine's
+// helper for what it does not know, or the other way round after a downgrade.
 //
-// No version scheme of its own: what tells the two apart is there already.
-// A vm's runtime dir names the guest binary it booted with, by its hash
-// (engine.GuestBinID); a container has the revision it was made with
-// (engine.ContainerRev, bumped with every change to the helper).
+// What tells the two apart: a vm's runtime dir names the guest binary it
+// booted with, by its hash (engine.GuestBinID); a container has the revision
+// it was made with (engine.ContainerRev, bumped with every change to the
+// helper).
 //
 //   - The login machine is vmchamp's own: before a use it is stopped and
 //     started again (loginCurrent), which gives it this vmchamp's helper.
-//   - Another machine is never restarted here (someone works in it). A
-//     helper call that the helper did not understand says so plainly
-//     (otherHelperError) instead of "unknown tool"; its bridge says it
-//     once and then leaves the machine alone (authWatchOld), and vmchamp
-//     auth and status show it until the restart (authBehind).
+//   - Another machine is never restarted here (someone works in it). A helper
+//     call that the helper did not understand says so plainly
+//     (otherHelperError); its bridge says it once and then leaves the machine
+//     alone (authWatchOld), and vmchamp auth and status show it until the
+//     restart (authBehind).
 
 import (
 	"context"
@@ -98,10 +96,9 @@ func authWaitsRestart(p *project.Project, s *settings.Settings, m *engine.Machin
 	return tools
 }
 
-// helperBaffled tells from what a guest helper call printed on stderr
-// that the helper did not understand it: a tool, a command of a tool or
-// arguments it does not know. The texts are those of every vmchamp so far
-// (commandError in runGuest, the tools' own "unknown").
+// helperBaffled tells from what a guest helper call printed on stderr that
+// the helper did not understand it: a tool, a command of a tool or arguments
+// it does not know. The texts are those of every vmchamp so far.
 func helperBaffled(stderr string) bool {
 	for _, s := range []string{"unknown tool ", ": unknown \"", "usage: vmchamp internal guest", " arguments\n  vmchamp internal guest --help", "flag provided but not defined"} {
 		if strings.Contains(stderr, s) {
@@ -141,10 +138,10 @@ func helperError(ctx context.Context, p *project.Project, err error, stderr stri
 	return &otherHelperError{p}
 }
 
-// loginStale says why the running login machine m is restarted before a
-// use: its guest helper is another vmchamp's, or it has an older machine
-// revision (the start replaces it then; its home with the logins stays).
-// "" when it is current.
+// loginStale says why the running login machine m is restarted before a use:
+// its guest helper is another vmchamp's, or it has an older machine revision
+// (the start replaces it then; its home with the logins stays). "" when it is
+// current.
 func loginStale(m *engine.Machine) string {
 	if otherHelper(m) {
 		return "it was started by another vmchamp version"
@@ -156,8 +153,7 @@ func loginStale(m *engine.Machine) string {
 }
 
 // loginCurrent is the running login machine m, restarted first when it is
-// stale (loginStale): stopped and started as vmchamp starts it
-// (loginMachineBoot). Its caller holds the lock of the login machine
+// stale (loginStale). Its caller holds the lock of the login machine
 // (claudeLock), so no renewal and no other command uses it meanwhile.
 func loginCurrent(ctx context.Context, p *project.Project, m *engine.Machine) (*engine.Machine, error) {
 	why := loginStale(m)

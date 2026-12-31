@@ -16,11 +16,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The builder's root (audit VM-F6): root.raw is sealed after bootstrap
-// (0444, sum in root.sum, checked before each boot) and each boot runs on a
-// throwaway, randomly named qcow2 overlay, removed at stop. So whatever a
-// build writes into the root (package scripts, a container escape) is gone
-// for the next boot and every other project. The data disk stays.
+// The builder's root (audit VM-F6): root.raw is sealed after bootstrap (0444,
+// sum in root.sum, checked before each boot) and each boot runs on a
+// throwaway qcow2 overlay. So whatever a build writes into the root (package
+// scripts, a container escape) is gone for the next boot. The data disk
+// stays.
 
 // builderSumFile holds root.raw's builderRootSum.
 const builderSumFile = "root.sum"

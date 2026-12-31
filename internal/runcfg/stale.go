@@ -1,9 +1,7 @@
 package runcfg
 
-// Setups that are gone: another setup (VMCHAMP_DIR, XDG_CONFIG_HOME)
-// leaves its subdir of SSHDir and its Include line in ~/.ssh/config when
-// its config dir is deleted. self status lists them, self repair takes
-// them out (StaleSetups, RemoveStaleSetup).
+// Setups whose config dir was deleted leave their subdir of SSHDir and their
+// Include line behind: self status lists them, self repair takes them out.
 
 import (
 	"errors"
@@ -25,12 +23,10 @@ type StaleSetup struct {
 	Entries   []string // its machines' names (NAME.conf in Dir)
 }
 
-// StaleSetups are home's setups other than current whose setup is gone:
-// a subdir whose mark names a config dir that gone tells is gone (the
-// caller's look: a drive not mounted is not gone), or an Include line of
-// a setup subdir that is not there. A subdir without a mark, or whose
-// mark does not name the setup of its hash, is not vmchamp's to judge
-// and never stale; so is the default setup.
+// StaleSetups are home's setups other than current whose mark names a config
+// dir that gone tells is gone (the caller's look: a drive not mounted is not
+// gone), or whose Include line has no subdir. A subdir without a mark, or
+// with another setup's, is not vmchamp's to judge and never stale.
 func StaleSetups(home string, current Setup, gone func(configDir string) bool) []StaleSetup {
 	subs := map[string]bool{} // setup-<hash> -> ~/.ssh/config includes it
 	if ents, err := os.ReadDir(SSHDir(home)); err == nil {
@@ -93,12 +89,10 @@ func staleSetup(home, dir string, gone func(string) bool) (StaleSetup, bool) {
 	return s, true
 }
 
-// RemoveStaleSetup takes the stale setup s out of home: its Include line
-// (and the comment EnsureInclude put above it; every other line of
-// ~/.ssh/config stays) and its subdir. Right before, under the lock on
-// ~/.ssh, it looks again whether s is still stale (gone as for
-// StaleSetups): a setup that came back meanwhile keeps both. removed
-// tells whether anything went.
+// RemoveStaleSetup takes the stale setup s out of home: its subdir, its
+// Include line and the comment EnsureInclude put above it. It looks again
+// under the lock whether s is still stale: a setup that came back meanwhile
+// keeps both.
 func RemoveStaleSetup(home string, s StaleSetup, gone func(string) bool) (removed bool, err error) {
 	still := func() bool {
 		_, ok := staleSetup(home, s.Dir, gone)

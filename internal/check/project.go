@@ -27,10 +27,9 @@ func Project(e *Env) Section {
 	return sec
 }
 
-// networkItem is a Fail if the network mode of s (nil: no settings)
-// cannot run here, as start finds it by networkOK (engine.NetworkOK):
-// closed without what it needs (engine.ClosedNeeds; a vm's
-// vhost-device-vsock).
+// networkItem is a Fail if the network mode of s (nil: no settings) cannot
+// run here, as start finds it by networkOK: closed without what it needs
+// (engine.ClosedNeeds).
 func networkItem(s *settings.Settings, networkOK func(backend, network string) error) (Item, bool) {
 	if s == nil {
 		return Item{}, false

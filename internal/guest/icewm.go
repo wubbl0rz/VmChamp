@@ -7,14 +7,11 @@ import (
 	"strings"
 )
 
-// IceWM writes the desktop's IceWM configuration (vmchamp-desktop,
-// Desktop) into dir, which the session names in ICEWM_PRIVCFG: nothing
-// in the home. The theme "vmchamp" is dark, in the colors of the xterm
-// and the wallpaper (vmchamp's gold, the mascot's green), its title
-// buttons and the start button (three bars) drawn here; the preferences
-// set the wallpaper (icewmbg covers
-// the screen with it and fits it anew on a resize), workspaces 1-4 on
-// Super+1-4, and a lean start menu: a terminal in /work.
+// IceWM writes the desktop's IceWM configuration (vmchamp-desktop) into dir,
+// which the session names in ICEWM_PRIVCFG: nothing in the home. The theme
+// "vmchamp" is in the colors of the xterm and the wallpaper, its buttons
+// drawn here; the preferences set the wallpaper, workspaces 1-4 on Super+1-4,
+// and a lean start menu.
 func IceWM(dir, wallpaper string) error {
 	files := map[string]string{
 		"preferences":                  iceWMPreferences(wallpaper),

@@ -7,10 +7,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
-// systemFileItems are vmchamp's own files outside the home that exist
-// (setup writes them with sudo, after asking): today the USB access
-// rules, and a row for those of user no saved project picks (named:
-// the devices the saved projects pick), which self repair removes.
+// systemFileItems are vmchamp's own files outside the home that exist (setup
+// writes them with sudo, after asking): the USB access rules, and a row for
+// those of user no saved project picks (named: the devices the saved projects
+// pick), which self repair removes.
 func systemFileItems(read func(string) ([]byte, error), user string, named []usb.Spec) []Item {
 	b, err := read(usb.RuleFile)
 	if err != nil {

@@ -14,12 +14,10 @@ import (
 )
 
 // While a machine that mounts the project runs, its bridge watches the
-// project's .git (hostgit.Watch: inotify, else a rescan every 30 s) and
-// tells the user at once of entries that are new or changed, on the
-// desktop (bridge.Desktop: D-Bus, else OSC 777 on the user's host login
-// terminal), never in the machine's ssh session, whose screen the machine
-// controls. The record is gitCheck's, so start and stop do not tell it
-// again.
+// project's .git (hostgit.Watch) and tells the user at once of entries that
+// are new or changed, on the desktop (bridge.Desktop), never in the machine's
+// ssh session, whose screen the machine controls. The record is gitCheck's,
+// so start and stop do not tell it again.
 
 // gitNoticeEvery is the least time between two of the watch's notices;
 // what changes meanwhile goes into the next one.
@@ -31,11 +29,10 @@ var bridgeGitNotice = func() func(title, body string) (way, why string) {
 	return bridge.NewDesktop().Notice
 }
 
-// watchGit runs until ctx ends. notice shows a notice (bridge.Desktop's);
-// say writes a line to the bridge log. The record takes what a scan found
-// only once the user was told (a notice a notification server took) or
-// there is nothing to tell: what is still waiting when the bridge stops, or what no
-// notice could show, stays new for stop's and start's check.
+// watchGit runs until ctx ends. notice shows a notice (bridge.Desktop's); say
+// writes a line to the bridge log. The record takes what a scan found only
+// once the user was told: what is still waiting when the bridge stops, or
+// what no notice could show, stays new for stop's and start's check.
 func watchGit(ctx context.Context, p *project.Project, notice func(title, body string) (way, why string), say func(string, ...any)) {
 	path, err := p.GitSeenFile()
 	if err != nil || p.Dir == "" {
@@ -70,10 +67,9 @@ func watchGit(ctx context.Context, p *project.Project, notice func(title, body s
 	<-done
 }
 
-// gitNotices diffs each scan from scans against the record at path and
-// shows what is new or changed, at most one notice per gitNoticeEvery (the
-// newest scan's diff then); the record takes a scan once a notification
-// server took its changes (D-Bus), or it has none.
+// gitNotices diffs each scan from scans against the record at path and shows
+// what is new or changed, at most one notice per gitNoticeEvery (the newest
+// scan's diff then).
 func gitNotices(ctx context.Context, name, path string, scans <-chan []hostgit.Entry, notice func(title, body string) (way, why string), say func(string, ...any)) {
 	var cur []hostgit.Entry
 	have, untold := false, ""
@@ -121,10 +117,9 @@ func gitNotices(ctx context.Context, name, path string, scans <-chan []hostgit.E
 		}
 		say("git: %s; notice: %s", body, way)
 		if !strings.HasPrefix(way, bridge.NoticeDBus) {
-			// Not told for sure (nobody, notify no, over the rate
-			// limit, OSC 777 on a pty, which many terminals drop without
-			// a word, or osascript, which does not say): the next start's or stop's check says
-			// it. Tried again only for news.
+			// Not told for sure (nobody, over the rate limit, OSC 777 on a
+			// pty, which many terminals drop without a word, or osascript,
+			// which does not say): the next start's or stop's check says it.
 			untold = body
 			continue
 		}

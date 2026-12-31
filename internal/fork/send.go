@@ -12,12 +12,10 @@ import (
 // something).
 var ErrNoReceiver = errors.New("no answer from vmchamp on the target")
 
-// Send is the source's end: it sends m to the target (out: what the
-// target reads; in: what it answers; target: its name as the user gave
-// it, for the messages), and after the target's ok (onPlan sees its
-// notes first) each of m.Parts from its dir in trees (part name → dir),
-// and returns the target's last reply. A refusal is a *RemoteError.
-// progress, if not nil, gets the bytes of all parts sent so far.
+// Send is the source's end: it sends m to the target (out: what the target
+// reads; in: what it answers; target: its name, for the messages), after the
+// target's ok (onPlan sees its notes first) each of m.Parts from its dir in
+// trees, and returns the target's last reply. A refusal is a *RemoteError.
 func Send(in io.Reader, out io.Writer, m *Manifest, target string, trees map[string]string, onPlan func(Reply), progress func(int64)) (Reply, error) {
 	br := asBuffered(in)
 	m.Proto = Proto
@@ -126,10 +124,9 @@ func (e *BrokeError) Unwrap() error { return e.Err }
 // maxNoise bounds what firstReply skips before the target's first answer.
 const maxNoise = 64 << 10
 
-// firstReply is reply for the target's first answer, after the lines a
-// shell's startup files on the target may print to stdout (a greeting in
-// ~/.bashrc, which bash reads for ssh's commands too): skipped, up to
-// maxNoise bytes. Once vmchamp runs there, only its answers come.
+// firstReply is reply for the target's first answer, after what a shell's
+// startup files may print to stdout (a greeting in ~/.bashrc, which bash
+// reads for ssh's commands too): skipped, up to maxNoise bytes.
 func firstReply(br *bufio.Reader, target string) (Reply, error) {
 	skipped := 0
 	for {

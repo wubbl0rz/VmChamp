@@ -10,12 +10,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// OpenDirNoFollow opens the directory path (absolute, clean) without
-// following a symlink in any of its parts: openat2 with
-// RESOLVE_NO_SYMLINKS where the kernel has it (5.6+), else one
-// openat(O_NOFOLLOW|O_DIRECTORY) per part from /. A symlink anywhere on
-// the way is ErrSymlinkOnPath. What it opens is what the path named at
-// that moment, held: a later swap of a part does not change it.
+// OpenDirNoFollow opens the directory path (absolute, clean), refusing a
+// symlink in any of its parts (ErrSymlinkOnPath): openat2 where the kernel
+// has it (5.6+), else one openat(O_NOFOLLOW|O_DIRECTORY) per part from /. A
+// later swap of a part does not change what it opened.
 func OpenDirNoFollow(path string) (*os.File, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return nil, fmt.Errorf("%s: want an absolute, clean path", path)

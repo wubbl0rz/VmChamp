@@ -10,10 +10,9 @@ import (
 // dot is what a hidden field shows for each rune typed.
 const dot = '•'
 
-// field is what the user typed into an Input: the runes, the cursor
-// (before rune cur), the other end of the selection (anchor; anchor ==
-// cur: none) and the first rune shown (the field scrolls to keep the
-// cursor in view).
+// field is what the user typed into an Input: the runes, the cursor (before
+// rune cur), the other end of the selection (anchor; anchor == cur: none) and
+// the first rune shown.
 type field struct {
 	r      []rune
 	cur    int

@@ -17,10 +17,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/shq"
 )
 
-// Place is where the project goes on the target, as the target's
-// vmchamp finds it for a manifest (the receive command's place): its
-// files there (by the target's project key, which is of the target's
-// directory) and what it knows there.
+// Place is where the project goes on the target, as the target's vmchamp
+// finds it for a manifest: its files there and what it knows there.
 type Place struct {
 	Host string // the target in the messages: TargetMark (tests: a name)
 	// FromFile: the project comes from a file on this host
@@ -112,13 +110,11 @@ func roomFiles(n int) int { return n + n/20 + 1024 }
 // must not overflow.
 const maxPart = 1 << 50
 
-// Check is the target's look before anything comes; it changes nothing.
-// It refuses: another project with the name; the project there already
-// (any of its files or its machine: never replaced); a directory there
-// (without NoDir) or none (with NoDir); a group or feature of the same
-// name but other content there (all of them listed); rules that read
-// worse there; too little room (free: of a dir's filesystem, 0
-// unknown). An error is a *RemoteError.
+// Check is the target's look before anything comes; it changes nothing. It
+// refuses what is there already (another project with the name, the project,
+// its directory), a group or feature of the same name but other content (all
+// of them listed), rules that read worse there, and too little room (free: of
+// a dir's filesystem, 0 unknown). An error is a *RemoteError.
 func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 	p := &Plan{Notes: slices.Clone(pl.Notes)}
 	if !project.ValidName(m.Name) || project.Reserved(m.Name) {
@@ -245,12 +241,11 @@ func nearest(dir string) string {
 	}
 }
 
-// Receive is the target's end (vmchamp internal fork-receive): it reads
-// the stream from in, answers on out, and puts the project in place;
-// place finds where for the manifest. Nothing is changed unless all
-// came: the parts go into temp dirs beside where they go first. The
-// temp dirs of a receive that broke off before are removed first (their
-// journals are in place's Journals).
+// Receive is the target's end (vmchamp internal fork-receive): it reads the
+// stream from in, answers on out, and puts the project where place says.
+// Nothing is changed unless all came: the parts go into temp dirs beside
+// where they go first. Those of a receive that broke off before are removed
+// first.
 func Receive(in io.Reader, out io.Writer, version string, place func(*Manifest) (*Place, error)) error {
 	br := asBuffered(in)
 	refuse := func(err error) error {
@@ -364,11 +359,10 @@ func partWords(name string) string {
 	return "home"
 }
 
-// commit puts the project in place: the project directory and the home
-// (renamed in from tmps, never over something there), the groups and
-// features (they add only), the rules, and the settings last: with
-// them the target's vmchamp sees the project. On an error what it did
-// is undone.
+// commit puts the project in place: the directory and the home (renamed in
+// from tmps, never over something there), groups and features, the rules, and
+// the settings last: with them the target's vmchamp sees the project. On an
+// error what it did is undone.
 func commit(m *Manifest, pl *Place, plan *Plan, tmps map[string]string) (err error) {
 	var undo []func()
 	defer func() {

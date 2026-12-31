@@ -1,10 +1,9 @@
 package main
 
-// The network mode changes only by vmchamp setup (network=MODE, the form's
-// row): saved, and a running machine switches live where it can
-// (networkSet). network=internet-until-stop and all-until-stop switch a
-// running machine's netd alone (networkUntilStop): the setting and the
-// machine's record keep their mode, so its next start has that one again.
+// The network mode changes only by vmchamp setup: saved, and a running
+// machine switches live where it can (networkSet).
+// network=internet-until-stop and all-until-stop switch a running machine's
+// netd alone (networkUntilStop): its next start has the setting's mode again.
 
 import (
 	"cmp"
@@ -165,10 +164,10 @@ func networkSet(ctx context.Context, o netOut, p *project.Project, s *settings.S
 	return nil
 }
 
-// endUntilStop ends a switch until stop of p's running machine m, if
-// there is one: netd goes back to m's own mode (its record). Also before
-// a mode that cannot switch live is saved for the next start, so that a
-// wider mode until stop does not stay in force.
+// endUntilStop ends a switch until stop of p's running machine m, if there is
+// one: netd goes back to m's own mode. Also before a mode that cannot switch
+// live is saved for the next start, so that a wider mode until stop does not
+// stay in force.
 func endUntilStop(ctx context.Context, o netOut, p *project.Project, s *settings.Settings, m *engine.Machine) error {
 	if untilStopNow(ctx, m) == "" {
 		return nil

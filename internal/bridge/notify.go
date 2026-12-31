@@ -11,16 +11,11 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// NoticeText is what of the text t a notice shows: plain text of one
-// line, at most MaxNotify runes ("…" at the end if cut), "" if nothing
-// is left. Unlike a copy, which refuses, it takes out and goes on: a
-// hook must not fail. Bytes that are not UTF-8 become U+FFFD; control
-// characters (C0, DEL, C1, ESC) go, while tab, CR and LF and the line
-// and paragraph separators become a space; format characters
-// (isFormat) and blank letters (ui.Blank) go, and combining marks at
-// the start; runs of white space become one space. So no terminal
-// sequence can end early or start in it (OSC 777), and no text hides or
-// reorders another.
+// NoticeText is what of the text t a notice shows: plain text of one line, at
+// most MaxNotify runes ("…" at the end if cut), "" if nothing is left. Unlike
+// a copy, which refuses, it takes out and goes on: a hook must not fail.
+// Control, format and blank characters go, so that no terminal sequence can
+// end early or start in it (OSC 777) and no text hides or reorders another.
 func NoticeText(t string) string {
 	return clip(cleanLine(t), MaxNotify)
 }
@@ -96,12 +91,10 @@ func escapeMarkup(t string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(t)
 }
 
-// osc777 is the terminal sequence of a notice: OSC 777 ; notify ;
-// title ; body ST. The texts are NoticeText's, without a control
-// character, so nothing ends it early; ";" becomes "," for terminals
-// that split all of it at ";". A line break (a question's body has one,
-// for the desktop) becomes a space: it would be a control character in
-// the sequence.
+// osc777 is the terminal sequence of a notice: OSC 777 ; notify ; title ;
+// body ST. The texts are NoticeText's, so nothing ends it early; ";" becomes
+// "," for terminals that split all of it at ";", a line break (a question's
+// body has one) a space.
 func osc777(title, body string) string {
 	f := func(t string) string {
 		return strings.NewReplacer(";", ",", "\r\n", " ", "\n", " ", "\r", " ").Replace(t)
@@ -114,10 +107,9 @@ var notifyEvery = time.Duration(float64(time.Second) / NotifyRate)
 
 var errNoticeEmpty = errors.New("the text is empty once control and invisible characters are taken out")
 
-// notify shows the text of notify request req to the user (Config.Notice)
-// and is the way it went, for the answer: NoticeOff by the setting,
-// NoticeDropped over the rate limit. An error only for a text that is
-// empty once filtered.
+// notify shows the text of notify request req to the user (Config.Notice) and
+// is the way it went, for the answer. An error only for a text that is empty
+// once filtered.
 func (s *server) notify(req Request) (string, error) {
 	body := NoticeText(req.Text)
 	if body == "" {

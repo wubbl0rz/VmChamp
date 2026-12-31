@@ -1,17 +1,12 @@
-// Package manpage turns a guide page (Markdown) into a man page (roff,
-// the man macros). It knows the Markdown the guide uses and no more:
-// headings, paragraphs, flat lists, fenced code blocks, tables, block
-// quotes (GitHub's alerts too), inline code, bold, links and images.
+// Package manpage turns a guide page (Markdown) into a man page (roff, the
+// man macros). It knows the Markdown the guide uses and no more.
 //
-// Mapping: ## is a section (.SH, upper case), ### a subsection (.SS),
-// #### and deeper a bold line. Code blocks are no-fill (.nf), indented;
-// inline code and bold are bold. A link shows its text; a link to
-// another page (Page.Link) also goes into SEE ALSO; a web link shows its
-// address after the text. Images are left out, and so are HTML comments.
-// Tables are no tbl tables but a tagged list, which fits any terminal:
-// the first cell is the tag, the second the text. In a table of three or
-// more columns each further cell gets a line of its own, after its
-// column's heading.
+// ## is a section (.SH, upper case), ### a subsection (.SS), #### and deeper
+// a bold line. A link to another page (Page.Link) also goes into SEE ALSO; a
+// web link shows its address after the text. Images and HTML comments are
+// left out. Tables are a tagged list, which fits any terminal: the first cell
+// is the tag, the second the text, each further one a line of its own, after
+// its column's heading.
 package manpage
 
 import (

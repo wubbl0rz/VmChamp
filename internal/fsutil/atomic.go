@@ -13,12 +13,10 @@ func WriteFile(path string, data []byte, mode os.FileMode) error {
 	return WriteFrom(path, bytes.NewReader(data), mode)
 }
 
-// WriteFrom copies r to path, whole or not at all, also after a crash
-// or power cut: into a temp file next to it (making the dir), synced to
-// disk, renamed over path, and the dir synced. Whoever reads path sees
-// the old file or the new one; on an error path is as it was and no
-// temp file is left. Dirs it makes for a file only the user may read
-// (mode without group and other bits) are 0700, else 0755.
+// WriteFrom copies r to path, whole or not at all, also after a crash or
+// power cut: a temp file next to it, synced, renamed over path, and the dir
+// synced. On an error path is as it was. Dirs it makes for a file only the
+// user may read are 0700, else 0755.
 func WriteFrom(path string, r io.Reader, mode os.FileMode) error {
 	dir := filepath.Dir(path)
 	dmode := os.FileMode(0o755)

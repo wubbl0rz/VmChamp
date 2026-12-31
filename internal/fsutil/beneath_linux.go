@@ -9,11 +9,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// openBeneath opens rel below dir for reading without following a symlink
-// in any part of rel and without leaving dir: openat2 with RESOLVE_BENEATH
-// and RESOLVE_NO_SYMLINKS where the kernel has it (5.6+), else one
-// openat(O_NOFOLLOW) per part. O_NONBLOCK: a fifo there must not hold the
-// open; what it is, is told from the opened file (ReadBeneath).
+// openBeneath opens rel below dir for reading without following a symlink in
+// rel and without leaving dir: openat2 where the kernel has it (5.6+), else
+// one openat(O_NOFOLLOW) per part. O_NONBLOCK: a fifo there must not hold the
+// open.
 func openBeneath(dir, rel string) (*os.File, error) {
 	root, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {

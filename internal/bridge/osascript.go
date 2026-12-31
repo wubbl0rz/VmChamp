@@ -1,9 +1,8 @@
 package bridge
 
-// noticeScript is the AppleScript of a notice on macOS: display
-// notification of Standard Additions, which osascript runs itself (System
-// Events would wait on an Automation prompt). Title and text come from
-// the machine: they reach the script only as argv, never inside it.
+// noticeScript is the AppleScript of a notice on macOS: Standard Additions'
+// display notification (System Events would wait on an Automation prompt).
+// Title and text come from the machine: they reach the script only as argv.
 var noticeScript = []string{
 	"on run argv",
 	"display notification (item 2 of argv) with title (item 1 of argv)",

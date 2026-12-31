@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,7 +37,7 @@ var walkKeys = []string{
 	"allow ", "deny ", "name/https ", "ip/tcp ",
 }
 
-// walkMsgs are the messages besides keys: sizes (tiny ones too), the
+// walkMsg is a message besides keys: sizes (tiny ones too), the
 // clock, new blocks.
 func walkMsg(r *rand.Rand) tea.Msg {
 	switch r.IntN(4) {
@@ -225,17 +228,31 @@ func TestWalk(t *testing.T) {
 			walks = 1
 		}
 	}
+	// The walks share nothing: one per CPU at a time.
+	wheres := make([]string, walks)
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range runtime.GOMAXPROCS(0) {
+		wg.Go(func() {
+			for i := next.Add(1) - 1; i < int64(walks); i = next.Add(1) - 1 {
+				seed := first + uint64(i)
+				_, _, r := walkSetup(seed)
+				_, wheres[i] = replay(seed, walkSteps(r, n))
+			}
+		})
+	}
+	wg.Wait()
 	seen := map[string]bool{}
-	for seed := first; seed < first+uint64(walks); seed++ {
-		_, _, r := walkSetup(seed)
-		steps := walkSteps(r, n)
-		fail, where := replay(seed, steps)
-		if fail == "" || seen[where] {
+	for i, where := range wheres {
+		if where == "" || seen[where] {
 			continue
 		}
+		seed := first + uint64(i)
+		_, _, r := walkSetup(seed)
+		steps := walkSteps(r, n)
 		seen[where] = true
 		steps = shrink(seed, steps, where)
-		fail, _ = replay(seed, steps)
+		fail, _ := replay(seed, steps)
 		var keys []string
 		for _, s := range steps {
 			keys = append(keys, s.text)

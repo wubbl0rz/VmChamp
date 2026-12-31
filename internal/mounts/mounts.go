@@ -1,25 +1,14 @@
-// Package mounts is the extra host directories a machine gets beside
-// /work and its home: the setting mounts, in vmchamp's config (every
-// machine) and in a project's settings. Each is live (the machine sees
-// the host's directory as it is) and read-only unless it says rw; the
-// read-only is the host side's (virtiofsd --readonly, a ro bind), so
-// root in the machine cannot write either.
+// Package mounts is the extra host directories a machine gets beside /work
+// and its home: the setting mounts, in vmchamp's config and in a project's
+// settings. Read-only unless a mount says rw, on the host side (virtiofsd
+// --readonly, a ro bind), so that root in the machine cannot write either.
+// All land under HostRoot, at their host path as given.
 //
-// All of them land under HostRoot, at their host path as given
-// (~/dotfiles: /vmchamp/host/home/<user>/dotfiles, /srv/data:
-// /vmchamp/host/srv/data), apart from the machine's own dirs.
-//
-// Sensitive dirs are mounted, after a warning (Mount.Warning, which add
-// asks about): checked by the path given and by its real path (symlinks
-// followed), so that a link hides none of them: /, the home and what
-// holds it; ~/.ssh, ~/.gnupg, ~/.minisign and other credential dirs
-// (~/.aws, ~/.kube, ~/.config/gh, ...), what lies in them or holds
-// them; ~/.claude and ~/.config as a whole (what lies in them is fine);
-// vmchamp's own dirs (config, cache, data: the machines' disks and
-// homes, the root key), what lies in them or holds them. Refused is
-// only what cannot work: the project directory or a dir in it (it is
-// /work already), a file, a mount in another one of the same mode
-// (ResolveAll).
+// Sensitive dirs (credentials, the home, vmchamp's own dirs, and what holds
+// them) are mounted after a warning (Mount.Warning), checked by the path
+// given and by its real path, so that a link hides none. Refused is only what
+// cannot work: the project directory or a dir in it (it is /work already), a
+// file, a mount in another one of the same mode (ResolveAll).
 package mounts
 
 import (
@@ -318,13 +307,12 @@ func Merge(global, own []Entry) []Mount {
 	return ms
 }
 
-// ResolveAll resolves ms (Merge's) for a machine of env: each by
-// Resolve (its error names the entry, ErrMissing and *Refusal wrapped).
-// A mount in another one (by real path) is refused if it has the same
-// mode (it is there already) or is read-only in a rw one (root in a vm
-// would write it through the outer one); a rw one in a read-only one
-// is fine, if it lies in it in the machine at the same place, or not in
-// it there at all. In the order to mount: outer ones first.
+// ResolveAll resolves ms for a machine of env, each by Resolve (its error
+// names the entry), in the order to mount: outer ones first. A mount in
+// another one (by real path) is refused if it has the same mode (it is there
+// already) or is read-only in a rw one (root in a vm would write it through
+// the outer one). A rw one in a read-only one is fine if the machine has it
+// at the same place in it, or not in it at all.
 func ResolveAll(ms []Mount, env Env) ([]Mount, error) {
 	out := make([]Mount, 0, len(ms))
 	for _, m := range ms {
@@ -412,12 +400,10 @@ func Key(ms []Mount) string {
 	return strings.Join(vs, ",")
 }
 
-// Reals are the real paths of entries (by Entry.Path) as they were when
-// the entry was added, or when a start first mounted it. A machine that
-// writes a dir on a mount's way (another project's dir, a rw mount) can
-// put a symlink there and so point the mount at any host dir: Pin
-// refuses a mount whose real path is no longer the recorded one, as
-// start does for the project dir.
+// Reals are the real paths of entries (by Entry.Path) from when the entry was
+// added or first mounted. A machine that writes a dir on a mount's way can
+// put a symlink there and so point the mount at any host dir: Pin refuses a
+// mount whose real path changed.
 type Reals map[string]string
 
 // LoadReals reads the record at path; none there is an empty one.

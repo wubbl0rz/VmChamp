@@ -25,7 +25,7 @@ const (
 	cageDgramEnv = "VMCHAMP_E2E_VSOCK_CAGE_DGRAM"
 )
 
-// cageFiles are the files of a machine's runtime dir cageProbe tries.
+// The files of a machine's runtime dir that cageProbe tries.
 var (
 	cageSockets  = []string{"qmp.sock", "qmp-stats.sock", "vsock/vsock.sock"}
 	cagePidfiles = []string{"qemu.pid", "vsockd.pid", "vsockwatch.pid"}

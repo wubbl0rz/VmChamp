@@ -51,8 +51,8 @@ const copyAnswerWait = int((bridge.CopyFetchWait+bridge.CopyClipWait)/time.Secon
 // as start must set the machine up again first, else just for an ssh reconnect.
 const bridgeWait, bridgeBootWait, bridgeBootTime = 3, 30, 300
 
-// openScript is vmchamp-open (POSIX sh). The machine is untrusted and the host
-// rechecks everything; the script just must be correct and never hang.
+// openScript is vmchamp-open (POSIX sh). The machine is untrusted and the
+// host rechecks everything; the script just must be correct and never hang.
 //
 // Writes go through timeout, since opening a FIFO without a reader blocks.
 // --serve opens the FIFO read-write so it never sees EOF, and ends when its
@@ -1034,7 +1034,7 @@ var editorCases, editorUsage = func() (cases, usage string) {
 const forwardCompletion = `# bash completion of vmchamp-forward. Installed by vmchamp.
 _vmchamp_forward() {
 	local line=${COMP_LINE:0:COMP_POINT} cur w h p f st loc stop= pre=
-	local -a words cands=()
+	local -a words lines cands=()
 	local -A on=() fwd=()
 	COMPREPLY=()
 	cur=${line##*[[:space:]]}
@@ -1066,15 +1066,18 @@ _vmchamp_forward() {
 		[[ $cur != *:* ]] || pre=${cur%:*}:
 		for p in "${fwd[@]}"; do on[$p]=1; done
 		for f in /proc/net/tcp /proc/net/tcp6; do
-			[[ -r $f ]] || continue
-			while read -r _ loc _ st _; do
+			# At once: read alone goes back to the end of each line, and
+			# the lines move as sockets come and go, so it missed some.
+			[[ -r $f ]] && mapfile -t lines <"$f" || continue
+			for w in "${lines[@]}"; do
+				read -r _ loc _ st _ <<<"$w"
 				[[ $st == 0A && $loc =~ :([0-9A-F]{4})$ ]] || continue
 				p=$((16#${BASH_REMATCH[1]}))
 				[[ -z ${on[$p]-} ]] || continue
 				[[ -n $pre || $p -ge @MINHOSTPORT@ ]] || continue
 				on[$p]=1
 				cands+=("$pre$p")
-			done <"$f"
+			done
 		done
 	fi
 	COMPREPLY=($(compgen -W "${cands[*]}" -- "$cur"))

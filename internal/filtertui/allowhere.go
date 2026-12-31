@@ -1,9 +1,8 @@
 package filtertui
 
-// a on a group in the groups view of a project: the rule that allows
-// the group goes into the project's rules (or, there but off, a
-// suggestion of the template, is turned on), and the rules show with
-// it chosen. Not in the global groups view: it has no rules.
+// a on a group in the groups view of a project: the rule that allows the
+// group goes into the project's rules (or a suggestion of the template that
+// is off is turned on), and the rules show with it chosen.
 
 import (
 	"fmt"

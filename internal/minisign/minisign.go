@@ -1,18 +1,14 @@
-// Package minisign makes minisign 2 (SLH-DSA) keys and signatures in Go,
-// for tests and the release tooling's tests only: real releases are
-// signed by the maintainer's minisign 2 on their own machine. vmchamp
-// itself only verifies (internal/upgrade); nothing in the binary
-// imports this package.
+// Package minisign makes minisign 2 (SLH-DSA) keys and signatures in Go, for
+// tests only: real releases are signed by the maintainer's minisign 2 on
+// their own machine, and vmchamp itself only verifies (internal/upgrade).
 //
-// The formats are minisign 2.0.0's (src/minisign.c), as
-// internal/upgrade reads them: a secret key without a password
-// (minisign -G -W) is an untrusted comment line and base64 of "SL", the
-// kdf "\0\0", the checksum algorithm "B2", the salt (32), opslimit and
-// memlimit (8 each), the key ID (8), the SLH-DSA-SHA2-128s secret key
-// (64: secret seed, PRF key, public key) and BLAKE2b-256 of "SL", the
-// key ID and the secret key (32). A signature is SLH-DSA-SHA2-128s,
-// context "minisign", over SHA-256 of the file followed by the trusted
-// comment.
+// The formats are minisign 2.0.0's (src/minisign.c). A secret key without a
+// password (minisign -G -W) is an untrusted comment line and base64 of "SL",
+// the kdf "\0\0", the checksum algorithm "B2", the salt (32), opslimit and
+// memlimit (8 each), the key ID (8), the SLH-DSA-SHA2-128s secret key (64:
+// secret seed, PRF key, public key) and BLAKE2b-256 of "SL", the key ID and
+// the secret key. A signature is SLH-DSA-SHA2-128s, context "minisign", over
+// SHA-256 of the file followed by the trusted comment.
 package minisign
 
 import (

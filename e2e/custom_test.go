@@ -119,11 +119,13 @@ func customStory(t *testing.T, b string) {
 	if n := runs(); n != 1 {
 		t.Errorf("run_user ran %d times, want 1", n)
 	}
-	info := m.sh(t, "vmchamp-info; stat -c '%U %a' /etc/vmchamp/custom.sh")
-	if !strings.Contains(info, "custom      /etc/vmchamp/custom.sh · run_user done") || !strings.Contains(info, "root 444") && !strings.Contains(info, "root 644") {
-		t.Errorf("vmchamp-info:\n%s", indent(info))
+	if in := m.infoJSON(t); in.Custom != "/etc/vmchamp/custom.sh" || in.CustomUser != "done" {
+		t.Errorf("vmchamp-info: custom %q, run_user %q", in.Custom, in.CustomUser)
 	}
-	if st := m.must(t, cmdTimeout, "status"); !strings.Contains(st, "run_layer · run_user done") {
+	if mode := strings.TrimSpace(m.sh(t, "stat -c '%U %a' /etc/vmchamp/custom.sh")); mode != "root 444" && mode != "root 644" {
+		t.Errorf("custom.sh in the machine: %q", mode)
+	}
+	if st := m.must(t, cmdTimeout, "status"); !hasWords(st, "run_layer", "run_user", "done") {
 		t.Errorf("status:\n%s", indent(st))
 	}
 	if lg := m.must(t, cmdTimeout, "logs", "--custom"); !strings.Contains(lg, "run_layer (layer build)") || !strings.Contains(lg, "=== ") {
@@ -134,7 +136,7 @@ func customStory(t *testing.T, b string) {
 	m.sh(t, "sudo touch /opt/kept")
 	m.must(t, cmdTimeout, "stop")
 	out = m.start(t, buildTimeout)
-	if strings.Contains(out, "of the custom setup") {
+	if hasWords(out, "run_layer") || hasWords(out, "run_user") {
 		t.Errorf("second start ran the custom setup:\n%s", indent(out))
 	}
 	if n := runs(); n != 1 {
@@ -144,13 +146,13 @@ func customStory(t *testing.T, b string) {
 	// run_user failing: a warning, the same machine, it runs again.
 	write(customScript("one", "3"))
 	out = m.start(t, buildTimeout)
-	if !strings.Contains(out, "the run_user of the custom setup failed") || !strings.Contains(out, "vmchamp logs --custom") {
+	if !hasTag(out, "warning") || !hasWords(out, "run_user", "vmchamp logs --custom") {
 		t.Errorf("failing run_user: no warning in\n%s", indent(out))
 	}
 	if got := m.sh(t, "test -e /opt/kept && echo kept || echo gone"); !strings.Contains(got, "kept") {
 		t.Errorf("a changed run_user made a new machine")
 	}
-	if st := m.must(t, cmdTimeout, "status"); !strings.Contains(st, "run_user failed") {
+	if st := m.must(t, cmdTimeout, "status"); !hasWords(st, "run_user", "failed") {
 		t.Errorf("status after the failure:\n%s", indent(st))
 	}
 	m.start(t, buildTimeout)
@@ -188,7 +190,7 @@ func customStory(t *testing.T, b string) {
 	m.must(t, cmdTimeout, "stop")
 	write(strings.Replace(customScript("three", "0"), "apt-get update >/dev/null\n\tapt-get install -y tree >/dev/null", "touch /root/x", 1))
 	out, err := m.run(t, buildTimeout, "start", "--detach", "--recreate")
-	if err == nil || !strings.Contains(out, "wrote into /home or /root") {
+	if err == nil || !hasTag(out, "error") || !hasWords(out, "run_layer", "/root") {
 		t.Errorf("run_layer writing /root: err %v\n%s", err, indent(out))
 	}
 

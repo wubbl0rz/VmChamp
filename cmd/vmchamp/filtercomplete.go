@@ -2,9 +2,9 @@ package main
 
 // Shell completion for vmchamp filter, which depends on the project's rules
 // and groups. The scripts call "vmchamp internal complete filter WORD..."
-// (the last word is the one being completed) and get one "word<TAB>desc"
-// line per candidate. Candidates ending in ":" (ports follow) or "/"
-// (https://) take no trailing space.
+// (the last word is the one being completed) and get one "word<TAB>desc" line
+// per candidate. Candidates ending in ":" (ports follow) or "/" take no
+// trailing space.
 
 import (
 	"context"
@@ -65,9 +65,9 @@ func looksLikePath(s string) bool {
 }
 
 // machineValueCands are the candidates for -m's value cur: a path-like word
-// is a directory (the shell's, pathCands); else the machine names not
-// given with -m in words yet, or directories if no name fits. scratch:
-// scratch machines only, never a directory.
+// is a directory; else the machine names not given with -m in words yet, or
+// directories if no name fits. scratch: scratch machines only, never a
+// directory.
 func machineValueCands(ctx context.Context, cur string, words []string, scratch bool) []cand {
 	if !scratch && looksLikePath(cur) {
 		return pathCands(compDirs)
@@ -100,10 +100,10 @@ func machineWords(words []string) (rest, given []string) {
 	return append(rest, words[len(words)-1]), given
 }
 
-// machineComplete is the start of a dynamic completion for a command with
-// -m: done when cur is -m's value (its candidates are then written);
-// else words without the -m options and the machine they give ("": the
-// current directory's).
+// machineComplete is the start of a dynamic completion for a command with -m:
+// done when cur is -m's value (its candidates are then written); else words
+// without the -m options and the machine they give ("": the current
+// directory's).
 func machineComplete(ctx context.Context, w io.Writer, words []string) (rest []string, machine string, done bool) {
 	cur := words[len(words)-1]
 	if len(words) > 1 && isMachineOpt(words[len(words)-2]) || machineValueWord(cur) != cur {
@@ -139,13 +139,11 @@ func runComplete(ctx context.Context, args []string) error {
 
 type cand struct{ word, desc string }
 
-// Path directives: instead of candidates, a single line of an empty word,
-// a tab and "dirs" tells the script to let the shell complete
-// directories itself, as only the shell gets ~, quoting, hidden
-// directories and the / after a directory right; "keyfiles" the same for
-// files and directories, but no *.pub (auth ssh add's private key file,
-// fork's file).
-// No candidate is ever empty, so the line is never one.
+// Path directives: instead of candidates, a single line of an empty word, a
+// tab and "dirs" tells the script to let the shell complete directories
+// itself, as only the shell gets ~, quoting, hidden directories and the /
+// after a directory right; "keyfiles" the same for files and directories, but
+// no *.pub. No candidate is ever empty, so the line is never one.
 const (
 	compDirs     = "dirs"
 	compKeyFiles = "keyfiles"

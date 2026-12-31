@@ -1,11 +1,10 @@
 package main
 
-// mounts open on a Mac: no sshfs (macFUSE needs a kext or a toggle), but
-// the Mac's own NFS client. vmchamp internal nfs-serve serves the dir of
-// the machine (over SFTP through the ssh entry, as sshfs does) as NFSv3
-// on 127.0.0.1 and mounts it with mount_nfs as the user: no sudo, nothing
-// to install. See package nfsserve for why the export is safe from other
-// local users.
+// mounts open on a Mac: no sshfs (macFUSE needs a kext or a toggle), but the
+// Mac's own NFS client: vmchamp internal nfs-serve serves the dir as NFSv3 on
+// 127.0.0.1 and mounts it with mount_nfs as the user: no sudo, nothing to
+// install. See package nfsserve for why the export is safe from other local
+// users.
 
 import (
 	"bufio"
@@ -35,10 +34,10 @@ const (
 	manualUnmount = "umount"
 )
 
-// nfsMountOptions: soft, so a dead server gives errors, not hangs;
-// actimeo=1 for files the machine changes; nfc for names stored as NFD;
-// locallocks (NFSv3 locks would need lockd); nobrowse keeps it out of the
-// Finder sidebar; nosuid, nodev, noexec as sshfs gets them on Linux.
+// nfsMountOptions: soft, so a dead server gives errors, not hangs; actimeo=1
+// for files the machine changes; nfc for names stored as NFD; locallocks
+// (NFSv3 locks would need lockd); nobrowse keeps it out of the Finder
+// sidebar.
 const nfsMountOptions = "locallocks,nfc,actimeo=1,soft,intr,timeo=10,retrans=3,rdirplus," +
 	"rsize=1048576,wsize=1048576,readahead=16,nobrowse,nosuid,nodev,noexec"
 

@@ -10,11 +10,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// Render prints the problems of sections git-style, after a blank line
-// if there are any (they follow a report's facts): "error:", then
-// "warning:", then (verbose only) "hint:" for an Info or OK item with a
-// hint, each with its fix indented below (ui.Problem). It returns how
-// many items failed and warned.
+// Render prints the problems of sections git-style, after a blank line if
+// there are any: "error:", then "warning:", then (verbose only) "hint:", each
+// with its fix indented below (ui.Problem). It returns how many items failed
+// and warned.
 func Render(w io.Writer, sections []Section, verbose bool) (fails, warns int) {
 	ps := Problems(sections, verbose)
 	for i, it := range ps {
@@ -107,10 +106,9 @@ func (l Line) Value() string { return strings.Join(l.Parts, " · ") }
 // elsewhere (the header, a table) or not at all.
 const Skip = "-"
 
-// places says where an item's Brief goes in self status --verbose, by
-// its label: "block/key", or Skip. An item not in it goes to the block
-// of its section's title, on a line of its label: a new check shows
-// up without an entry here.
+// places says where an item's Brief goes in self status --verbose, by its
+// label: "block/key", or Skip. An item not in it goes to the block of its
+// section's title: a new check shows up without an entry here.
 var places = map[string]string{
 	"os":                 "host/system",
 	"kernel":             "host/system",
@@ -151,9 +149,8 @@ var places = map[string]string{
 var blockOrder = []string{"host", "vm", "engine", "disk"}
 
 // Blocks are the Briefs of sections laid out in blocks for self status
-// --verbose (places): only items that are fine (Info, OK) with a Brief;
-// problems Render prints. The engine block takes the engine's name
-// (docker, podman), the first word of its Brief.
+// --verbose (places): only items that are fine; problems Render prints. The
+// engine block takes the engine's name, the first word of its Brief.
 func Blocks(sections []Section) []Block {
 	var bs []Block
 	at := func(title string) *Block {

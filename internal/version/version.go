@@ -156,10 +156,9 @@ func (v V) String() string {
 	return s
 }
 
-// Compare is -1, 0 or 1 as a is older than, as new as or newer than b,
-// by semver's precedence: a pre-release is older than its release
-// (1.5.0-rc.1 < 1.5.0), its identifiers compared one by one (numbers as
-// numbers, below words).
+// Compare is -1, 0 or 1 as a is older than, as new as or newer than b, by
+// semver's precedence: a pre-release is older than its release, its
+// identifiers compared one by one (numbers as numbers, below words).
 func Compare(a, b V) int {
 	for _, d := range [][2]int{{a.Major, b.Major}, {a.Minor, b.Minor}, {a.Patch, b.Patch}} {
 		if c := cmpInt(d[0], d[1]); c != 0 {

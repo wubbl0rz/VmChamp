@@ -23,12 +23,11 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/usbip"
 )
 
-// A vm on libkrun gets USB devices over USB/IP (a Mac has no other way):
-// the root helper (package usbd) takes each device from macOS and serves it
-// on a vsock connection into the guest, where vmchamp's guest binary hands it
-// to vhci-hcd. The helper keeps a device only as long as the bridge's
-// connection to it lasts: the bridge that ends (the machine stopped) leaves
-// none behind.
+// A vm on libkrun gets USB devices over USB/IP (a Mac has no other way): the
+// root helper (package usbd) takes each device from macOS and serves it on a
+// vsock connection into the guest, where vmchamp's guest binary hands it to
+// vhci-hcd. It keeps a device only as long as the bridge's connection to it
+// lasts.
 
 // usbipSock is the vsock socket a vm with the setting devices has: the
 // guest's port usbip.VsockPort. Without it the vm booted without devices.

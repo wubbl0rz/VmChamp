@@ -19,12 +19,11 @@ import (
 
 const dialTimeout = 30 * time.Second
 
-// Per-VM caps on the guest's flows: each holds a host socket and buffers,
-// so without caps a guest could take the host's memory. Past the TCP cap
-// a new connection is refused (an open one may be busy); past the UDP cap
-// the flow idle the longest is closed, since UDP has no end and a DNS
-// checker (new source port per query) would fill it. New copies these:
-// tests change them before.
+// Per-VM caps on the guest's flows: each holds a host socket and buffers.
+// Past the TCP cap a new connection is refused (an open one may be busy);
+// past the UDP cap the flow idle the longest is closed, since UDP has no end
+// and a DNS checker (new source port per query) would fill it. New copies
+// these: tests change them before.
 var limits = flowLimits{
 	maxUDP:        1024,
 	maxTCP:        4096,
@@ -117,10 +116,9 @@ func (n *Net) take(c *atomic.Int32, max int32, proto string, dst netip.AddrPort)
 	return true
 }
 
-// forwardTCP dials the destination first, so a refused or failed dial
-// resets the guest's connection. The flow is open (n.open) from the
-// start, also while it dials or shows its name: a mode switch then
-// ends it too (the dial is cancelled, the guest's connection reset).
+// forwardTCP dials the destination first, so a refused or failed dial resets
+// the guest's connection. The flow is open (n.open) from the start, so that a
+// mode switch ends it also while it dials or shows its name.
 func (n *Net) forwardTCP(r *tcp.ForwarderRequest) {
 	id := r.ID()
 	dst := netip.AddrPortFrom(netipAddr(id.LocalAddress), id.LocalPort)
@@ -235,8 +233,8 @@ func (n *Net) forwardPort(port uint16) bool {
 
 // dialTCP dials to, the host's side of the guest's dst. For the host's
 // loopback it checks Config.Ports again after the dial: a forward that
-// started meanwhile claims its port before it listens, so if the dial
-// reached it, the claim is visible now.
+// started meanwhile claims its port before it listens, so if the dial reached
+// it, the claim is visible now.
 func (n *Net) dialTCP(ctx context.Context, dst, to netip.AddrPort) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
@@ -252,10 +250,9 @@ func (n *Net) dialTCP(ctx context.Context, dst, to netip.AddrPort) (net.Conn, er
 	return out, nil
 }
 
-// pipe copies both ways, half-closing each, until both are done; idle
-// (not 0) without a byte either way closes both. buf is the size of
-// each way's buffer (0: maxPipeBuf); in (nil: a plain copy) copies a's
-// bytes to b instead, with a buffer of that size.
+// pipe copies both ways, half-closing each, until both are done; idle (not 0)
+// without a byte either way closes both. buf is the size of each way's buffer
+// (0: maxPipeBuf); in (nil: a plain copy) copies a's bytes to b instead.
 func pipe(a, b net.Conn, idle time.Duration, buf int, in func(dst io.Writer, src io.Reader, buf []byte) error) {
 	if buf <= 0 {
 		buf = maxPipeBuf

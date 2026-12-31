@@ -1,13 +1,11 @@
 package guest
 
 // The feature desktop-gpu's session (vmchamp-plasma, the guest binary's
-// internal guest plasma): KDE Plasma (Wayland) on the GPU screen of a
-// vm (setting gpu), not in a VNC server. The feature installs the unit
-// template vmchamp-plasma@.service (a logind session of the user on
-// seat0, tty1: KWin takes the DRM device and the input devices from
-// logind) and a polkit rule that lets each user start and stop their
-// own instance. The host runs PlasmaCommand start over ssh as the
-// machine user (vmchamp start --desktop); QEMU hands the screen to the
+// internal guest plasma): KDE Plasma (Wayland) on the GPU screen of a vm
+// (setting gpu), not in a VNC server. The feature installs the unit template
+// vmchamp-plasma@.service (a logind session of the user on seat0, tty1: KWin
+// takes the DRM and input devices from logind) and a polkit rule that lets
+// each user start and stop their own instance. QEMU hands the screen to the
 // host's viewer, nothing goes over ssh.
 
 import (
@@ -17,12 +15,11 @@ import (
 	"strings"
 )
 
-// PlasmaCommand is vmchamp-plasma, which the feature desktop-gpu installs:
-// a script running the guest binary's internal guest plasma. The host
-// runs PlasmaCommand + " start" (or " stop", " status") over ssh as the
-// machine user: start returns once KWin is up, or fails (exit 1) with
-// "error: ..." and the session log's tail on stderr; status exits 3 if
-// Plasma does not run.
+// PlasmaCommand is vmchamp-plasma, a script running internal guest plasma.
+// The host runs PlasmaCommand + " start" (or " stop", " status") over ssh as
+// the machine user: start returns once KWin is up, or fails (exit 1) with
+// "error: ..." and the session log's tail on stderr; status exits 3 if Plasma
+// does not run.
 const PlasmaCommand = "/usr/local/bin/vmchamp-plasma"
 
 // PlasmaFeature is the feature's name.
@@ -41,10 +38,9 @@ const plasmaWayland = "wayland-"
 // plasmaStartWait is how long start waits for KWin.
 const plasmaStartWait = 90
 
-// plasmaSession is what the unit's ExecStart (internal guest plasma
-// session) runs: startplasma-wayland, with a session bus of its own
-// only if the user's manager has none (Arch's way to start Plasma
-// without a display manager).
+// plasmaSession is what the unit's ExecStart (internal guest plasma session)
+// runs, with a session bus of its own only if the user's manager has none
+// (Arch's way to start Plasma without a display manager).
 var plasmaSession = []string{"/usr/lib/plasma-dbus-run-session-if-needed", "/usr/bin/startplasma-wayland"}
 
 // plasmaEnv are the session's variables, set unless the unit set them.

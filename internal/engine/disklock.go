@@ -9,12 +9,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// A vm process holds an exclusive flock on each disk image it writes, for
-// as long as it runs: krunHV.start takes the locks and hands the files to
-// the vm process, so there is no moment without one. The lock goes with
-// the last process that has the file open: a crashed vm leaves none.
-// libkrun locks nothing itself; QEMU has its own lock (OFD, which flock
-// does not see), so on Linux this only keeps vmchamp's own writers apart.
+// A vm process holds an exclusive flock on each disk image it writes, for as
+// long as it runs: krunHV.start takes the locks and hands the files to the vm
+// process, so there is no moment without one, and a crashed vm leaves none.
+// libkrun locks nothing itself; QEMU has its own lock (OFD, which flock does
+// not see), so on Linux this only keeps vmchamp's own writers apart.
 
 // diskBusyError: another vm process holds the lock of Path.
 type diskBusyError struct{ Path string }

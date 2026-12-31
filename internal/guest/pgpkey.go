@@ -1,9 +1,8 @@
 package guest
 
-// The fingerprints of an OpenPGP key file, for the feature install's
-// repositories: a key is taken only if it is the one the feature pins.
-// Just enough of RFC 4880/9580 for that (armor, packet framing, the
-// fingerprint of v4 and v6 public keys), no signatures.
+// The fingerprints of an OpenPGP key file: a repository's key is taken only
+// if it is the one the feature pins. Just enough of RFC 4880/9580 for that
+// (armor, packet framing, v4 and v6 public keys), no signatures.
 
 import (
 	"bufio"

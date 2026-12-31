@@ -27,15 +27,13 @@ type Request struct {
 	// HostPort) an unforward ends: at most MaxForwards, each host port
 	// once.
 	Fwds []Fwd
-	// Net is what a net request asks for (NetRules, NetBlocked,
-	// NetTest, NetAsk, NetAsked); a test's Proto (tcp or udp) and Target
-	// (CheckTarget); an ask's Rule (CheckRule) and its why in Text (at
-	// most MaxAskWhyIn bytes, unfiltered: AskWhy).
+	// Net is what a net request asks for (NetRules, NetBlocked, NetTest,
+	// NetAsk, NetAsked); Proto and Target are a test's, Rule an ask's, its
+	// why in Text (unfiltered: AskWhy).
 	Net, Proto, Target, Rule string
-	// Text and Label are what a notify request wants shown, as the
-	// machine sent them (at most MaxNotifyIn and MaxLabelIn bytes,
-	// unfiltered: NoticeText, NoticeLabel); Label "" for none. Text is
-	// also a confirm request's code, as typed (at most MaxConfirmIn).
+	// Text and Label are what a notify request wants shown, as the machine
+	// sent them (unfiltered: NoticeText, NoticeLabel). Text is also a confirm
+	// request's code.
 	Text, Label string
 	// Popup: the notify request asks for the host's own window
 	// (Config.Popup) rather than a notice.
@@ -49,10 +47,9 @@ type Fwd struct{ Port, HostPort int }
 // ErrNoise is what Parse returns for a line without Prefix: ignore it.
 var ErrNoise = errors.New("not a protocol line")
 
-// Parse parses one line (without "\n"). "ready" and "rebooted" give a
-// Request of that Op with only Boot; a line without Prefix gives
-// ErrNoise; anything malformed, or a path CheckPath or a port it refuses,
-// gives another error, the latter with the ID to answer.
+// Parse parses one line (without "\n"): ErrNoise for a line without Prefix,
+// another error for anything malformed, with the ID to answer when only the
+// path or a port is refused.
 func Parse(line string) (Request, error) {
 	rest, ok := strings.CutPrefix(line, Prefix)
 	if !ok {
@@ -306,10 +303,9 @@ func decode64(enc string, max int) (string, error) {
 	return string(b), nil
 }
 
-// CheckTarget accepts what vmchamp-info test may ask about: 1 to
-// MaxTarget printable ASCII bytes without a space (a URL, a name,
-// name:port, address:port); the host reads it further, as vmchamp
-// filter test does.
+// CheckTarget accepts what vmchamp-info test may ask about: 1 to MaxTarget
+// printable ASCII bytes without a space; the host reads it further, as
+// vmchamp filter test does.
 func CheckTarget(t string) error {
 	if t == "" || len(t) > MaxTarget {
 		return fmt.Errorf("a target is 1 to %d bytes", MaxTarget)
@@ -410,10 +406,9 @@ func isBase64(c byte) bool {
 		c == '+' || c == '/' || c == '='
 }
 
-// CheckPath accepts only an absolute, clean (path.Clean), valid UTF-8 path
-// of at most MaxPath bytes without control characters. Any such path of
-// the machine may be opened, / too: the editor opens it in the machine
-// over ssh, not on the host.
+// CheckPath accepts only an absolute, clean, valid UTF-8 path of at most
+// MaxPath bytes without control characters. Any such path will do, / too: the
+// editor opens it in the machine, not on the host.
 func CheckPath(p string) error {
 	switch {
 	case len(p) > MaxPath:

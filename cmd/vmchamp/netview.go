@@ -1,10 +1,9 @@
 package main
 
-// The host side of vmchamp-info filter: the machine sends net requests
-// over the bridge, the host computes the view with vmchamp filter's code
-// and answers with JSON (guest.NetRules, NetTest, NetBlocked). Read-only.
-// Rules-file comments never reach the machine: only normalised rule texts,
-// group entries and texts made here.
+// The host side of vmchamp-info filter: the machine sends net requests over
+// the bridge, the host computes the view with vmchamp filter's code and
+// answers with JSON. Read-only. Rules-file comments never reach the machine:
+// only normalised rule texts, group entries and texts made here.
 
 import (
 	"cmp"
@@ -130,10 +129,9 @@ func netGroups(rs *egress.Rules, lan []netip.Prefix) []guest.NetGroup {
 	return out
 }
 
-// ruleWarnings are the warnings that matter in the machine: errors (a
-// LineError carries the line without its comment), what netd uses
-// meanwhile, and rules with unusable groups. Hidden-group warnings are
-// added by the rules and test views, as filter and filter test do.
+// ruleWarnings are the warnings that matter in the machine: errors (without
+// the line's comment), what netd uses meanwhile, and rules with unusable
+// groups. Hidden-group warnings are added by the rules and test views.
 func ruleWarnings(ctx context.Context, p *project.Project, rs *egress.Rules, errs []error) []string {
 	var out []string
 	if len(errs) > 0 {

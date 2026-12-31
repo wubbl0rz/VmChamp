@@ -1,10 +1,9 @@
 package netd
 
-// The host resolver's answers in network mode internet (security audit
-// H2): no address internet refuses (egress.Special's, the host's own)
-// reaches the machine by DNS. A router that gives a local domain LAN
-// addresses (gitea.example.org → 192.168.1.20) does not tell the
-// machine of them, nor can a public name rebind to the LAN.
+// The host resolver's answers in network mode internet (security audit H2):
+// no address internet refuses reaches the machine by DNS. A router that gives
+// a local domain LAN addresses does not tell the machine of them, nor can a
+// public name rebind to the LAN.
 
 import (
 	"context"
@@ -92,10 +91,10 @@ func (h *hostNames) answer(r []byte) []byte {
 	return b
 }
 
-// stripRefused takes out of the answer m what answer says, refused
-// telling why an address is refused ("": it is not) and lookup giving a
-// name's addresses (nil: none asked). It says what went, the first
-// refused address and why ("10.0.0.5, a private address"); "": nothing.
+// stripRefused takes out of the answer m what answer says, refused telling
+// why an address is refused ("": it is not) and lookup giving a name's
+// addresses (nil: none asked). It says the first refused address and why
+// ("10.0.0.5, a private address"); "": nothing went.
 func stripRefused(m *dns.Msg, refused func(netip.Addr) string, lookup func(string) []netip.Addr) string {
 	q := m.Question[0]
 	var first string

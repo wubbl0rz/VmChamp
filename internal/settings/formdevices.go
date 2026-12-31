@@ -21,11 +21,10 @@ func RootlessDevices(s *Settings, h Host) bool {
 	return engine.CapsOf(s.Backend).Kind == engine.KindContainer && h.EngineCaps.Rootless
 }
 
-// devicesRow is the form's row of the setting devices: a Sub of the
-// host's USB devices to search (ui.Row.Find), each yes or no at the left
-// (ui.Row.Lead), and below them those the settings name that are not
-// plugged in. A device this user may not open shows as any other: setup
-// asks on saving whether to add its access rule (DevicesWithoutAccess).
+// devicesRow is the form's row of the setting devices: a Sub of the host's
+// USB devices, and below them those the settings name that are not plugged
+// in. A device this user may not open shows as any other: setup asks on
+// saving whether to add its access rule (DevicesWithoutAccess).
 func devicesRow(s *Settings, h Host) ui.Row {
 	cw := 0 // the class column: the details line up
 	for _, d := range h.USB {
