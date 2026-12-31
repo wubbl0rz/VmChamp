@@ -596,6 +596,24 @@ func TestCommitNoReplace(t *testing.T) {
 	}
 }
 
+// Settings made there while the copy ran stay, and nothing is put in place.
+func TestCommitKeepsSettings(t *testing.T) {
+	target := t.TempDir()
+	pl := place(target)
+	rules := "allow x.com"
+	for _, there := range []string{pl.SettingsFile, pl.RulesFile} {
+		os.MkdirAll(filepath.Dir(there), 0o755)
+		os.WriteFile(there, []byte("theirs"), 0o600)
+		if err := commit(&Manifest{Name: "app", Rules: &rules}, pl, &Plan{}, nil); err == nil {
+			t.Errorf("%s: replaced", there)
+		}
+		if b, _ := os.ReadFile(there); string(b) != "theirs" {
+			t.Errorf("%s: now %q", there, b)
+		}
+		os.Remove(there)
+	}
+}
+
 func TestReceiveCutOff(t *testing.T) {
 	for _, cut := range []string{PartDir, PartHome} {
 		t.Run(cut, func(t *testing.T) {

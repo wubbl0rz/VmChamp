@@ -25,6 +25,8 @@ section after the version it tags).
 
 ### Changed
 
+- `vmchamp rm --leftovers` and `rm --all` ask before they delete the home of a
+  project whose directory is gone; in scripts add `--yes`.
 - A machine's network process (netd) runs confined: the part that handles the
   machine's traffic reads no files of yours, starts no program and reaches
   no ssh agent, D-Bus or Docker socket. Takes effect at the next start.
@@ -33,6 +35,13 @@ section after the version it tags).
 
 ### Fixed
 
+- `vmchamp rm --leftovers` could delete the home of a container machine whose
+  project directory was moved or deleted, without a question, while its engine
+  did not answer. Such projects are kept now, also by `rm --all`.
+- `vmchamp fork` to another host sent the setting `ssh_keys` along, though it
+  said `left out`: a key of the same name there could be used by the copy.
+- Rules changed while the disk of the runtime directory is full: the machine's
+  network went on by the old ones; now nothing is allowed until there is room.
 - An image build says `building the image: STEP`, no longer `starting its
   container` at each step: one container runs them all.
 - A script that runs `vmchamp start` no longer hangs on a lock or a pipe that the
@@ -81,6 +90,8 @@ section after the version it tags).
   lengths), the release's Debian image of 2026-12-18.
 - `tools/upkeep.sh` lists upstream's commits to virglrenderer and libvncclient
   since the last review; release.sh refuses a bundle without a patch we have.
+- Hardening: netd's confined part changes no file modes and forks nothing; what
+  it reports is checked; a machine cannot hold up a stop with its kernel.
 - Shorter comments; flaky tests TestClipServe, TestStatusFast and TestNoTun fixed.
 
 ## v0.1.0-beta.5 — 2026-12-27
