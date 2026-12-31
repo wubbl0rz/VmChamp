@@ -331,7 +331,7 @@ func TestLandlockItem(t *testing.T) {
 	if it := landlockItem(7); it.Brief != "ABI 7" || it.Detail != "" {
 		t.Errorf("ABI 7: %+v", it)
 	}
-	if it := landlockItem(0); it.Brief != "no Landlock" || !strings.Contains(it.Detail, "confine is refused") {
+	if it := landlockItem(0); it.Status != Info || it.Hint != "" || it.Show || !strings.HasPrefix(it.Brief, "off in this kernel · netd") || !strings.Contains(it.Detail, "confine is refused") {
 		t.Errorf("none: %+v", it)
 	}
 }
