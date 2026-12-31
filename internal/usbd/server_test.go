@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -26,7 +27,17 @@ func startServer(t *testing.T, v *Virtual, uid int) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{B: v, UID: uid, Version: "test", Log: t.Logf}
+	// A connection's last line may come after the test, where t.Logf panics.
+	var mu sync.Mutex
+	over := false
+	s := &Server{B: v, UID: uid, Version: "test", Log: func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !over {
+			t.Logf(format, args...)
+		}
+	}}
+	t.Cleanup(func() { mu.Lock(); over = true; mu.Unlock() })
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(l) }()
 	t.Cleanup(func() { l.Close(); <-done })
