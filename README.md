@@ -31,6 +31,8 @@ can't run VMs at all. I wanted one tool that gives me a machine within seconds (
 - Linux VMs and containers with all major [distros](guide/distros.md). Ready in seconds.
 - All included: one binary, QEMU built in (libkrun on macOS). No libvirt.
 - One machine per project, or a scratch machine to try something and throw it away.
+- GPU- and 3D-accelerated desktops as many as you want (Linux with an AMD GPU).
+- Log in to Claude Code or Codex once and use it on all your machines (experimental).
 - Network under control: closed, filtered, internet or all. Easy port forwarding to your host.
 - Extra tools one keypress away: Docker, Podman, mise, Nix, Chrome, a desktop, ...
 - Mount host folders into the machine. Readonly by default. Passtrough USB devices.
