@@ -6,6 +6,8 @@ section after the version it tags).
 
 ## Unreleased
 
+## v0.1.0-beta.6 — 2027-01-01
+
 ### 🔒 Security and data loss
 
 | # | New |

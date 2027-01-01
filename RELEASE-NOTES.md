@@ -5,6 +5,8 @@ then what you can try. Every change is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Unreleased
 
+## v0.1.0-beta.6 — 2027-01-01
+
 ### 📦 Install or update
 
 | You have | New here | Update |
