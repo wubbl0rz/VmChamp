@@ -5,6 +5,18 @@ then what you can try. Every change is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Unreleased
 
+### 📦 Install or update
+
+| You have | New here | Update |
+|---|---|---|
+| 🐧 **Debian, Ubuntu** | [add the apt repo](https://github.com/wubbl0rz/VmChamp/blob/master/guide/install.md#debian-ubuntu-apt) | `sudo apt update && sudo apt install vmchamp` |
+| 🐧 **Fedora, RHEL, AlmaLinux, Rocky Linux** | [add the dnf repo](https://github.com/wubbl0rz/VmChamp/blob/master/guide/install.md#fedora-rhel-almalinux-rocky-linux-dnf) | `sudo dnf upgrade --refresh vmchamp` |
+| 🐧 **Arch Linux** | `yay -S vmchamp-bin` | `yay -S vmchamp-bin` |
+| 🐧 **Any other Linux** (x86-64) | [vmchamp-linux-amd64](https://github.com/wubbl0rz/VmChamp/releases/download/v0.1.0-beta.6/vmchamp-linux-amd64), [how to install it](https://github.com/wubbl0rz/VmChamp/blob/master/guide/install.md#the-binary) | `vmchamp self upgrade` |
+| 🍏 **Mac** (Apple Silicon) | [vmchamp-darwin-arm64](https://github.com/wubbl0rz/VmChamp/releases/download/v0.1.0-beta.6/vmchamp-darwin-arm64), [how to install it](https://github.com/wubbl0rz/VmChamp/blob/master/guide/install.md#macos) | `vmchamp self upgrade` |
+
+All other files are for checking downloads, builds and licences.
+
 ### 🔒 Security and data loss: please update
 
 **Do not run `vmchamp rm --leftovers` before you update.** In every beta
