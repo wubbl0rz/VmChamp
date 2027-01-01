@@ -5,6 +5,14 @@ then what you can try. Every change is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Unreleased
 
+### 📦 Which file?
+
+- 🐧 **Linux:** [vmchamp-linux-amd64](https://github.com/wubbl0rz/VmChamp/releases/download/v0.1.0-beta.6/vmchamp-linux-amd64)
+- 🍏 **Mac** (Apple Silicon): [vmchamp-darwin-arm64](https://github.com/wubbl0rz/VmChamp/releases/download/v0.1.0-beta.6/vmchamp-darwin-arm64)
+- **Better:** the [apt or dnf repo or the AUR](https://github.com/wubbl0rz/VmChamp/blob/master/guide/install.md);
+  upgrade with `vmchamp self upgrade`.
+- Everything else is for checking downloads, builds and licences.
+
 ### 🔒 Security and data loss: please update
 
 **Do not run `vmchamp rm --leftovers` before you update.** In every beta
