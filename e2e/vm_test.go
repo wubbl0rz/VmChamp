@@ -123,7 +123,7 @@ func vmDistro(t *testing.T, d *plan.Distro, base *string) {
 			})
 			t.Run("kernel", func(t *testing.T) {
 				t.Parallel()
-				kernelStory(t, d, deadline, host)
+				kernelStory(t, d, deadline, host || os.Getenv(envFallback) == "1")
 			})
 		}
 	})

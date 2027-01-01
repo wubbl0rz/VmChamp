@@ -87,7 +87,13 @@ func netdCage(t *testing.T, pid int, run string) {
 	if err := os.WriteFile(filepath.Join(dir, "key"), []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	own := filepath.Join(dir, "s") // an agent, if the host has none
+	// Not in dir: under a long TMPDIR its path is over a socket's 107 bytes.
+	sockDir, err := os.MkdirTemp(filepath.Dir(live.run), "vmcl-"+live.id+"-sock-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(sockDir)
+	own := filepath.Join(sockDir, "s") // an agent, if the host has none
 	ln, err := net.Listen("unix", own)
 	if err != nil {
 		t.Fatal(err)
