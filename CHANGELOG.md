@@ -73,6 +73,8 @@ section after the version it tags).
   out in full, so the copy could take far more room than the original.
 - `vmchamp rm --leftovers` said `no leftovers` in a directory whose old log
   `vmchamp self status` had just called one.
+- Feature docker: if the host uses 10.123.0.0/16, Docker in a new vm could keep
+  that range although vmchamp said it moved (a race at boot); the host's was hidden.
 - Tab after `vmchamp-forward` sometimes left out a port that something listens on.
 - An image build says `building the image: STEP`, no longer `starting its
   container` at each step: one container runs them all.

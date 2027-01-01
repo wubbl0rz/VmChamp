@@ -3,8 +3,10 @@ package guest
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -239,5 +241,44 @@ func TestNetPoolsPodman(t *testing.T) {
 	runNetPools(t, "--boot")
 	if _, err := os.Stat(path(PodmanNetFile)); err == nil {
 		t.Error("drop-in over the user's setting")
+	}
+}
+
+// A dockerd that is just starting has read the old config, and systemd folds
+// a try-restart into that start (nightly 2026-12-31, ubuntu22): it is stopped
+// and started.
+func TestRestartDockerBy(t *testing.T) {
+	const show = "show --property=ActiveState --value docker.service"
+	for _, tc := range []struct {
+		state string
+		want  []string
+	}{
+		{"active", []string{show, "try-restart docker.service"}},
+		{"inactive", []string{show, "try-restart docker.service"}},
+		{"failed", []string{show, "try-restart docker.service"}},
+		{"activating", []string{show, "stop docker.service", "start docker.service"}},
+	} {
+		var got []string
+		err := restartDockerBy(func(args ...string) (string, error) {
+			got = append(got, strings.Join(args, " "))
+			if args[0] == "show" {
+				return tc.state + "\n", nil
+			}
+			return "", nil
+		})
+		if err != nil || !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, %v, want %q", tc.state, got, err, tc.want)
+		}
+	}
+	for _, fail := range []string{"show", "stop", "start"} {
+		err := restartDockerBy(func(args ...string) (string, error) {
+			if args[0] == fail {
+				return "", errors.New(fail + " failed")
+			}
+			return "activating", nil
+		})
+		if err == nil || err.Error() != fail+" failed" {
+			t.Errorf("%s fails: %v", fail, err)
+		}
 	}
 }

@@ -94,11 +94,34 @@ var restartDocker = func() error {
 	if _, err := exec.LookPath("systemctl"); err != nil {
 		return nil
 	}
-	out, err := exec.Command("systemctl", "try-restart", "docker.service").CombinedOutput()
+	return restartDockerBy(func(args ...string) (string, error) {
+		out, err := exec.Command("systemctl", args...).CombinedOutput()
+		if err != nil {
+			err = fmt.Errorf("systemctl %s: %w: %s", strings.Join(args, " "), err, bytes.TrimSpace(out))
+		}
+		return string(out), err
+	})
+}
+
+// restartDockerBy is restartDocker with systemctl. While the machine boots,
+// dockerd may be starting: it has read the old config then, and systemd folds
+// a try-restart (exit 0) into the start under way. So that start is stopped
+// and made anew.
+func restartDockerBy(systemctl func(args ...string) (string, error)) error {
+	const unit = "docker.service"
+	state, err := systemctl("show", "--property=ActiveState", "--value", unit)
 	if err != nil {
-		return fmt.Errorf("systemctl try-restart docker.service: %w: %s", err, bytes.TrimSpace(out))
+		return err
 	}
-	return nil
+	if strings.TrimSpace(state) != "activating" {
+		_, err := systemctl("try-restart", unit)
+		return err
+	}
+	if _, err := systemctl("stop", unit); err != nil {
+		return err
+	}
+	_, err = systemctl("start", unit)
+	return err
 }
 
 // NetPoolsApply is `vmchamp internal guest netpools [--boot] NET...`, run as
