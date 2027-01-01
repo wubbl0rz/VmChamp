@@ -1,8 +1,8 @@
 #!/bin/bash
 # CHANGELOG.md's sections (and RELEASE-NOTES.md's, CHANGELOG=RELEASE-NOTES.md), for tools/release.sh:
 #
-#   tools/changelog.sh count            the entries ("- " lines) under
-#                                       "## Unreleased"
+#   tools/changelog.sh count            the entries ("- " lines and numbered
+#                                       table rows) under "## Unreleased"
 #   tools/changelog.sh notes VERSION    the section's text (VERSION v1.2.3,
 #                                       or Unreleased), as release notes
 #   tools/changelog.sh release VERSION [DATE]
@@ -44,7 +44,7 @@ section() {
 case ${1:-} in
 count)
 	text=$(section Unreleased) || die "$file has no \"## Unreleased\""
-	printf '%s\n' "$text" | grep -c '^[[:space:]]*- ' || true
+	printf '%s\n' "$text" | grep -c -E '^([[:space:]]*- |\| *[0-9]+ \|)' || true
 	;;
 notes)
 	[ $# -eq 2 ] || die "usage: tools/changelog.sh notes VERSION"

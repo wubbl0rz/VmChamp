@@ -6,99 +6,93 @@ section after the version it tags).
 
 ## Unreleased
 
-### New
+### 🔒 Security and data loss
 
-- `vmchamp fork DIR` copies a project into a directory on this host, `--name
-  NEW` names the copy (also over ssh and `--from`). More: guide/fork.md.
-- A kernel update in a vm (`apt upgrade`, …) takes effect at the next stop and
-  start; one that does not boot is given up for the old one. More: guide/start.md.
-- `vmchamp logs --console --previous` shows the console of a vm before its last
-  start: the kernel's last words after a crash. More: guide/logs.md.
-- `vmchamp auth claude status` and `codex status` show the last events of the
-  login per machine; `vmchamp auth` names a machine whose bridge does not run
-  or that has a login of its own, with the command.
-- `vmchamp auth add`, the first start with a login and bash in the machine
-  (typing `claude` or `codex`) say when the program itself is missing:
-  vmchamp hands over only the login. More: guide/auth.md.
-- `vmchamp-code` opens VSCodium when VS Code is not there (extension Open
-  Remote - SSH).
+| # | New |
+|---|---|
+| 1 | Fixed: `vmchamp rm --leftovers` could delete the home of a container machine without asking, when its project folder was gone and Docker or Podman did not answer. In every beta so far |
+| 2 | `rm --all` keeps such projects, too |
+| 3 | `rm --leftovers` and `rm --all` ask before they delete the home of a project whose folder is gone. In scripts add `--yes` |
+| 4 | Fixed: a GPU machine could overwrite memory of its QEMU on the host (Linux, since beta.4) |
+| 5 | Fixed: a machine could overwrite memory of the desktop window on the host (since beta.4) |
+| 6 | Fixed: root in a vm could find out which files exist on the Mac, through a symlink in a shared folder |
+| 7 | Fixed: `vmchamp fork` to another host sent the setting `ssh_keys` along |
+| 8 | The process for a machine's network is locked in: it reads none of your files and starts no program |
 
-### Changed
+### ⚠️ Machines
 
-- Every machine is made anew once, vm and container, at its next stop and start
-  (start asks): `/work` and the home stay, the rest of its disk is lost.
-- `vmchamp rm --leftovers` and `rm --all` ask before they delete the home of a
-  project whose directory is gone; in scripts add `--yes`.
-- A machine's network process (netd) runs confined: the part that handles the
-  machine's traffic reads no files of yours, starts no program and reaches
-  no ssh agent, D-Bus or Docker socket.
-- A vm whose network process (netd) dies gets it back by itself within
-  seconds, as containers do, without stop and start (Linux).
+| # | New |
+|---|---|
+| 9 | Every machine is made anew once, at its next stop and start. `/work` and your home stay, the rest of its disk is lost |
+| 10 | `vmchamp start` asks before |
+| 11 | Fixed: a vm with a desktop could take 60 seconds to stop |
+| 12 | `vmchamp rm` of a running vm no longer waits for its shutdown |
+| 13 | A vm whose network process dies gets it back within seconds (Linux) |
+| 14 | Fixed: a vm that was paused during an upload could lose its network |
+| 15 | Fixed: `du` or `find` over a big folder could break all shared folders of a vm |
+| 16 | `vmchamp status` says when a share has run out of open files |
+| 17 | Fixed: a script that runs `vmchamp start` could hang until the machine stopped |
+| 18 | Fixed: Docker in a new vm could hide your network when it uses 10.123.0.0/16 |
+| 19 | `-m NAME` finds a project before its first start, too, and Tab offers it |
+| 20 | An image build says `building the image: STEP` |
 
-### Fixed
+### 🐧 Kernel of a vm
 
-- `vmchamp stop` of a vm with a desktop (Plasma) could take 60 seconds and end
-  it hard; a vm now shuts down whatever runs in it. More: guide/stop.md.
-- `vmchamp rm` of a running vm no longer waits for its shutdown; what was written
-  to `/work` and the mounts stays.
-- `vmchamp rm --leftovers` (since v0.1.0-beta) could delete the home of a
-  container machine whose project directory was moved or deleted, without a
-  question, while its engine did not answer. Such projects are kept now, also
-  by `rm --all`.
-- `vmchamp fork` to another host sent the setting `ssh_keys` along, though it
-  said `left out`: a key of the same name there could be used by the copy.
-- Security (Linux, since beta.4): a GPU machine (setting `gpu`) could write out
-  of bounds in its QEMU on the host; virglrenderer gets upstream's fixes.
-- Security (since beta.4): a machine could write past the memory of the VNC
-  desktop viewer on the host; libvncclient gets upstream's fixes.
-- Security (macOS): root in a vm machine could tell through a symlink in a shared
-  folder whether a file exists on the Mac (not read it); shares follow no links any more.
-- Claude Code asked for a login although `vmchamp auth` had one: `auth add`,
-  `setup auth=…` and every start now hand over the current one. More: guide/auth.md.
-- A Claude sign-in that Anthropic ended was shown as `not logged in`;
-  `vmchamp auth claude login` did nothing when only the token had expired.
-- A renewal cut off by the end of a machine could lose the Claude login; a
-  bridge that started while the engine was busy never handed a login on.
-- A half-written Claude credentials file in a machine is replaced; one that its
-  user may not write is said as that.
-- `vmchamp auth` names an engine that is not running and how to start it; it
-  failed, or called the login machine there `not made yet`.
-- A walk over a big directory (`du`, `find`) in a vm no longer ends in "Too many
-  open files in system" for the whole share; `vmchamp status` says it if it does.
-- A vm that was paused while it uploaded (e.g. the host's disk was full) could
-  lose its network until stop and start.
-- A script that runs `vmchamp start` no longer hangs on a lock or a pipe that the
-  machine's helpers kept open until it stopped.
-- `vmchamp fork` wrote the empty parts of sparse files (disk images in a home)
-  out in full, so the copy could take far more room than the original.
-- `vmchamp rm --leftovers` said `no leftovers` in a directory whose old log
-  `vmchamp self status` had just called one.
-- Feature docker: if the host uses 10.123.0.0/16, Docker in a new vm could keep
-  that range although vmchamp said it moved (a race at boot); the host's was hidden.
-- Tab after `vmchamp-forward` sometimes left out a port that something listens on.
-- An image build says `building the image: STEP`, no longer `starting its
-  container` at each step: one container runs them all.
-- macOS: the feature `nix` works, in a vm and in a container; the store starts
-  empty (`devbox global install`). More: guide/macos.md.
-- macOS: `vmchamp-code`, `-zed`, `-cursor` and `-jetbrains` find the app in
-  the Applications folder too, without its shell command. More: guide/macos.md.
-- macOS: `ln` of a symlink in `/work` links the symlink, as on Linux.
+| # | New |
+|---|---|
+| 21 | A kernel from `apt upgrade`, `dnf upgrade` or `pacman -Syu` runs after the next stop and start |
+| 22 | A kernel that does not boot is given up, and the old one starts |
+| 23 | `vmchamp logs --console --previous` shows the last words of a kernel that crashed |
 
-- `vmchamp filter test NAME` said `denied` though an `ip/` rule lets the name
-  through; it now decides as the machine network does, or says `depends`.
-- `-m NAME` finds a project with saved settings before its first start too, such
-  as a fresh copy of `vmchamp fork --name`; Tab offers it.
+### 🍴 Fork (experimental)
 
-### Internal
+| # | New |
+|---|---|
+| 24 | `vmchamp fork DIR` copies a project on the same host |
+| 25 | `--name NEW` names the copy, also on another host |
+| 26 | Fixed: a copy with disk images in its home could take far more room than the original |
 
-- Versions: golang.org/x/crypto 0.62.0, go-nfs-client 0.0.1 (refuses oversized
-  lengths), the release's Debian image of 2026-12-18.
-- `tools/upkeep.sh` lists upstream's commits to virglrenderer and libvncclient
-  since the last review; release.sh refuses a bundle without a patch we have.
-- Hardening: netd's confined part changes no file modes and forks nothing; what
-  it reports is checked; a machine cannot hold up a stop with its kernel.
-- Shorter comments; flaky tests TestClipServe, TestStatusFast and TestNoTun fixed.
-- The check of the package repos runs without gpg-agent.
+### 🔑 Logins for Claude Code and Codex (experimental)
+
+| # | New |
+|---|---|
+| 27 | `vmchamp auth claude status` and `codex status` show what happened to the login in each machine |
+| 28 | `vmchamp auth` names a machine where the login does not work, with the command that helps |
+| 29 | vmchamp says when the program `claude` or `codex` is missing in the machine. It hands over only the login |
+| 30 | Fixed: Claude Code asked for a login although `vmchamp auth` had one |
+| 31 | Fixed: a login that Anthropic had ended was shown as `not logged in` |
+| 32 | Fixed: `vmchamp auth claude login` did nothing when only the token had expired |
+| 33 | Fixed: the Claude login could get lost when a machine ended during its renewal |
+| 34 | Fixed: a login was never handed over when Docker or Podman was busy at the start |
+| 35 | Fixed: a half-written login file of Claude Code in a machine stayed broken |
+| 36 | `vmchamp auth` says which engine is not running, and how to start it |
+
+### 🍏 Mac
+
+| # | New |
+|---|---|
+| 37 | Fixed: the feature `nix` did not work, in vms and containers |
+| 38 | `vmchamp-code`, `-zed`, `-cursor` and `-jetbrains` find the app without its shell command |
+| 39 | Fixed: `ln` of a symlink in `/work` works as on Linux |
+
+### 🛠️ Small things
+
+| # | New |
+|---|---|
+| 40 | `vmchamp-code` opens VSCodium when VS Code is not there |
+| 41 | Fixed: `vmchamp filter test` said `denied` although an `ip/` rule lets the name through |
+| 42 | Fixed: Tab after `vmchamp-forward` sometimes left out a port |
+| 43 | Fixed: `vmchamp rm --leftovers` overlooked an old log that `vmchamp self status` had found |
+
+### 📖 Inside
+
+| # | New |
+|---|---|
+| 44 | New versions: golang.org/x/crypto 0.62.0, go-nfs-client 0.0.1, the Debian image that builds the release |
+| 45 | A release stops when a bundle lacks one of our patches |
+| 46 | `tools/upkeep.sh` lists new changes of virglrenderer and libvncclient |
+| 47 | A machine cannot hold up a stop with its kernel |
+| 48 | Tests that sometimes failed under load are fixed |
 
 ## v0.1.0-beta.5 — 2026-12-27
 
