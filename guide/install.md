@@ -4,6 +4,8 @@ vmchamp is one static binary for Linux on x86-64. Install it as the
 binary, or as a package from the apt or dnf repo or the AUR. For a Mac
 with Apple Silicon: see [macOS](#macos).
 
+For Nix, see [Nix and NixOS](#nix-and-nixos).
+
 ## The binary
 
 ```bash
@@ -61,6 +63,35 @@ yay -S vmchamp-bin    # or paru -S vmchamp-bin
 ```
 
 The package checks the release's sums.
+
+## Nix and NixOS
+
+The flake supports VMs and containers on x86-64 Linux and Apple Silicon
+Macs (macOS 15 or newer). On ARM64 Linux, use Docker or rootless Podman
+for containers.
+
+Choose a [release](https://github.com/wubbl0rz/VmChamp/releases) that includes
+`flake.nix` and replace `<release-tag>` with its full tag, including the leading
+`v`. To try VmChamp:
+
+```bash
+nix run 'github:wubbl0rz/VmChamp/<release-tag>' -- --help
+```
+
+For a system-wide install on NixOS, add this input to your configuration flake:
+
+```nix
+inputs.vmchamp.url = "github:wubbl0rz/VmChamp/<release-tag>";
+```
+
+Add `vmchamp` to your flake's `outputs` arguments and include this entry in
+your host's module list:
+
+```nix
+({ pkgs, ... }: {
+  environment.systemPackages = [ vmchamp.packages.${pkgs.stdenv.hostPlatform.system}.default ];
+})
+```
 
 ## macOS
 
