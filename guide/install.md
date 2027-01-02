@@ -68,16 +68,20 @@ The package checks the release's sums.
 
 The flake supports VMs and containers on x86-64 Linux and Apple Silicon
 Macs (macOS 15 or newer). On ARM64 Linux, use Docker or rootless Podman
-for containers. Run VmChamp with Nix:
+for containers.
+
+Choose a [release](https://github.com/wubbl0rz/VmChamp/releases) that includes
+`flake.nix` and replace `<release-tag>` with its full tag, including the leading
+`v`. To try VmChamp:
 
 ```bash
-nix run github:wubbl0rz/VmChamp -- --help
+nix run 'github:wubbl0rz/VmChamp/<release-tag>' -- --help
 ```
 
 For a system-wide install on NixOS, add this input to your configuration flake:
 
 ```nix
-inputs.vmchamp.url = "github:wubbl0rz/VmChamp";
+inputs.vmchamp.url = "github:wubbl0rz/VmChamp/<release-tag>";
 ```
 
 Add `vmchamp` to your flake's `outputs` arguments and include this entry in
